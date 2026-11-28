@@ -1,2 +1,28 @@
 # TangKey
-Secure native Android Tang server for Network-Bound Disk Encryption (NBDE).
+
+TangKey is an independent, native Android Tang server for Network-Bound Disk Encryption (NBDE), intended to support LUKS volume unlocking using the official Clevis client on Linux.
+
+**Status:** Design / pre-alpha. No production-ready server or APK is available yet. Do not use for sensitive data.
+
+## Goals
+
+- Native Android application in Kotlin with Jetpack Compose and an English interface.
+- Standard Tang interoperability; default TCP port 9090, configurable from 1024 to 65535.
+- Android Keystore-backed key protection, trusted network policies, bounded HTTP processing and optional user authorization.
+- No root, telemetry, cloud runtime dependency or embedded Linux distribution.
+- Free public GitHub infrastructure and standard GitHub Actions runners only.
+
+## Documentation
+
+- [Software requirements](docs/SRS.md)
+- [Architecture](docs/ARCHITECTURE.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Protocol and reference plan](docs/PROTOCOL.md)
+- [Verification plan](docs/TEST_PLAN.md)
+- [Development roadmap](docs/ROADMAP.md)
+- [Security policy](SECURITY.md)
+- [Contribution guidelines](CONTRIBUTING.md)
+
+## License
+
+GNU General Public License v3.0 only (SPDX: GPL-3.0-only). See [LICENSE](LICENSE).
