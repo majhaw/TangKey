@@ -1,0 +1,53 @@
+name: Android bootstrap
+on:
+  push:
+    branches: [main, ci/android-bootstrap]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-bootstrap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Select JDK 17
+        run: |
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "$JAVA_HOME_17_X64/bin" >> "$GITHUB_PATH"
+      - name: Install Android SDK components
+        run: |
+          sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Download and verify Gradle
+        shell: bash
+        run: |
+          curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' https://services.gradle.org/distributions/gradle-8.13-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-8.13/bin" >> "$GITHUB_PATH"
+      - name: Run unit tests, lint and debug build
+        run: gradle --no-daemon --stacktrace :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug
+      - name: Verify debug APK and checksum
+        run: |
+          mkdir -p artifacts
+          cp android-app/build/outputs/apk/debug/android-app-debug.apk artifacts/TangKey-bootstrap-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs artifacts/TangKey-bootstrap-debug.apk
+          cd artifacts
+          sha256sum TangKey-bootstrap-debug.apk > SHA256SUMS.txt
+      - name: Upload debug APK
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tangkey-bootstrap-debug
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 3

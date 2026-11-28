@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TangKey</string>
+    <string name="bootstrap_status">Development build — server not implemented</string>
+    <string name="default_port">Default TCP port: %1$d</string>
+    <string name="bootstrap_warning">Build verification only. Do not use to protect data.</string>
+</resources>
