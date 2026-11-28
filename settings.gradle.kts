@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "TangKey"
 include(":android-app")
+include(":tang-core")
