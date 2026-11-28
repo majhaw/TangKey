@@ -26,8 +26,8 @@ android {
             versionNameSuffix = "-debug"
         }
     }
-    sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/jniLibs"))
-    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets"))
+    sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/jniLibs").get().asFile)
+    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
     buildFeatures {
         compose = true
     }
