@@ -5,12 +5,16 @@ plugins {
 
 android {
     namespace = "io.github.majhaw.tangkey"
-    compileSdk = 36
-    buildToolsVersion = "36.0.0"
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+    buildToolsVersion = "37.0.0"
     defaultConfig {
         applicationId = "io.github.majhaw.tangkey"
         minSdk = 29
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0-alpha"
     }
