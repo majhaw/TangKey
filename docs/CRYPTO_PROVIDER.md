@@ -1,6 +1,6 @@
 # Cryptographic provider qualification
 
-Status: experimental; no production provider is approved. The tang-core module is intentionally not linked into android-app.
+Status: experimental; no production provider is approved. The tang-core module and candidate native provider are linked into the Android debug variant only for qualification. The network server and production build remain disabled.
 
 - P-521 coordinates are 66 bytes; use Bouncy Castle 1.87 public point/field validation and ASN.1 conversion, not its generic secret-scalar multiplication.
 - JCA SHA512withECDSA performs signing, with 132-byte JOSE signatures. Android provider behavior must be validated on real devices.
@@ -9,7 +9,7 @@ Status: experimental; no production provider is approved. The tang-core module i
 - This is not proof of end-to-end constant-time behavior: scalar validation/import, JNI/JVM handling, provider internals, platform ABI, compiler and device effects require separate review. No fallback to a variable-time multiplication.
 - CI uses Ubuntu's maintained OpenSSL and JOSE packages solely for host qualification, recording actual versions. This is not the production OpenSSL version. The Android build must use a current supported upstream release with verified provenance, pinned checksum, reviewed licensing, native symbol visibility, ABI-specific builds and device timing tests. Do not package the host binary or link private Android platform libraries.
 - OpenSSL 4.1 is the current upstream release series; 3.5 is the supported LTS series. Verify current security patch levels at the point of Android packaging; do not select a vulnerable release.
-- Tests compare JWK thumbprints, JWS signatures and ECMR recovery with the official JOSE executable. Debian 13 and current upstream Clevis/Tang full interoperability, multiple signing keys, rotation, native Android packaging and key protection remain pending.
+- Tests compare JWK thumbprints, JWS signatures and ECMR recovery with the official JOSE executable. Debian 13 and current upstream Clevis/Tang full interoperability, multiple signing keys, rotation, native Android runtime qualification and key protection remain release gates.
 - No real key material is used by tests. Only ephemeral test keys may be written to temporary files by the reference CLI tests.
 
 References:
@@ -21,3 +21,15 @@ References:
 - https://developer.android.com/reference/java/security/Signature
 - https://www.rfc-editor.org/rfc/rfc7638
 - https://www.rfc-editor.org/rfc/rfc7518
+
+## Android debug qualification
+
+OpenSSL 4.1.0 (latest stable upstream on 2026-11-29; non-LTS supported through November 2027) and Android NDK r30 (30.0.16248370) are the candidates. The script pins the release archive SHA-256 and verifies its OpenPGP signature against the published primary signing fingerprint. OpenSSL is statically linked into a single JNI library per ABI (arm64-v8a, armeabi-v7a, x86_64, x86), with API 29 minimum, only the JNI entry points exported, no external crypto shared library dependency, and 16 KiB ELF and APK alignment checks. The upstream Apache-2.0 license and source provenance are included in the debug assets. No Android platform private libcrypto is used.
+
+Run `ANDROID_HOME=/path/to/sdk gradle :android-app:assembleDebug :android-app:assembleDebugAndroidTest` on Linux with the pinned NDK, curl, gpg, perl, GNU make, gawk and a JDK installed. For runtime qualification, use the instrumented test APK and an API 29 x86_64 emulator (or Android device). CI uses a free standard Linux runner and hardware acceleration; a missing prerequisite fails the build. Four smoke tests exercise native version, P-521/ES512, ECMR consistency and invalid scalar rejection. These are not full Clevis interoperability or timing tests, and compiling four ABIs does not establish execution on all four. Physical ARM device validation, platform provider behavior, dependency integrity and source/license review remain mandatory before release.
+
+- https://github.com/openssl/openssl/releases/tag/openssl-4.1.0
+- https://github.com/openssl/openssl/blob/openssl-4.1.0/NOTES-ANDROID.md
+- https://github.com/android/ndk/releases/tag/r30
+- https://developer.android.com/guide/practices/page-sizes
+- https://openssl-library.org/source/index.html
