@@ -1,0 +1,72 @@
+name: Android bootstrap
+on:
+  push:
+    branches: [main, ci/android-bootstrap]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-bootstrap-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Java 25 LTS
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Install Android SDK components
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK_MANAGER" || { echo "::error::Android SDK command-line tools not found at $SDK_MANAGER"; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --list --channel=0 > "$RUNNER_TEMP/android-sdk-packages.txt"
+          grep -E "platforms;android-(36|37)|build-tools;(36|37)\." "$RUNNER_TEMP/android-sdk-packages.txt" || true
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1" "build-tools;37.0.0"
+      - name: Download and verify Gradle
+        shell: bash
+        run: |
+          curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' https://services.gradle.org/distributions/gradle-9.7.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+          echo "84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae  $RUNNER_TEMP/gradle.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/gradle-9.7.0/bin" >> "$GITHUB_PATH"
+      - name: Run unit tests, lint and debug build
+        run: gradle --no-daemon --stacktrace :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug
+      - name: Verify that unit tests executed
+        run: |
+          python3 - <<'PY'
+          import glob
+          import xml.etree.ElementTree as ET
+          files = glob.glob('android-app/build/test-results/testDebugUnitTest/TEST-*.xml')
+          roots = [ET.parse(path).getroot() for path in files]
+          count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in roots)
+          if count < 2:
+              raise SystemExit(f'Expected at least two executed tests, got {count}')
+          print(f'Executed unit tests: {count}')
+          PY
+      - name: Verify debug APK and checksum
+        run: |
+          mkdir -p artifacts
+          cp android-app/build/outputs/apk/debug/android-app-debug.apk artifacts/TangKey-bootstrap-debug.apk
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs artifacts/TangKey-bootstrap-debug.apk
+          cd artifacts
+          sha256sum TangKey-bootstrap-debug.apk > SHA256SUMS.txt
+      - name: Upload debug APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tangkey-bootstrap-debug
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 3
