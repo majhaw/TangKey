@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference
  */
 internal class BoundWifiListener private constructor(
     private val policy: RecoveryAuthorization,
-    private val binding: RecoveryBinding,
+    internal val binding: RecoveryBinding,
     override val localPort: Int,
     keys: TangKeyOperations,
     budget: RecoveryBudget,

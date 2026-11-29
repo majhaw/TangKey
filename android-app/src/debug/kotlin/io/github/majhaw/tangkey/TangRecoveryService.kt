@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import io.github.majhaw.tangkey.core.PublicJwk
@@ -46,6 +47,7 @@ internal class TangRecoveryService : Service() {
         started = true
         val mode = if (action == AUTOMATIC) RecoveryMode.AUTOMATIC else RecoveryMode.TEMPORARY
         val duration = intent?.getLongExtra(DURATION, 0L) ?: 0L
+        val discover = intent?.getBooleanExtra(DISCOVERY, false) == true
         try {
             check(NetworkPrerequisites.read(applicationContext).complete)
             val manager = requireNotNull(getSystemService(NotificationManager::class.java))
@@ -55,7 +57,7 @@ internal class TangRecoveryService : Service() {
                 require(duration in RecoveryAuthorization.MIN_GRANT_MS..RecoveryAuthorization.MAX_GRANT_MS)
             startForeground(NOTIFICATION_ID, notice,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
-            executor.execute { runService(mode, duration) }
+            executor.execute { runService(mode, duration, discover) }
         } catch (_: Exception) {
             finished.set(true)
             mutableState.value = State.FAILED
@@ -68,10 +70,12 @@ internal class TangRecoveryService : Service() {
         if (!stopRequested.get()) mutableState.value = value
     }
 
-    private fun runService(mode: RecoveryMode, duration: Long) {
+    private fun runService(mode: RecoveryMode, duration: Long, discover: Boolean) {
         var lease: RecoveryServiceInterlock.Lease? = null
         var monitor: AndroidNetworkMonitor? = null
         var lifecycle: ListenerLifecycle? = null
+        var discovery: AutoCloseable? = null
+        var advertised: BoundWifiListener? = null
         var failed = false
         val identityHealthy = AtomicBoolean(true)
         try {
@@ -134,10 +138,25 @@ internal class TangRecoveryService : Service() {
                 when (status) {
                     ListenerState.LISTENING -> {
                         val local = listener ?: error("Missing listener")
+                        if (advertised !== local) {
+                            discovery?.close()
+                            discovery = null
+                            advertised = local
+                            if (discover && Build.VERSION.SDK_INT >= 33) {
+                                try {
+                                    val verified = network.verifiedNetwork(local.binding)
+                                    if (verified != null && local.isListening())
+                                        discovery = NetworkDiscovery.open(app, verified, local.localPort)
+                                } catch (_: Exception) { }
+                            }
+                        }
                         publish(State.LISTENING("http://" + local.localAddress.hostAddress + ":" +
                             local.localPort, initial.identity.signingKid, mode))
                     }
                     ListenerState.WAITING_FOR_AUTHORIZATION -> {
+                        discovery?.close()
+                        discovery = null
+                        advertised = null
                         if (mode == RecoveryMode.TEMPORARY) break
                         publish(State.WAITING)
                     }
@@ -160,6 +179,7 @@ internal class TangRecoveryService : Service() {
         finally {
             stopRequested.set(true)
             if (ownsState) mutableState.value = State.STOPPING
+            try { discovery?.close() } catch (_: Exception) { }
             try { lifecycle?.close() }
             catch (_: Exception) { failed = true }
             catch (_: LinkageError) { failed = true }
@@ -222,6 +242,7 @@ internal class TangRecoveryService : Service() {
         const val TEMPORARY = "io.github.majhaw.tangkey.debug.RECOVERY_TEMPORARY"
         const val STOP = "io.github.majhaw.tangkey.debug.RECOVERY_STOP"
         const val DURATION = "duration_ms"
+        const val DISCOVERY = "discovery"
         private const val CHANNEL = "tangkey-recovery"
         private const val NOTIFICATION_ID = 9091
         private val mutableState = MutableStateFlow<State>(State.STOPPED)

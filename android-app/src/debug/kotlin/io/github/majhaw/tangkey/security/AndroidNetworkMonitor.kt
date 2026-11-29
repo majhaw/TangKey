@@ -105,6 +105,20 @@ internal class AndroidNetworkMonitor(context: Context) : AutoCloseable {
     /** A diagnostic observation, never a permission to open a listener. */
     internal fun inspectLink(): WifiLink? = probe()
 
+    /** For optional network-specific DNS-SD only; the native socket still
+     * verifies its own device and endpoints. No all-network fallback.
+     */
+    internal fun verifiedNetwork(binding: RecoveryBinding): Network? = safe {
+        if (!policy.bindingCurrent(binding)) return@safe null
+        val network = connectivity.activeNetwork ?: return@safe null
+        val observed = inspectLink() ?: return@safe null
+        if (observed.interfaceName != binding.interfaceName ||
+            observed.subnet.localAddress != binding.localAddress ||
+            observed.subnet.prefixLength != binding.prefixLength ||
+            connectivity.activeNetwork != network || !policy.bindingCurrent(binding)) null
+        else network
+    }
+
     private fun probe(): WifiLink? = gate.probe read@{
         if (!permissions() || connectivity.boundNetworkForProcess != null) return@read null
         val network = connectivity.activeNetwork ?: return@read null
