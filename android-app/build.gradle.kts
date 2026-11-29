@@ -96,6 +96,7 @@ tasks.matching { it.name == "preDebugBuild" }.configureEach {
 val releaseRuntime = configurations.named("releaseRuntimeClasspath")
 val releaseInventory = layout.buildDirectory.file("reports/tangkey/release-runtime-inventory.json")
 tasks.register("collectReleaseRuntimeInventory") {
+    inputs.files(releaseRuntime)
     outputs.file(releaseInventory)
     outputs.upToDateWhen { false }
     doLast {
