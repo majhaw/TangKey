@@ -188,6 +188,62 @@ def signing_source_proof(api, repo, current, tree, run_id):
                                                 pr=event == "pull_request")
 
 
+def automatic_signing_source(api, repo, current, tree, trigger_id):
+    """Only a successful main-push bootstrap run for the exact current commit
+    may initiate automatic signing. Prefer its own full proof; a reuse run
+    must lead back to the original full PR proof. Docs-only reuse skips signing.
+    """
+    if not SHA.fullmatch(current) or not SHA.fullmatch(tree) or type(trigger_id) is not int or trigger_id < 1:
+        raise ValueError("Invalid automatic signing trigger")
+    run = api(f"/actions/runs/{trigger_id}")
+    if (run.get("id") != trigger_id or run.get("workflow_id") != 434146545
+            or run.get("path") != WORKFLOW or run.get("event") != "push"
+            or run.get("head_branch") != "main" or run.get("head_sha") != current
+            or run.get("status") != "completed" or run.get("conclusion") != "success"
+            or (run.get("repository") or {}).get("full_name") != repo
+            or (run.get("head_repository") or {}).get("full_name") != repo):
+        raise ValueError("Untrusted automatic signing trigger")
+    if signing_source_proof(api, repo, current, tree, trigger_id):
+        return trigger_id
+    attempt = run.get("run_attempt")
+    if type(attempt) is not int or attempt < 1:
+        raise ValueError("Invalid trigger attempt")
+    jobs = api(f"/actions/runs/{trigger_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    matching = [j for j in jobs if j.get("name") == "build-debug"]
+    if len(matching) != 1 or matching[0].get("conclusion") != "success":
+        raise ValueError("Missing successful trigger job")
+    steps = matching[0].get("steps", [])
+    if not all(sum(s.get("name") == n for s in steps) == 1 and
+               sum(s.get("name") == n and s.get("conclusion") == "success" for s in steps) == 1
+               for n in COMMON_STEPS[1:]):
+        raise ValueError("Missing trigger checks")
+    if not all(sum(s.get("name") == n for s in steps) == 1 and
+               sum(s.get("name") == n and s.get("conclusion") == "skipped" for s in steps) == 1
+               for n in FULL_STEPS):
+        raise ValueError("Ambiguous trigger qualification mode")
+    commit = api(f"/git/commits/{current}")
+    parents = commit.get("parents", [])
+    if (commit.get("sha") != current or (commit.get("tree") or {}).get("sha") != tree
+            or len(parents) != 1 or not SHA.fullmatch(parents[0].get("sha", ""))):
+        raise ValueError("Untrusted merged tree")
+    before = parents[0]["sha"]
+    original = reuse_proof(api, repo, current, before, tree, "full")
+    if original is not None and signing_source_proof(api, repo, current, tree, original):
+        return original
+    if reuse_proof(api, repo, current, before, tree, "docs") is not None:
+        return None
+    raise ValueError("No trusted original full source for automatic signing")
+
+
+def automatic_signing_cli(args):
+    if len(args) != 3:
+        raise SystemExit("Expected current commit, tree and triggering run ID")
+    current, tree, run_id = args
+    api = make_api(os.environ["GITHUB_REPOSITORY"], os.environ.get("GH_TOKEN", ""))
+    result = automatic_signing_source(api, os.environ["GITHUB_REPOSITORY"], current, tree, int(run_id))
+    print(result if result is not None else "docs-only")
+
+
 def verify_signing_source_cli(args):
     if len(args) != 3:
         raise SystemExit("Expected current commit, tree and qualification run ID")
@@ -271,6 +327,8 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "--verify-signing-source":
         verify_signing_source_cli(sys.argv[2:])
+    elif len(sys.argv) > 1 and sys.argv[1] == "--automatic-signing-source":
+        automatic_signing_cli(sys.argv[2:])
     elif len(sys.argv) == 1:
         main()
     else:
