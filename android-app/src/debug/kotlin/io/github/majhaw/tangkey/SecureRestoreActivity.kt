@@ -46,7 +46,7 @@ class SecureRestoreActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val gate = RestoreCredentialGate()
     private lateinit var body: LinearLayout
-    private var foreground = false
+    private var activityResumed = false
     private var pending = 0
     private var returned = false
     private var archive: Uri? = null
@@ -70,21 +70,21 @@ class SecureRestoreActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or
                 MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
-            if (foreground) reset("Obscured touch rejected. Restore cancelled.")
+            if (activityResumed) reset("Obscured touch rejected. Restore cancelled.")
             return true
         }
         return super.dispatchTouchEvent(event)
     }
     override fun onPostResume() {
         super.onPostResume()
-        foreground = true
+        activityResumed = true
         if (returned) {
             returned = false
             show()
         } else if (pending == 0) show()
     }
     override fun onPause() {
-        foreground = false
+        activityResumed = false
         gate.cancel()
         clearInput()
         if (pending == 0 && !returned) {
@@ -115,7 +115,7 @@ class SecureRestoreActivity : Activity() {
         body.addView(Button(this).apply {
             this.text = text
             filterTouchesWhenObscured = true
-            setOnClickListener { if (foreground) action() }
+            setOnClickListener { if (activityResumed) action() }
         })
     }
     private fun reset(message: String? = null) {
@@ -153,7 +153,7 @@ class SecureRestoreActivity : Activity() {
             preview = null
         } else keyFile = uri
         returned = true
-        if (foreground) {
+        if (activityResumed) {
             returned = false
             show()
         }
@@ -236,7 +236,7 @@ class SecureRestoreActivity : Activity() {
                 gate.take(token)?.fill('\u0000')
             }
             main.post {
-                if (foreground && gate.isCurrent(token)) {
+                if (activityResumed && gate.isCurrent(token)) {
                     if (restored) {
                         archive = null; keyFile = null; preview = null
                         body.removeAllViews()

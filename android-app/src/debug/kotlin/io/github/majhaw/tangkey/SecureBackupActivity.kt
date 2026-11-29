@@ -51,7 +51,7 @@ class SecureBackupActivity : Activity() {
     private var credentialInput: EditText? = null
     private lateinit var body: LinearLayout
     private var secretView: CredentialView? = null
-    private var foreground = false
+    private var activityResumed = false
     private var pickerPending = false
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
@@ -60,7 +60,7 @@ class SecureBackupActivity : Activity() {
     private val expiry = object : Runnable {
         override fun run() {
             val session = gate.session() ?: return
-            if (!foreground || session.state() == BackupExportSession.State.ABORTED) {
+            if (!activityResumed || session.state() == BackupExportSession.State.ABORTED) {
                 abort("Export expired or cancelled. The encrypted document may remain; do not rely on it.")
             } else handler.postDelayed(this, 500)
         }
@@ -88,7 +88,7 @@ class SecureBackupActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or
                 MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
-            if (foreground) abort("Obscured touch rejected. Export cancelled.")
+            if (activityResumed) abort("Obscured touch rejected. Export cancelled.")
             return true
         }
         return super.dispatchTouchEvent(event)
@@ -96,13 +96,13 @@ class SecureBackupActivity : Activity() {
 
     override fun onPostResume() {
         super.onPostResume()
-        foreground = true
+        activityResumed = true
         if (pickerReturned) consumePicker()
         else if (!pickerPending) showStart()
     }
 
     override fun onPause() {
-        foreground = false
+        activityResumed = false
         clearSecrets()
         // The picker may preserve only the confirmed PUBLIC snapshot.
         if (!pickerPending && !pickerReturned) {
@@ -131,7 +131,7 @@ class SecureBackupActivity : Activity() {
     private fun button(label: String, action: () -> Unit): Button = Button(this).apply {
         text = label
         filterTouchesWhenObscured = true
-        setOnClickListener { if (foreground) action() }
+        setOnClickListener { if (activityResumed) action() }
         body.addView(this)
     }
     private fun clearDisplay() {
@@ -175,7 +175,7 @@ class SecureBackupActivity : Activity() {
                 catch (_: Exception) { IdentityState.Unavailable }
                 catch (_: LinkageError) { IdentityState.Unavailable }
             handler.post {
-                if (foreground && gate.isCurrent(token)) {
+                if (activityResumed && gate.isCurrent(token)) {
                     body.removeAllViews()
                     if (state !is IdentityState.Ready) {
                         abort("Identity is not available for export. Nothing was changed.")
@@ -213,7 +213,7 @@ class SecureBackupActivity : Activity() {
         pickerPending = false
         pickerReturned = true
         selected = if (resultCode == RESULT_OK) data?.data else null
-        if (foreground) consumePicker()
+        if (activityResumed) consumePicker()
     }
     private fun consumePicker() {
         pickerReturned = false
@@ -235,12 +235,12 @@ class SecureBackupActivity : Activity() {
             val session = workflow.beginExport(true, snapshot)
             val verified = if (session != null && gate.attach(token, session)) {
                 handler.post {
-                    if (foreground && gate.isCurrent(token)) handler.post(expiry)
+                    if (activityResumed && gate.isCurrent(token)) handler.post(expiry)
                 }
                 session.writeArchive { EncryptedArchiveIo.writeDocument(contentResolver, uri, it) }
             } else false
             handler.post {
-                if (foreground && gate.isCurrent(token)) {
+                if (activityResumed && gate.isCurrent(token)) {
                     if (verified && session != null) {
                         val chars = session.credentialForDisplay()
                         if (chars == null) abort("Export expired.") else showCredential(chars)
