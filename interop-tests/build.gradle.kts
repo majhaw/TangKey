@@ -10,6 +10,7 @@ java {
 dependencies {
     implementation(project(":tang-core"))
     implementation(project(":tang-server"))
+    implementation(project(":transport-netty"))
 }
 application {
     mainClass.set("io.github.majhaw.tangkey.interop.MainKt")

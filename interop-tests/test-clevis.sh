@@ -15,7 +15,15 @@ pid=
 client=
 trap 'if [[ -n "$client" ]]; then docker rm -f "$client" >/dev/null 2>&1 || true; fi; if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; cat "$work/server.log" 2>/dev/null || true; rm -rf "$work"' EXIT
 export JAVA_OPTS="--enable-native-access=ALL-UNNAMED -Djava.library.path=$repo/tang-core/build/native -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5 -Dsun.net.httpserver.maxReqHeaders=32 -Dsun.net.httpserver.maxReqHeaderSize=8192 -Djdk.httpserver.maxConnections=16"
-interop-tests/build/install/interop-tests/bin/interop-tests > "$work/server.log" 2>&1 &
+engine="${TANGKEY_HTTP_ENGINE:-jdk}"
+args=()
+case "$engine" in
+    jdk) ;;
+    netty) args+=(--netty) ;;
+    *) echo "Invalid HTTP engine" >&2; exit 1 ;;
+esac
+echo "Testing HTTP engine: $engine"
+interop-tests/build/install/interop-tests/bin/interop-tests "${args[@]}" > "$work/server.log" 2>&1 &
 pid=$!
 for ((i=0;i<30;i++)); do
     kill -0 "$pid" || exit 1
