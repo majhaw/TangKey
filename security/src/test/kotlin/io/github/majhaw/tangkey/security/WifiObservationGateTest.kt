@@ -40,6 +40,18 @@ class WifiObservationGateTest {
         assertEquals(profile, probe(legacy)?.profile)
     }
 
+    @Test fun bindingCarriesCorroboratedInterfaceAndPrefix() {
+        ready()
+        val policy = RecoveryAuthorization({ 100L }) { probe() }
+        policy.configure(TrustConfiguration(setOf(profile)))
+        policy.selectMode(RecoveryMode.AUTOMATIC)
+        val binding = requireNotNull(policy.openBinding())
+        assertEquals("wlan0", binding.interfaceName)
+        assertEquals(24, binding.prefixLength)
+        gate.link(12, link.copy(name = "wlan1"))
+        assertFalse(policy.bindingCurrent(binding))
+    }
+
     @Test fun everyRelevantCallbackChangesEpoch() {
         ready()
         val first = requireNotNull(probe())
