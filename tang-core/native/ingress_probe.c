@@ -310,3 +310,253 @@ cleanup:
     }
     return result;
 }
+
+
+/*
+ * Experimental persistent Wi-Fi transport. One JNI I/O owner, no exported
+ * descriptors, one accepted child at a time. Java callbacks never own fds.
+ * The bounded crypto worker is separate from I/O. Every accepted endpoint and
+ * device binding is checked here; policy is independently checked in Kotlin.
+ * A peer failure closes only its child; listener/cleanup failures are terminal.
+ */
+enum {
+    LAN_BAD_INPUT = 20, LAN_CLOCK = 21, LAN_CALLBACK = 22,
+    LAN_LISTEN = 23, LAN_ACCEPT = 24, LAN_CLOSE = 25
+};
+#define LAN_CHUNK 4096
+#define LAN_RESPONSE_MAX (65536 + 1024)
+#define LAN_CHILD_MS 5000
+#define LAN_POLL_MS 100
+
+struct lan_methods {
+    jmethodID current, ready, accepted, received, status, response, delivery, closed;
+};
+
+static int lan_methods_init(JNIEnv *env, jobject cb, struct lan_methods *methods) {
+    jclass cls = (*env)->GetObjectClass(env, cb);
+    if (!cls) return 0;
+    methods->current = (*env)->GetMethodID(env, cls, "current", "()Z");
+    if (!methods->current) goto bad;
+    methods->ready = (*env)->GetMethodID(env, cls, "ready", "()Z");
+    if (!methods->ready) goto bad;
+    methods->accepted = (*env)->GetMethodID(env, cls, "accepted", "([B)Z");
+    if (!methods->accepted) goto bad;
+    methods->received = (*env)->GetMethodID(env, cls, "received", "([B)I");
+    if (!methods->received) goto bad;
+    methods->status = (*env)->GetMethodID(env, cls, "responseStatus", "()I");
+    if (!methods->status) goto bad;
+    methods->response = (*env)->GetMethodID(env, cls, "response", "()[B");
+    if (!methods->response) goto bad;
+    methods->delivery = (*env)->GetMethodID(env, cls, "deliveryCurrent", "()Z");
+    if (!methods->delivery) goto bad;
+    methods->closed = (*env)->GetMethodID(env, cls, "childClosed", "()V");
+bad:
+    (*env)->DeleteLocalRef(env, cls);
+    return methods->closed != NULL && !(*env)->ExceptionCheck(env);
+}
+
+static int lan_endpoint(int fd, const struct sockaddr_in *expected) {
+    struct sockaddr_in actual = {0};
+    socklen_t length = sizeof(actual);
+    return getsockname(fd, (struct sockaddr *)&actual, &length) == 0 &&
+        length == (socklen_t)sizeof(actual) && actual.sin_family == AF_INET &&
+        actual.sin_addr.s_addr == expected->sin_addr.s_addr && actual.sin_port == expected->sin_port;
+}
+
+static int lan_current(JNIEnv *env, jobject cb, const struct lan_methods *m) {
+    return current_probe(env, cb, m->current);
+}
+
+static int lan_child_current(JNIEnv *env, jobject cb, const struct lan_methods *m,
+                             int fd, const struct sockaddr_in *endpoint,
+                             const char *device, size_t device_size, int64_t deadline) {
+    int64_t now = boot_ms();
+    return now >= 0 && now < deadline && lan_current(env, cb, m) &&
+        verify_device(fd, device, device_size, STAGE_CHILD_DEVICE) == 0 &&
+        lan_endpoint(fd, endpoint);
+}
+
+/* -1 = error, 0 = no readiness, 1 = requested event. EINTR is harmless. */
+static int lan_poll(int fd, short events) {
+    struct pollfd item = {.fd = fd, .events = events, .revents = 0};
+    int result = poll(&item, 1, LAN_POLL_MS);
+    if (result < 0) return errno == EINTR ? 0 : -1;
+    if (result == 0) return 0;
+    if (item.revents & (POLLERR | POLLNVAL)) return -1;
+    if (item.revents & events) return 1;
+    return -1;
+}
+
+/* All paths return to the caller, which closes the child. Callback exceptions
+ * are propagated after native cleanup; no response is emitted on uncertainty. */
+static void lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
+                         int fd, const struct sockaddr_in *endpoint,
+                         const struct sockaddr_in *peer, const char *device,
+                         size_t device_size) {
+    int64_t start = boot_ms();
+    if (start < 0) return;
+    int64_t deadline = start + LAN_CHILD_MS;
+    if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+    jbyteArray ip = (*env)->NewByteArray(env, 4);
+    if (!ip) return;
+    (*env)->SetByteArrayRegion(env, ip, 0, 4, (const jbyte *)&peer->sin_addr.s_addr);
+    jboolean accepted = JNI_FALSE;
+    if (!(*env)->ExceptionCheck(env))
+        accepted = (*env)->CallBooleanMethod(env, cb, m->accepted, ip);
+    (*env)->DeleteLocalRef(env, ip);
+    if ((*env)->ExceptionCheck(env) || accepted != JNI_TRUE) return;
+    unsigned char buffer[LAN_CHUNK];
+    for (;;) {
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+        int ready = lan_poll(fd, POLLIN);
+        if (ready < 0) return;
+        if (!ready) continue;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+        ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (n <= 0) return;
+        jbyteArray chunk = (*env)->NewByteArray(env, (jsize)n);
+        if (!chunk) return;
+        (*env)->SetByteArrayRegion(env, chunk, 0, (jsize)n, (const jbyte *)buffer);
+        jint result = -1;
+        if (!(*env)->ExceptionCheck(env))
+            result = (*env)->CallIntMethod(env, cb, m->received, chunk);
+        (*env)->DeleteLocalRef(env, chunk);
+        if ((*env)->ExceptionCheck(env) || result < 0) return;
+        if (result == 1) break;
+        if (result != 0) return;
+    }
+    /* A crypto result is provisional until the final live delivery check.
+     * Poll rather than blocking the I/O owner on the provider. */
+    for (;;) {
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+        jint status = (*env)->CallIntMethod(env, cb, m->status);
+        if ((*env)->ExceptionCheck(env) || status < 0) return;
+        if (status == 1) break;
+        if (status != 0) return;
+        struct pollfd item = {.fd = fd, .events = 0, .revents = 0};
+        int ready = poll(&item, 1, LAN_POLL_MS);
+        if (ready < 0 && errno != EINTR) return;
+        if (ready > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL))) return;
+    }
+    jbyteArray response = (jbyteArray)(*env)->CallObjectMethod(env, cb, m->response);
+    if ((*env)->ExceptionCheck(env) || !response) return;
+    jsize length = (*env)->GetArrayLength(env, response);
+    if (length <= 0 || length > LAN_RESPONSE_MAX) {
+        (*env)->DeleteLocalRef(env, response);
+        return;
+    }
+    /* Copy each bounded portion. Never hold a critical JVM array while
+     * performing I/O or calling Java. Revocation is checked before every send.
+     * Already accepted kernel bytes cannot be recalled. */
+    jsize offset = 0;
+    while (offset < length) {
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline) ||
+            !current_probe(env, cb, m->delivery)) break;
+        int ready = lan_poll(fd, POLLOUT);
+        if (ready < 0) break;
+        if (!ready) continue;
+        jsize amount = length - offset;
+        if (amount > LAN_CHUNK) amount = LAN_CHUNK;
+        (*env)->GetByteArrayRegion(env, response, offset, amount, (jbyte *)buffer);
+        if ((*env)->ExceptionCheck(env)) break;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline) ||
+            !current_probe(env, cb, m->delivery)) break;
+        ssize_t n = send(fd, buffer, (size_t)amount, MSG_NOSIGNAL);
+        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (n <= 0) break;
+        offset += (jsize)n;
+    }
+    memset(buffer, 0, sizeof(buffer));
+    (*env)->DeleteLocalRef(env, response);
+}
+
+JNIEXPORT jint JNICALL
+Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
+    JNIEnv *env, jobject self, jbyteArray device, jbyteArray ipv4, jint prefix,
+    jint port, jobject callbacks)
+{
+    (void)self;
+    char name[IFNAMSIZ] = {0};
+    unsigned char ip[4] = {0};
+    if (!device || !ipv4 || !callbacks || port < 1024 || port > 65535)
+        return failure(LAN_BAD_INPUT, EINVAL);
+    jsize size = (*env)->GetArrayLength(env, device);
+    if (size < 1 || size >= IFNAMSIZ || (*env)->GetArrayLength(env, ipv4) != 4)
+        return failure(LAN_BAD_INPUT, EINVAL);
+    (*env)->GetByteArrayRegion(env, device, 0, size, (jbyte *)name);
+    if ((*env)->ExceptionCheck(env)) return failure(LAN_BAD_INPUT, EINVAL);
+    (*env)->GetByteArrayRegion(env, ipv4, 0, 4, (jbyte *)ip);
+    if ((*env)->ExceptionCheck(env)) return failure(LAN_BAD_INPUT, EINVAL);
+    for (jsize i = 0; i < size; ++i) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+            return failure(LAN_BAD_INPUT, EINVAL);
+    }
+    if (!strcmp(name, "lo") || !strcmp(name, ".") || !strcmp(name, ".."))
+        return failure(LAN_BAD_INPUT, EINVAL);
+    int min_prefix = ip[0] == 10 ? 8 :
+        (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ? 12 :
+        (ip[0] == 192 && ip[1] == 168) ? 16 : 32;
+    if (prefix < min_prefix || prefix > 30) return failure(LAN_BAD_INPUT, EINVAL);
+    struct sockaddr_in endpoint = {0};
+    endpoint.sin_family = AF_INET;
+    endpoint.sin_port = htons((uint16_t)port);
+    memcpy(&endpoint.sin_addr.s_addr, ip, 4);
+    uint32_t local = ntohl(endpoint.sin_addr.s_addr);
+    uint32_t mask = UINT32_MAX << (32 - prefix);
+    uint32_t network = local & mask, broadcast = network | ~mask;
+    if (local == network || local == broadcast) return failure(LAN_BAD_INPUT, EINVAL);
+    struct lan_methods methods = {0};
+    if (!lan_methods_init(env, callbacks, &methods)) return failure(LAN_CALLBACK, EINVAL);
+    if (!lan_current(env, callbacks, &methods)) return 0;
+    int listener = -1, child = -1, result = 0;
+    listener = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (listener < 0) { result = failure(LAN_LISTEN, errno); goto cleanup_lan; }
+    if (setsockopt(listener, SOL_SOCKET, SO_BINDTODEVICE, name, (socklen_t)(size + 1)) != 0) {
+        result = failure(STAGE_SET_DEVICE, errno); goto cleanup_lan;
+    }
+    result = verify_device(listener, name, (size_t)size, STAGE_READ_DEVICE);
+    if (result) goto cleanup_lan;
+    if (bind(listener, (struct sockaddr *)&endpoint, sizeof(endpoint)) != 0) {
+        result = failure(STAGE_BIND, errno); goto cleanup_lan;
+    }
+    if (!lan_endpoint(listener, &endpoint)) { result = failure(STAGE_BIND, EIO); goto cleanup_lan; }
+    if (!lan_current(env, callbacks, &methods)) goto cleanup_lan;
+    if (listen(listener, 8) != 0) { result = failure(LAN_LISTEN, errno); goto cleanup_lan; }
+    if (!current_probe(env, callbacks, methods.ready)) goto cleanup_lan;
+    for (;;) {
+        if (!lan_current(env, callbacks, &methods)) break;
+        if (verify_device(listener, name, (size_t)size, STAGE_READ_DEVICE) != 0 ||
+            !lan_endpoint(listener, &endpoint)) {
+            result = failure(LAN_LISTEN, EIO); break;
+        }
+        int ready = lan_poll(listener, POLLIN);
+        if (ready < 0) { result = failure(LAN_LISTEN, EIO); break; }
+        if (!ready) continue;
+        if (!lan_current(env, callbacks, &methods)) break;
+        struct sockaddr_in peer = {0};
+        socklen_t length = sizeof(peer);
+        child = accept4(listener, (struct sockaddr *)&peer, &length, SOCK_CLOEXEC | SOCK_NONBLOCK);
+        if (child < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        if (child < 0) { result = failure(LAN_ACCEPT, errno); break; }
+        uint32_t remote = ntohl(peer.sin_addr.s_addr);
+        if (length == (socklen_t)sizeof(peer) && peer.sin_family == AF_INET &&
+            (remote & mask) == network && remote != network && remote != broadcast &&
+            remote != local && verify_device(child, name, (size_t)size, STAGE_CHILD_DEVICE) == 0 &&
+            lan_endpoint(child, &endpoint)) {
+            lan_exchange(env, callbacks, &methods, child, &endpoint, &peer, name, (size_t)size);
+        }
+        int close_status = close(child);
+        child = -1;
+        if (close_status != 0) { result = failure(LAN_CLOSE, errno); break; }
+        if ((*env)->ExceptionCheck(env)) { result = failure(LAN_CALLBACK, EIO); break; }
+        (*env)->CallVoidMethod(env, callbacks, methods.closed);
+        if ((*env)->ExceptionCheck(env)) { result = failure(LAN_CALLBACK, EIO); break; }
+    }
+cleanup_lan:
+    if (child >= 0 && close(child) != 0) result = failure(LAN_CLOSE, errno);
+    if (listener >= 0 && close(listener) != 0) result = failure(LAN_CLOSE, errno);
+    return result;
+}
