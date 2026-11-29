@@ -34,11 +34,11 @@ Status labels distinguish merged experimental components from production qualifi
 
 No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and live issue #21 for current state; do not equate completed experimental tasks with release readiness.
 
-- [ ] Investigate physical #26 stage 7 EINVAL on both Wi-Fi loss scenarios, retain failure evidence and verify closure/revocation.
+- [x] Investigate physical #26 stage 7 EINVAL and verify closure/revocation in #28 owner campaign; original syscall/root cause remains unknown.
 - [ ] Improve foreground readiness status refresh, display Android API level and verified current AP identity locally; explicit trust selection, never automatic enrollment. Clarify hardware-backing indication.
 
 - [x] Qualify callback-assisted TCP revocation, precise native operations and Wi-Fi draft action boundary (#28 automated tests).
-- [ ] Confirm #28 physical corrections and readiness/closure via PHYSICAL_QUALIFICATION_28.md.
+- [x] Confirm #28 physical corrections and readiness/closure via PHYSICAL_QUALIFICATION_28.md (16/16 owner-reported on fresh installation).
 
 - [ ] Qualify backup workflow/action boundary (eight tests pending): verified archive, independent credential confirmation, public preview and explicit pristine restore. Secure actual UI and document picker still pending.
 
@@ -47,3 +47,5 @@ No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and
 
 ## Maintainer-directed credential transfer and restore UI (unqualified)
 The maintainer explicitly replaced the custom hexadecimal keypad with standard copy/paste or credential-file import. Export copies only on explicit request after verified archive readback, labels clipboard content sensitive, and confirms using a masked standard Android EditText/paste action. Restore selects the encrypted archive, then accepts clipboard/keyboard or a separate content:// credential text file (64 lowercase ASCII hex characters, optional LF/CRLF). File reads bounded to 67 bytes, no persistent URI permission or secret files created by TangKey. Authenticate a public preview before explicit confirmation; re-read archive and re-enter or re-read credential file for confirmation; existing pristine-target and digest checks remain. Picker may retain only URI/public preview, not credential input. Clipboard is deliberately not automatically cleared to permit saving separately; warn user to clear it after use. Android/IME/clipboard/provider copies and plaintext key file storage are residual risks. An explicitly started restore transaction may finish after pause; stale UI suppressed, no automatic retry or repair. Two prior keypad tests replaced, two file parser tests added; 113 instrumentation / 217 application + 8 CI expected, no compilation or CI yet. Actual copy/paste, file picker, lifecycle and restore UI physical tests pending. No real recovery or rotation.
+
+- [ ] Resolve debug APK signature continuity with isolated trusted nonproduction signing and verify actual in-place update without identity loss. #27 and #28 CI certificates differ; see QUALIFICATION.md.
