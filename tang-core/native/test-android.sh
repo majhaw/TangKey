@@ -14,12 +14,37 @@ sudo chmod 0660 /dev/kvm
 if ! test -r /dev/kvm || ! test -w /dev/kvm; then
   sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 fi
-echo no | "$manager" create avd --force --name tangkey-api29 --package 'system-images;android-29;google_apis;x86_64'
-"$emulator" -avd tangkey-api29 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/tangkey-emulator.log" 2>&1 &
+# Both SDK tools and emulator must resolve the same isolated AVD directory.
+: "${RUNNER_TEMP:?RUNNER_TEMP is required}"
+export ANDROID_USER_HOME="$RUNNER_TEMP/tangkey-android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+unset ANDROID_SDK_HOME
+mkdir -p "$ANDROID_AVD_HOME"
+"$manager" create avd --force --name tangkey-api29 \
+  --path "$ANDROID_AVD_HOME/tangkey-api29.avd" \
+  --package 'system-images;android-29;google_apis;x86_64' <<< 'no'
+test -s "$ANDROID_AVD_HOME/tangkey-api29.ini"
+test -s "$ANDROID_AVD_HOME/tangkey-api29.avd/config.ini"
+"$emulator" -list-avds | grep -Fx tangkey-api29
+"$emulator" -accel-check
+export ANDROID_SERIAL=emulator-5554
+"$adb" start-server
+"$emulator" -avd tangkey-api29 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/tangkey-emulator.log" 2>&1 &
 pid=$!
 trap '"$adb" emu kill >/dev/null 2>&1 || true; kill "$pid" >/dev/null 2>&1 || true; tail -n 30 "$RUNNER_TEMP/tangkey-emulator.log" || true' EXIT
-timeout 180 "$adb" wait-for-device
-timeout 300 bash -c 'until [[ "$("$1" shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done' _ "$adb"
+# Fail promptly if the emulator exits, rather than waiting for an absent device.
+deadline=$((SECONDS + 300))
+while true; do
+  kill -0 "$pid" 2>/dev/null || { echo "Emulator exited before boot" >&2; exit 1; }
+  if [[ "$(timeout 5 "$adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)" == 1 ]]; then
+    break
+  fi
+  (( SECONDS < deadline )) || { echo "Emulator boot timed out" >&2; exit 1; }
+  sleep 3
+done
+"$adb" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx 29
+"$adb" shell getprop ro.product.cpu.abi | tr -d '\r' | grep -Fx x86_64
 "$adb" shell input keyevent 82 || true
 "$adb" install -r android-app/build/outputs/apk/debug/android-app-debug.apk
 "$adb" install -r android-app/build/outputs/apk/androidTest/debug/android-app-debug-androidTest.apk
