@@ -1,21 +1,21 @@
 # Development state
 
 ## Snapshot
-2026-11-29. Permanent develop branch adopted at maintainer request. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21). Active source and docs on develop; main contains qualified milestones.
+2026-11-29. Direct development on develop. Frozen Wi-Fi milestone #25 remains unchanged while the next identity UI increment is developed. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21).
 
 ## Verified baseline
-main 361c2bf12bf91c47edceacf3fbd51c697ea88708, tree 2af27cafc129ac80c85565358fdcb2e77be50fc4. PR #20 full run 46260832106 passed 125 application + 8 CI policy tests; post-merge run 46261574268 confirmed exact full-tree reuse in 15s. Physical Wi-Fi bind-only positive; no recovery.
+main 361c2bf12bf91c47edceacf3fbd51c697ea88708; #20 125 application + 8 CI tests; positive physical Wi-Fi bind-only. Frozen #25 head 9666d1fd6e6dc3fa9af6e555dc468e0e63683cf0, corrected assertion after initial failed CI; run 46262979902 pending at authoring. No real LAN recovery.
 
 ## Open work
-Develop created from PR #25 head ee0c096b493829d7c495900903ddfe0706f2f161, preserving its full implementation and history. Run 46261917381 built successfully but 35 instrumentation tests included one failed assertion in cancellationAndTimeout: compared enum to Result rather than result.status. Corrected assertion in this development commit; no test removed or bypassed. Existing PR #25 will serve as first frozen milestone for qualified physical-test APK. Fresh full CI pending; expected 131 application + 8 CI policy tests.
+Develop adds an experimental identity panel (FR-201/202/203/204/601 subset): read-only status, explicit confirmation and current-state recheck before initialization, public signing/exchange SHA-256 thumbprints, reported hardware backing for AES wrapping only. No automatic provisioning, repair, reset, rotation/export or protocol activation. Six new instrumentation tests for the action boundary; next full develop milestone expects 137 app tests (41 instrumentation) and 8 CI tests. No build triggered on develop.
 
 ## Decisions and risks
-Direct commits on develop do not trigger routine builds; only milestone snapshot PRs to main, manual/weekly checks and existing main policy. No open PR directly from develop. Maintain full security qualification, main protection, documentation and issue #21. Listener has observed cancellation, not atomic network revocation; physical ingress/closure unqualified; no real keys or recovery.
+Identity is debug-only and must not be used for actual disk binding. Store rechecks durable evidence; unavailable identity cannot be overwritten. Status is a last-read local observation, not authorization. UI and physical Keystore, process death/reboot, backup/export/rotation, production ingress and permissions unqualified. Frozen #25 is independent of this work; preserve newer develop commits when merging/reconciling.
 
 ## Next actions
-1. Verify PR #25 exact corrected snapshot CI; merge if fully qualified/current base. Check post-merge reuse and reconcile develop with main without force, preserving newer commits.
-2. Provide qualified debug APK for physical Wi-Fi handshake, idle timeout, Stop/background/network-change closure and controlled negative ingress tests. Do not infer isolation from bind-only.
-3. Continue direct commits on develop; batch coherent milestones and document changes each cycle. Maintain issue #21 with both branch SHAs.
+1. Verify #25 exact CI, merge if successful; reconcile develop non-destructively with new main preserving identity panel changes. Provide qualified debug APK for physical Wi-Fi handshake/closure/negative ingress.
+2. Continue next develop increment (local settings UI / explicit runtime permissions and network readiness), then qualify a coherent milestone; no per-commit build.
+3. Keep current docs on develop and live checkpoint issue #21 each cycle; no real recovery or release.
 
 ## Maintainer action
-No routine merge approval needed. Physical test when qualified APK is available.
+Physical test after qualified #25 APK. No routine merge approval needed.
