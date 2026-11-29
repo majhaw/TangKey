@@ -35,3 +35,7 @@ PR #19 final synchronized run [46258575755](https://github.com/majhaw/TangKey/ac
 PR #23 [run 46259697976](https://github.com/majhaw/TangKey/actions/runs/46259697976): 120 application tests, 8 CI policy tests, both HTTP-engine Clevis/LUKS2 regressions and APK checks successful; mode full and exact tree ab1106f98368ed457e6b21239554a48f209c6eb8. Merged 2220d239cfe221c63bd0f14ec583ab7be8e65301. See CI_OPTIMIZATION.md for measured timing; selective modes pending live evidence.
 
 PR #24 docs-only [46260611231](https://github.com/majhaw/TangKey/actions/runs/46260611231) succeeded in 8s; post-merge [46260650236](https://github.com/majhaw/TangKey/actions/runs/46260650236) reused exact docs tree in 34s. No fresh application tests claimed. #23 post-merge run cancelled by newer push; full PR qualification passed. #20 synchronized qualification pending.
+
+PR #20 final run 46260832106 succeeded with 125 application tests plus 8 CI policy tests; merged 361c2bf12bf91c47edceacf3fbd51c697ea88708. New debug handshake diagnostic expects six additional Android tests; CI and physical positive/negative ingress pending. See WIFI_LISTENER_DIAGNOSTIC.md.
+
+PR #25 initial run 46261917381 failed one of 35 instrumentation tests: cancellationAndTimeout compared Status to Result. Compilation succeeded; corrected assertion to compare result.status on develop, fresh milestone CI required. No waived tests. Physical ingress remains unqualified.

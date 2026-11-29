@@ -28,6 +28,17 @@ internal object IngressCapabilityProbe {
     internal fun probeWifiBind(device: ByteArray, ipv4: ByteArray): Int =
         probeWifiBindNative(device, ipv4)
 
+    internal interface ListenerCallbacks {
+        fun current(): Boolean
+        fun ready(port: Int): Boolean
+    }
+
+    internal fun probeWifiListener(device: ByteArray, ipv4: ByteArray, prefix: Int,
+                                   callbacks: ListenerCallbacks): Int =
+        probeWifiListenerNative(device, ipv4, prefix, callbacks)
+
+    private external fun probeWifiListenerNative(device: ByteArray, ipv4: ByteArray,
+                                                prefix: Int, callbacks: ListenerCallbacks): Int
     private external fun probeWifiBindNative(device: ByteArray, ipv4: ByteArray): Int
     private external fun probeLoopbackNative(): Int
 }

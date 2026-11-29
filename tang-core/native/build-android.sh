@@ -75,7 +75,8 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   "$toolchain/llvm-nm" -D --defined-only "$probe" > "$work/probe-exports-$abi.txt"
   grep -q 'Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative$' "$work/probe-exports-$abi.txt"
   grep -q 'Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiBindNative$' "$work/probe-exports-$abi.txt"
-  awk '{print $NF}' "$work/probe-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_(probeLoopbackNative|probeWifiBindNative)$' > "$work/probe-unexpected-$abi.txt" || true
+  grep -q 'Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerNative$' "$work/probe-exports-$abi.txt"
+  awk '{print $NF}' "$work/probe-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_(probeLoopbackNative|probeWifiBindNative|probeWifiListenerNative)$' > "$work/probe-unexpected-$abi.txt" || true
   test ! -s "$work/probe-unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$probe"
   cp "$src/LICENSE.txt" "$stage/assets/licenses/OpenSSL-LICENSE.txt"

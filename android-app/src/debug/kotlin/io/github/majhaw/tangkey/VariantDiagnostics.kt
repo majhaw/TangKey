@@ -2,6 +2,13 @@
 package io.github.majhaw.tangkey
 
 import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
+import io.github.majhaw.tangkey.security.WifiListenerDiagnostic
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
@@ -21,7 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** User-initiated local diagnostics only. No keys, permissions or LAN listener. */
+/** User-initiated local diagnostics only. No real keys or recovery. */
 @Composable
 internal fun VariantDiagnostics() {
     val context = LocalContext.current
@@ -29,9 +36,24 @@ internal fun VariantDiagnostics() {
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
+    val activity = context as? ComponentActivity
+    val cancellation = remember { AtomicBoolean(true) }
+    val endpoint = remember { MutableStateFlow<String?>(null) }
+    val listeningEndpoint by endpoint.collectAsState()
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP)
+                cancellation.set(true)
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose {
+            cancellation.set(true)
+            activity?.lifecycle?.removeObserver(observer)
+        }
+    }
 
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
-    Text("Experimental loopback test only. No LAN recovery is enabled.")
+    Text("Experimental diagnostics only. No LAN recovery is enabled.")
     Button(enabled = !running, onClick = {
         running = true
         report = null
@@ -71,6 +93,39 @@ internal fun VariantDiagnostics() {
             } finally { running = false }
         }
     }) { Text("Run Wi-Fi bind test") }
+    Text("Wi-Fi TCP handshake test (30 seconds, no data or keys)")
+    Button(enabled = !running && activity != null, onClick = {
+        if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
+            running = true
+            report = null
+            cancellation.set(false)
+            endpoint.value = null
+            scope.launch {
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        WifiListenerDiagnostic.forContext(context).run(cancellation) { ip, port ->
+                            endpoint.value = "$ip:$port"
+                        }
+                    }
+                    report = "Wi-Fi TCP status: ${result.status}\nStage: ${result.stage}; errno: ${result.errno}\nLAN recovery: disabled"
+                } catch (_: Exception) {
+                    report = "Wi-Fi TCP diagnostic failed."
+                } catch (_: LinkageError) {
+                    report = "Wi-Fi TCP diagnostic unavailable."
+                } finally {
+                    cancellation.set(true)
+                    endpoint.value = null
+                    running = false
+                }
+            }
+        }
+    }) { Text("Start Wi-Fi TCP test") }
+    Button(enabled = running && !cancellation.get(), onClick = { cancellation.set(true) }) {
+        Text("Stop Wi-Fi TCP test")
+    }
+    listeningEndpoint?.let { value ->
+        SelectionContainer { Text("Test endpoint: $value") }
+    }
     report?.let { value ->
         SelectionContainer { Text(value) }
     }
