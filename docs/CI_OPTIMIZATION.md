@@ -20,3 +20,7 @@ Weekly Monday 03:17 UTC scheduled and manual runs always qualify fully. Full bui
 These are measured GitHub run timestamps, not billable runner minutes. Optimized measurements pending: require a full workflow qualification, then a documentation-only PR, a matching post-merge reuse and a full functional PR. Record actual mode, duration, run IDs and any fallback; no claim of a speedup until measured.
 
 References: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows ; https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching ; https://docs.github.com/en/rest/actions/workflow-runs ; https://docs.github.com/en/rest/commits/commits .
+
+## First full qualification after optimization
+
+PR #23 [run 46259697976](https://github.com/majhaw/TangKey/actions/runs/46259697976) succeeded in mode full on tree ab1106f98368ed457e6b21239554a48f209c6eb8. Actual wall interval 8m54s (11:56:30Z to 12:05:24Z); 8 CI policy tests plus 120 application tests executed. GitHub jobs metadata exposes the successful exact-tree marker. Gradle dependency cache saved; warm-cache effect not measured yet. PR #23 merged at 2220d239cfe221c63bd0f14ec583ab7be8e65301. This initial run is not evidence of a full-build speedup. Docs-only and post-merge reuse timings remain to be observed.

@@ -1,23 +1,23 @@
 # Development state
 
 ## Snapshot
-2026-11-29. CI optimization PR. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21) and verify live refs and CI.
+2026-11-29. Qualification evidence after merging CI optimization #23. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21) and reconcile actual refs, checks and logs before acting.
 
 ## Verified baseline
-main ce87dcf93b90ed189cb834c67f0366b6a4dc40d4, PR #19 merged after successful exact-head run 46258575755, 120 tests including 24 Android instrumentation. PR #22 post-merge run 46258501286 succeeded (7m48s). No real LAN recovery.
+main 2220d239cfe221c63bd0f14ec583ab7be8e65301, tree ab1106f98368ed457e6b21239554a48f209c6eb8. PR #23 merged after exact-head run 46259697976, mode full, 120 application tests and 8 CI policy tests passed, all interoperability/build/packaging checks passed, exact tree marker successful. Run wall interval 8m54s; Gradle cache saved, reuse not yet measured. Previous #19 post-merge run 46259295769 passed. See CI_OPTIMIZATION.md.
 
 ## Open work
-- CI optimization: documentation-only allowlist, exact-tree post-merge proof reuse, weekly/manual full qualification, scoped Gradle dependency cache; tests and full pipeline pending at authoring. See CI_OPTIMIZATION.md. All code/unknown changes full; no native binary or test-result cache.
-- PR #20 previous 125 tests passed, run 46256570497, head 45a5e4289fd2b033a4a74d4d8f5f32f9fda4b418. Owner bind-only physical result positive. Integrate after CI optimization to avoid stacked rebuilds; update docs and rerun on current base.
+- This documentation-only PR records actual evidence for #23 and qualifies the docs path. Do not claim the docs path or reuse works until their actual successful run logs are checked.
+- PR #20 Wi-Fi bind-only diagnostic: prior run 46256570497 passed 125 tests on head 45a5e4289fd2b033a4a74d4d8f5f32f9fda4b418. Owner physical test positive. Synchronize after this docs PR; retain CI policy and continuity files. Full qualification required.
 
 ## Decisions and risks
-Preserve required build-debug and strict branch protection, fail closed on missing proof. Only reviewed ordinary Markdown outside build inputs can skip full qualification; never use a reuse result as a new full proof. No production release or LAN activation. API 36 owner loopback and Wi-Fi bind succeeded; actual negative ingress, descriptor ownership and revocation unqualified. See QUALIFICATION.md.
+Full suite remains mandatory for all code/unknown changes; exact-tree reuse is conditional on API evidence. No native/test-output cache. No LAN recovery or production release. API 36 arm64 owner loopback and bind-only positive; actual negative ingress, descriptor ownership, network revocation and closure still unqualified.
 
 ## Next actions
-1. Qualify CI optimization including policy tests and full build; merge only on success and current base.
-2. Measure actual docs-only PR and exact-tree reuse, record results; inspect fallback if proof unavailable.
-3. Reconcile and qualify #20 with latest main; merge. Then implement bounded dummy LAN listener and cross-interface qualification.
-4. Update issue #21 every cycle; keep snapshots current.
+1. Verify documentation-only PR success and actual mode/steps/timing. Merge exact qualified head on current base; inspect post-merge reuse and timing or full fallback.
+2. Reconcile #20 with current main, include observed CI measurements and qualification evidence in its snapshot. Run full suite, verify exact tree and merge.
+3. Develop a bounded dummy Wi-Fi listener with no Tang protocol or real key material, then qualify positive/negative ingress and revocation on physical hardware.
+4. Update this snapshot per PR and live issue #21 every cycle.
 
 ## Maintainer action
-None currently. Physical bind test complete; next diagnostic after qualified dummy listener APK.
+None now. Physical bind-only completed; next physical test only with qualified dummy listener APK.
