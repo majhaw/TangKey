@@ -17,7 +17,6 @@ import org.junit.Test
 
 class IdentityStoreTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
-        .createCredentialProtectedStorageContext()
     private val namespace = "test-" + UUID.randomUUID().toString()
     private val directory = File(context.noBackupFilesDir, "tangkey-identity-$namespace")
     private val alias = "io.github.majhaw.tangkey.identity.v1.$namespace"
@@ -29,6 +28,15 @@ class IdentityStoreTest {
     @After fun cleanup() {
         keyStore().deleteEntry(alias)
         directory.deleteRecursively()
+    }
+
+    @Test fun rejectDeviceProtectedContext() {
+        val directBoot = context.createDeviceProtectedStorageContext()
+        assertTrue(directBoot.isDeviceProtectedStorage)
+        assertThrows(IllegalArgumentException::class.java) {
+            AndroidIdentityStore(directBoot, namespace)
+        }
+        assertEquals(IdentityState.Uninitialized, store.state())
     }
 
     @Test fun explicitProvisioningAndReopen() {

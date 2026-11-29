@@ -38,7 +38,13 @@ internal class AndroidIdentityStore(
     private val namespace: String = "primary"
 ) : TangKeyOperations {
     init { require(namespace.matches(Regex("[a-z0-9-]{1,64}"))) }
-    private val app = context.applicationContext.createCredentialProtectedStorageContext()
+    // The normal application context uses credential-encrypted storage.
+    // Reject a Direct Boot context rather than silently relocate the identity.
+    private val app = context.applicationContext.also {
+        require(!context.isDeviceProtectedStorage && !it.isDeviceProtectedStorage) {
+            "Credential-protected storage required"
+        }
+    }
     private val directory = File(app.noBackupFilesDir, "tangkey-identity-$namespace")
     private val marker = AtomicFile(File(directory, "initialized"))
     private val record = AtomicFile(File(directory, "identity.enc"))
