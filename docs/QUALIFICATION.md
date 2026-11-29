@@ -1,0 +1,31 @@
+# Qualification record
+
+## Automated evidence (2026-11-29)
+Counts below are actual observed executed tests, not estimates. GitHub Actions links identify the exact qualified head. Verify live status before merging and distinguish prior CI evidence from current head.
+
+| PR | Scope | Tests | Run | Head / result |
+|---|---|---:|---|---|
+| #15 | Bound HTTP dispatch | 106 | [46253012286](https://github.com/majhaw/TangKey/actions/runs/46253012286) | merged |
+| #17 | Persistent settings | 117 | [46254144822](https://github.com/majhaw/TangKey/actions/runs/46254144822) | merged |
+| #16 | Ingress capability probe | 118 | [46255306794](https://github.com/majhaw/TangKey/actions/runs/46255306794) | merged |
+| #18 | Physical diagnostic UI | 119 | [46256142590](https://github.com/majhaw/TangKey/actions/runs/46256142590) | e99afd92dab01370eb6f3875d2da613f2ea1eb87, success attempt 2; merged |
+| #19 | Foreground loopback | 120 | [46256300178](https://github.com/majhaw/TangKey/actions/runs/46256300178) | d9b6ed4c57df127025a7a07df3d8fbd5e4bbf244, success; synchronized head still pending |
+| #20 | Wi-Fi bind-only probe | 125 | [46256570497](https://github.com/majhaw/TangKey/actions/runs/46256570497) | 45a5e4289fd2b033a4a74d4d8f5f32f9fda4b418, success; not merged |
+
+All listed combined qualification runs included reference Debian 13 Clevis pinned enrollment/decryption, incorrect thumbprint rejection, LUKS2 recovery/fallback, debug build, packaging and API 29 instrumentation; later runs exercised both JDK and Netty fixtures. No physical disk boot qualification implied. CI artifact retention is 3 days; recreate from verified source when expired rather than assume artifacts persist.
+
+## Physical evidence
+- Owner-reported Android API 36 arm64 device: debug diagnostic from PR #18 returned LOOPBACK_INHERITED, stage 0, errno 0. The socket device option and accepted-child inheritance worked on loopback. No LAN listener or keys. Evidence is the owner's supplied screenshot reviewed in conversation; the public repository intentionally does not include the image or detailed build identifiers. Not independently reproduced.
+- API 29 x86_64 CI emulator: UNAVAILABLE stage 2 errno 1 (EPERM); expected diagnostic outcome, not a test failure. Neither result proves Wi-Fi ingress isolation.
+
+## Incidents
+- Netty JAR standalone license absent: retain pinned upstream attribution with byte-for-byte APK checks.
+- Native socklen_t signedness: fixed while preserving -Werror.
+- Android second instrumentation invocation DeadObjectException: combined all suites into one, require exact counts and classes.
+- Intermittent Kotlin 2.4.21 plugin resolution failures: same pinned head succeeded on retry; no downgrade or waived checks.
+
+## Remaining gates
+Wi-Fi bind-only physical test, actual inbound isolation and negative tests across interfaces, native socket ownership, revocation/closure, API 31/33/34/37 permission and service qualification, Keystore/reboot/Doze, physical Raspberry Pi/LUKS boot, dependency vulnerability/SBOM and production signing/acceptance. Keep release and real LAN recovery disabled.
+
+## Additional physical evidence — 2026-11-29
+Owner-reported PR #20 diagnostic: BOUND_NOT_LISTENING, stage 0, errno 0. Device and local private IPv4 binding and kernel readback succeeded; socket closed without listening. No incoming traffic or interface isolation was tested. Evidence is the owner's text report, not independently reproduced. No private device or network identifiers retained. PR #22 continuity gate completed successfully on run 46257830428; PR #19 synchronized pre-continuity run 46257572019 succeeded. Fresh combined CI is required after integrating continuity.
