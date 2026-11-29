@@ -80,4 +80,39 @@ class SecureBackupScreenTest {
             assertFalse(session.writeArchive { error("cancelled") })
         } finally { payload.fill(0) }
     }
+    @Test fun restoreCancellationClearsQueuedCredentialWithoutWaitingForIo() {
+        val gate = RestoreCredentialGate()
+        val input = CharArray(64) { 'a' }
+        val token = gate.start(input)
+        gate.cancel()
+        assertTrue(input.all { it == '\u0000' })
+        assertFalse(gate.isCurrent(token))
+        assertNull(gate.take(token))
+    }
+
+    @Test fun staleRestoreWorkerCannotTakeNewCredential() {
+        val gate = RestoreCredentialGate()
+        val first = CharArray(64) { 'a' }
+        val old = gate.start(first)
+        val second = CharArray(64) { 'b' }
+        val current = gate.start(second)
+        assertTrue(first.all { it == '\u0000' })
+        assertNull(gate.take(old))
+        assertSame(second, gate.take(current))
+        second.fill('\u0000')
+        assertNull(gate.take(current))
+    }
+
+    @Test fun restoreWorkerOwnsTakenCredentialUntilFinally() {
+        val gate = RestoreCredentialGate()
+        val input = CharArray(64) { 'a' }
+        val token = gate.start(input)
+        val owned = requireNotNull(gate.take(token))
+        try {
+            gate.cancel()
+            assertFalse(gate.isCurrent(token))
+            assertTrue(owned.all { it == 'a' })
+        } finally { owned.fill('\u0000') }
+        assertTrue(input.all { it == '\u0000' })
+    }
 }

@@ -1,0 +1,123 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Sign qualified test APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      qualification_run:
+        description: Successful full qualification run ID for the current main tree
+        required: true
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  sign-test:
+    if: github.repository == 'majhaw/TangKey' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: tangkey-test-signing
+    steps:
+      - name: Verify current main and qualified artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.qualification_run }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          repo="$GITHUB_REPOSITORY"
+          current=$(gh api "repos/$repo/commits/main" --jq .sha)
+          [[ "$current" == "$GITHUB_SHA" ]]
+          tree=$(gh api "repos/$repo/git/commits/$current" --jq .tree.sha)
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          run=$(gh api "repos/$repo/actions/runs/$RUN_ID")
+          jq -e --arg repo "$repo" '
+            .status == "completed" and .conclusion == "success" and
+            .workflow_id == 434146545 and .head_repository.full_name == $repo and
+            .repository.full_name == $repo and
+            (.event == "pull_request" or .event == "workflow_dispatch" or .event == "schedule" or .event == "push")
+          ' <<< "$run" >/dev/null
+          attempt=$(jq -r .run_attempt <<< "$run")
+          gh api "repos/$repo/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" |
+            jq -e --arg marker "Qualified full tree $tree" '
+              [.jobs[] | select(.name == "build-debug" and .conclusion == "success")] |
+              length == 1 and (.[0].steps | any(.name == $marker and .conclusion == "success")) and
+              (.[0].steps | any(.name == "Verify debug APK and checksum" and .conclusion == "success")) and
+              (.[0].steps | any(.name == "Upload debug APK" and .conclusion == "success"))
+            ' >/dev/null
+          gh api "repos/$repo/actions/runs/$RUN_ID/artifacts?per_page=100" |
+            jq -e '[.artifacts[] | select(.name == "tangkey-bootstrap-debug" and .expired == false)] |
+              if length == 1 then .[0] else error("missing or ambiguous APK artifact") end' > "$RUNNER_TEMP/source-artifact.json"
+          artifact=$(jq -r .id "$RUNNER_TEMP/source-artifact.json")
+          digest=$(jq -r .digest "$RUNNER_TEMP/source-artifact.json")
+          [[ "$artifact" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$repo/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/source.zip"
+          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/source.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, os, pathlib, zipfile
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root / "source.zip") as z:
+              names = z.namelist()
+              for name in ("TangKey-bootstrap-debug.apk", "SHA256SUMS.txt"):
+                  if names.count(name) != 1:
+                      raise ValueError("missing or duplicate artifact member")
+              apk = z.read("TangKey-bootstrap-debug.apk")
+              expected = z.read("SHA256SUMS.txt").decode("ascii").split()
+              if expected != [hashlib.sha256(apk).hexdigest(), "TangKey-bootstrap-debug.apk"]:
+                  raise ValueError("APK checksum mismatch")
+              (root / "qualified.apk").write_bytes(apk)
+          PY
+          printf 'run=%s\ntree=%s\nsource_artifact=%s\n' "$RUN_ID" "$tree" "$artifact" > "$RUNNER_TEMP/source.txt"
+      - name: Prepare Android verification tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager "build-tools;37.0.0" >/dev/null
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/apksigner" verify --verbose "$RUNNER_TEMP/qualified.apk"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/qualified.apk" | grep -F "package: name='io.github.majhaw.tangkey.debug'"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/qualified.apk" | grep -Fx 'application-debuggable'
+      - name: Sign with dedicated nonproduction key and verify certificate
+        env:
+          TEST_KEYSTORE_B64: ${{ secrets.TEST_KEYSTORE_B64 }}
+          TEST_KEYSTORE_PASSWORD: ${{ secrets.TEST_KEYSTORE_PASSWORD }}
+          EXPECTED_CERT_SHA256: ${{ vars.TEST_CERT_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n "$TEST_KEYSTORE_B64" && -n "$TEST_KEYSTORE_PASSWORD" ]]
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]]
+          key="$RUNNER_TEMP/tangkey-test.p12"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$TEST_KEYSTORE_B64" | base64 --decode > "$key"
+          unset TEST_KEYSTORE_B64
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          out="$RUNNER_TEMP/test-signed"
+          mkdir -p "$out"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias tangkey-test \
+            --ks-pass env:TEST_KEYSTORE_PASSWORD --key-pass env:TEST_KEYSTORE_PASSWORD \
+            --out "$out/TangKey-test-debug.apk" "$RUNNER_TEMP/qualified.apk"
+          unset TEST_KEYSTORE_PASSWORD
+          rm -f "$key"
+          "$tools/apksigner" verify --verbose --print-certs "$out/TangKey-test-debug.apk" > "$out/CERTIFICATE.txt"
+          python3 - "$out/CERTIFICATE.txt" <<'PY'
+          import os, re, sys
+          text = open(sys.argv[1]).read()
+          digests = set(re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})", text))
+          if {d.lower() for d in digests} != {os.environ["EXPECTED_CERT_SHA256"]}:
+              raise ValueError("unexpected signing certificate")
+          PY
+          "$tools/zipalign" -c -P 16 4 "$out/TangKey-test-debug.apk"
+          cp "$RUNNER_TEMP/source.txt" "$out/QUALIFICATION.txt"
+          (cd "$out"; sha256sum TangKey-test-debug.apk > SHA256SUMS.txt)
+      - name: Upload signed test APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tangkey-test-signed
+          path: ${{ runner.temp }}/test-signed/
+          if-no-files-found: error
+          retention-days: 3

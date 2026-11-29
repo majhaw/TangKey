@@ -17,7 +17,25 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.github.majhaw.tangkey.security.*
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.RejectedExecutionException
+
+/** Owns queued credentials independently of provider IO and worker lifetime. */
+internal class RestoreCredentialGate {
+    private var epoch = 0L
+    private var pending: CharArray? = null
+
+    @Synchronized fun start(input: CharArray? = null): Long {
+        pending?.fill('\u0000')
+        pending = input
+        return ++epoch
+    }
+    @Synchronized fun isCurrent(token: Long): Boolean = epoch == token
+    @Synchronized fun take(token: Long): CharArray? {
+        if (epoch != token) return null
+        return pending.also { pending = null }
+    }
+    @Synchronized fun cancel() { start() }
+}
 
 /** Debug-only, pristine-target restoration. Pickers carry only URIs and public metadata.
  * Once explicitly dispatched, a repository transaction may finish after pause;
@@ -26,7 +44,7 @@ import java.util.concurrent.atomic.AtomicLong
 class SecureRestoreActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val epoch = AtomicLong()
+    private val gate = RestoreCredentialGate()
     private lateinit var body: LinearLayout
     private var foreground = false
     private var pending = 0
@@ -67,7 +85,7 @@ class SecureRestoreActivity : Activity() {
     }
     override fun onPause() {
         foreground = false
-        epoch.incrementAndGet()
+        gate.cancel()
         clearInput()
         if (pending == 0 && !returned) {
             archive = null
@@ -78,7 +96,7 @@ class SecureRestoreActivity : Activity() {
         super.onPause()
     }
     override fun onDestroy() {
-        epoch.incrementAndGet()
+        gate.cancel()
         clearInput()
         worker.shutdownNow()
         super.onDestroy()
@@ -101,7 +119,7 @@ class SecureRestoreActivity : Activity() {
         })
     }
     private fun reset(message: String? = null) {
-        epoch.incrementAndGet()
+        gate.cancel()
         clearInput()
         archive = null
         keyFile = null
@@ -189,21 +207,22 @@ class SecureRestoreActivity : Activity() {
     private fun run(observed: BackupRestorePreview?, input: CharArray?, file: Uri?) {
         val uri = archive
         if (uri == null) { input?.fill('\u0000'); return }
-        val token = epoch.incrementAndGet()
+        val token = gate.start(input)
         body.removeAllViews()
         line(if (observed == null) "Authenticating archive..." else "Restoring identity...")
         if (observed == null) button("Cancel") { reset("Cancelled.") }
-        worker.execute {
-            var chars: CharArray? = input
+        try { worker.execute {
+            var chars: CharArray? = null
             var next: BackupRestorePreview? = null
             var restored = false
             try {
-                if (epoch.get() == token) {
+                if (gate.isCurrent(token)) {
                     val envelope = EncryptedArchiveIo.readDocument(contentResolver, uri)
-                    if (epoch.get() == token) {
+                    if (gate.isCurrent(token)) {
+                        chars = gate.take(token)
                         if (chars == null && file != null) chars = CredentialTransfer.readDocument(contentResolver, file)
                         val credential = chars
-                        if (credential != null && epoch.get() == token) {
+                        if (credential != null && gate.isCurrent(token)) {
                             if (observed == null) next = workflow.preview(envelope, credential)
                             else restored = workflow.restoreConfirmed(true, observed, envelope, credential) != null
                         }
@@ -211,9 +230,13 @@ class SecureRestoreActivity : Activity() {
                 }
             } catch (_: Exception) { }
             catch (_: LinkageError) { }
-            finally { chars?.fill('\u0000') }
+            finally {
+                chars?.fill('\u0000')
+                // Also discard a queued credential if archive IO failed before take.
+                gate.take(token)?.fill('\u0000')
+            }
             main.post {
-                if (foreground && epoch.get() == token) {
+                if (foreground && gate.isCurrent(token)) {
                     if (restored) {
                         archive = null; keyFile = null; preview = null
                         body.removeAllViews()
@@ -227,6 +250,9 @@ class SecureRestoreActivity : Activity() {
                     } else show("Authentication failed or identity store is not pristine.")
                 }
             }
+        } } catch (_: RejectedExecutionException) {
+            gate.cancel()
+            reset("Restore worker unavailable. Refresh identity status before retrying.")
         }
     }
     private companion object { const val PICK_ARCHIVE = 91; const val PICK_KEY = 92 }
