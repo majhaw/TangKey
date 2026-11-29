@@ -43,19 +43,30 @@ object Es512 {
     }
 }
 
-/** One signing key, one or more distinct exchange keys. Rotation is a later milestone. */
+/** Active public keys form the payload. An optional retained signer signs
+ * the same active payload for explicit legacy-signing-key requests only.
+ */
 object Advertisement {
-    fun create(signing: KeyPair, exchange: List<PublicJwk>): String {
+    fun create(signing: KeyPair, exchange: List<PublicJwk>): String =
+        create(signing, exchange, null)
+
+    internal fun create(signing: KeyPair, exchange: List<PublicJwk>, retainedSigner: KeyPair?): String {
         require(exchange.isNotEmpty() && exchange.size <= 32 && exchange.distinct().size == exchange.size)
         val public = PublicJwk.fromJava(signing.public as ECPublicKey)
         require(public !in exchange) { "Signing and exchange keys must differ" }
+        val retainedPublic = retainedSigner?.let { PublicJwk.fromJava(it.public as ECPublicKey) }
+        require(retainedPublic == null || (retainedPublic != public && retainedPublic !in exchange))
         val keys = (listOf(public.signingJson()) + exchange.map { it.exchangeJson() }).joinToString(",")
         val payload = P521.encode("""{"keys":[$keys]}""".toByteArray(Charsets.UTF_8))
         val protected = P521.encode("""{"alg":"ES512","cty":"jwk-set+json"}""".toByteArray(Charsets.UTF_8))
         val input = "$protected.$payload".toByteArray(Charsets.US_ASCII)
-        val raw = Es512.sign(signing.private as ECPrivateKey, input)
-        check(Es512.verify(public, input, raw)) { "Signing key pair mismatch" }
-        val signature = P521.encode(raw)
-        return """{"payload":"$payload","signatures":[{"protected":"$protected","signature":"$signature"}]}"""
+        val signatures = listOfNotNull(signing, retainedSigner).joinToString(",") { pair ->
+            val signer = PublicJwk.fromJava(pair.public as ECPublicKey)
+            val raw = Es512.sign(pair.private as ECPrivateKey, input)
+            check(Es512.verify(signer, input, raw)) { "Signing key pair mismatch" }
+            val signature = P521.encode(raw)
+            """{"protected":"$protected","signature":"$signature"}"""
+        }
+        return """{"payload":"$payload","signatures":[$signatures]}"""
     }
 }

@@ -22,7 +22,9 @@ Status labels distinguish merged experimental components from production qualifi
 - [ ] Complete grouped #26 physical campaign including Wi-Fi-to-5G, identity/settings and permission/readiness checks.
 - [ ] Qualify volatile local activity history (implemented separately on develop, six tests pending).
 - [ ] Qualify encrypted single-identity backup/restore repository boundary (develop, seven tests pending); design explicit file/credential handling and versioned rotation before enabling UI (proposal in KEY_LIFECYCLE.md).
-- [ ] Implement production service, notifications, optional biometric approval, key rotation, encrypted export/import UI and English UI.
+- [ ] Qualify isolated four-generation keyring and retained recovery / targeted advertisement (eight JVM tests pending; no persistent rotation).
+- [ ] Implement authenticated durable keyring migration, all-generation backup, explicit rotation UI and retirement gates.
+- [ ] Implement production service, notifications, optional biometric approval, encrypted export/import UI and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
 - [ ] Validate physical Android and Raspberry Pi 5 / Trixie, actual LUKS boot and fallback.
 - [ ] Isolated production signing and release only after acceptance and explicit approval.

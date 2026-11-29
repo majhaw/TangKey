@@ -78,3 +78,7 @@ Separate fixed-size 428-byte envelope (TKB version 1, 12-byte IV, 396-byte priva
 
 
 Keyring evolution, explicit backup UI and migration gates are proposed in KEY_LIFECYCLE.md. The current repository still holds exactly one identity and implements no rotation or retirement. Do not enable either until durable format, reference interoperability and recovery continuity are qualified.
+
+
+## Experimental isolated keyring operations
+TKR version 1 plaintext payload: 4-byte magic, one-byte generation count, 1–4 fixed 396-byte validated identities in active-first order (401–1589 bytes). Intended only inside authenticated encryption. Complete pair validation and global uniqueness, lossless conversion from v1 identity, append new active generation without mutation or retirement. Default and active-targeted advertisements carry active public keys only, signed by active key; retained-targeted adds only requested retained signature over same payload. Exact SHA-256 exchange kid selects retained recovery. Unknown and wrong-role identifiers denied. All generation copies cleared where feasible; provider copies remain. No durable migration, all-generation backup or runtime wiring yet.

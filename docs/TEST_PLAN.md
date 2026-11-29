@@ -45,3 +45,6 @@ Encrypted backup boundary tests (seven pending): authenticated round trip and in
 
 
 Rotation and migration qualification proposal: see KEY_LIFECYCLE.md. Must verify old/new default and targeted advertisements, exact exchange routing and legacy recovery after rotation, capacity rejection without deletion, atomic migration/interruption, all-generation backup and explicit retirement with retained LUKS fallback. No implementation or qualification claimed.
+
+
+Eight core keyring tests pending: lossless v1 conversion, rotation preserves bytes and source, active-only default advertisement, dual signature on retained-targeted active payload, unchanged retained recovery and strict roles, capacity rejection without deletion, malformed length/version/count/scalar, duplicate generation rejection. Core CI minimum increases to 23; full reference Clevis rotation, authenticated store migration, all-generation backup, hardware and interruption gates remain open.

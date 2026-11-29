@@ -1,6 +1,6 @@
 # Key lifecycle and backup evolution
 
-Status: experimental single-identity backup boundary implemented on develop, unqualified; rotation design only. FR-204/205, SR-201/203. No real disk binding or recovery.
+Status: experimental single-identity backup boundary implemented on develop, unqualified; isolated keyring codec and operations implemented; durable migration and rotation UI design only. FR-204/205, SR-201/203. No real disk binding or recovery.
 
 ## Reference behavior
 Tang rotation generates new keys and hides old keys from ordinary advertisement while retaining their recovery capability. Removing old keys is a separate operation after clients have migrated. Reference tests also distinguish explicit hidden-signing-key advertisement from default advertisement; do not assume that the single-key Advertisement implementation supports this contract.
@@ -10,7 +10,7 @@ References: https://github.com/latchset/tang/blob/master/README.md#key-rotation 
 ## Backup v1 implemented boundary
 Single signing/exchange pair only. Authenticated fixed-size 428-byte envelope, fresh independent random 256-bit credential, standard AES-GCM. Export explicitly confirmed; caller must hold and clear credential, store archive and credential separately. Restore authenticates and validates both pairs before changing pristine storage; creates a new Keystore wrapper. No overwrite of existing or unavailable identity. Do not claim interrupted restore repair or rollback protection. Do not use this experimental format for actual disks.
 
-## Next storage design (proposal, not implemented)
+## Storage design (durable integration proposed)
 - A bounded authenticated keyring record carries one active generation and zero or more retained generations. Each validated generation has distinct signing/exchange pairs and globally unique public key thumbprints. All changes are serialized with the repository; no independently committed active pointer and key files. Version and length bound precede decoding; authenticate before accepting entries.
 - Preserve the v1 identity byte-for-byte until a new version has been written atomically, read back, validated and qualified. Missing/corrupt/interrupted state is unavailable, never an instruction to generate replacement keys. Migration must retain every existing recovery key; reject unsupported versions and ambiguous state.
 - Rotation generates a fresh active generation and retains the old one as hidden, never deletes on capacity exhaustion. Stop and invalidate authorization before changing keys. Existing recovery routes must remain unavailable until explicit reactivation and fresh network proof.
@@ -21,3 +21,7 @@ Single signing/exchange pair only. Authenticated fixed-size 428-byte envelope, f
 ## UI and qualification
 Use Android document picker for encrypted archive only; explicit credential transfer is a separate operation. Avoid clipboard, logs, saved instance state, auto backup and screenshots of credentials. Require explicit cloning warning and proof the operator has independently retained the credential. Do not claim document provider atomicity or secure erase; verify exported bytes before indicating success. Any restore failure must report unavailable without automated repair.
 Before adding production UI, qualify tamper, interruption, wrong credentials, old/new version handling, capacity, old recovery continuity, default/targeted advertisements, explicit retirement and Clevis/LUKS2 migration/fallback with disposable fixtures. Keep real service disabled pending ingress and lifecycle gates.
+
+
+## Implemented isolated keyring increment
+Four-generation bound, active-first TKR v1 exact-length plaintext format (401–1589 bytes), no in-place mutation, duplicate key rejection, fresh rotation retains old bytes, no retirement. The default and active-targeted advertisement use the active signing key and active exchange key only. Retained-targeted advertisement uses the same active payload with active and requested retained signatures; verified contract from reference tests and https://github.com/latchset/tang/blob/master/src/keys.c . Existing protocol supports SHA-256 thumbprints only. Recovery by exact exchange kid includes retained generations. No durable keyring record or backup v2 yet; existing single-identity store remains unchanged and cannot rotate. Eight JVM tests pending; no new CI claimed.
