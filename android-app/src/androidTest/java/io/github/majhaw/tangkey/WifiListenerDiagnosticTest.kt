@@ -130,6 +130,59 @@ class WifiListenerDiagnosticTest {
         assertEquals(0, calls)
     }
 
+    @Test fun observerRevocationBeforeNativeCallNeverListens() {
+        var closed = false
+        val result = WifiListenerDiagnostic({ candidate }, { _, _, _, _ -> error("must not listen") },
+            { _, revoked -> revoked.set(true); AutoCloseable { closed = true } })
+            .run(AtomicBoolean(false)) { _, _ -> error("must not publish") }
+        assertEquals(WifiListenerDiagnostic.Status.CANCELLED_OR_CHANGED, result.status)
+        assertTrue(closed)
+    }
+
+    @Test fun asynchronousLossLatchedEvenWhenSnapshotStillLooksCurrent() {
+        var signal: AtomicBoolean? = null
+        var closed = false
+        val result = WifiListenerDiagnostic({ candidate }, { _, _, _, callbacks ->
+            assertTrue(callbacks.ready(49152))
+            requireNotNull(signal).set(true)
+            assertFalse(callbacks.current())
+            12000
+        }, { _, flag -> signal = flag; AutoCloseable { closed = true } })
+            .run(AtomicBoolean(false)) { _, _ -> }
+        assertEquals(WifiListenerDiagnostic.Status.CANCELLED_OR_CHANGED, result.status)
+        assertTrue(closed)
+    }
+
+    @Test fun nativeAcceptErrorAfterObservedLossIsPreserved() {
+        var signal: AtomicBoolean? = null
+        val result = WifiListenerDiagnostic({ candidate }, { _, _, _, _ ->
+            requireNotNull(signal).set(true)
+            15022
+        }, { _, flag -> signal = flag; AutoCloseable {} })
+            .run(AtomicBoolean(false)) { _, _ -> }
+        assertEquals(WifiListenerDiagnostic.Status.FAILED, result.status)
+        assertTrue(result.revocationObserved)
+        assertEquals(15, result.stage)
+        assertEquals(22, result.errno)
+    }
+
+    @Test fun observationRegistrationFailureDeniesNativeAndReleasesGate() {
+        val result = WifiListenerDiagnostic({ candidate }, { _, _, _, _ -> error("must not listen") },
+            { _, _ -> throw SecurityException("test") }).run(AtomicBoolean(false)) { _, _ -> }
+        assertEquals(WifiListenerDiagnostic.Status.FAILED, result.status)
+        assertEquals(WifiListenerDiagnostic.Status.TIMEOUT,
+            WifiListenerDiagnostic({ candidate }, { _, _, _, _ -> 11000 })
+                .run(AtomicBoolean(false)) { _, _ -> }.status)
+    }
+
+    @Test fun diagnosticOperationsAreDistinct() {
+        assertEquals("poll", wifiFailureOperation(14))
+        assertEquals("accept4", wifiFailureOperation(15))
+        assertEquals("peer validation", wifiFailureOperation(16))
+        assertEquals("poll events", wifiFailureOperation(17))
+        assertEquals("close", wifiFailureOperation(10))
+    }
+
     @Test fun nativeValidationBeforeListening() {
         val callbacks = object : IngressCapabilityProbe.ListenerCallbacks {
             override fun current(): Boolean = false

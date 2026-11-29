@@ -265,9 +265,10 @@ Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerN
         struct pollfd item = {.fd = fd, .events = POLLIN, .revents = 0};
         int count = poll(&item, 1, remaining < 100 ? remaining : 100);
         if (count < 0 && errno == EINTR) continue;
-        if (count < 0) { result = failure(STAGE_ACCEPT, errno); goto cleanup; }
+        if (count < 0) { result = failure(14, errno); goto cleanup; }
         if (!count) continue;
-        if (!(item.revents & POLLIN)) { result = failure(STAGE_ACCEPT, EIO); goto cleanup; }
+        if (!current_probe(env, callbacks, current)) { result = 12000; goto cleanup; }
+        if (!(item.revents & POLLIN)) { result = failure(17, EIO); goto cleanup; }
         if (!current_probe(env, callbacks, current)) { result = 12000; goto cleanup; }
         now = boot_ms();
         if (now < 0) { result = failure(13, errno); goto cleanup; }
@@ -275,11 +276,11 @@ Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerN
         length = sizeof(peer);
         child = accept4(fd, (struct sockaddr *)&peer, &length, SOCK_CLOEXEC | SOCK_NONBLOCK);
         if (child < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
-        if (child < 0) { result = failure(STAGE_ACCEPT, errno); goto cleanup; }
+        if (child < 0) { result = failure(15, errno); goto cleanup; }
         uint32_t remote = ntohl(peer.sin_addr.s_addr);
         if (length != (socklen_t)sizeof(peer) || peer.sin_family != AF_INET ||
             (remote & mask) != network || remote == network || remote == broadcast || remote == local) {
-            result = failure(STAGE_ACCEPT, EACCES); goto cleanup;
+            result = failure(16, EACCES); goto cleanup;
         }
         result = verify_device(child, name, (size_t)size, STAGE_CHILD_DEVICE);
         if (result) goto cleanup;
