@@ -177,5 +177,5 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Qualified ${{ steps.plan.outputs.mode }} tree ${{ steps.plan.outputs.tree }}
-        if: steps.plan.outputs.mode == 'full' || (github.event_name == 'pull_request' && steps.plan.outputs.mode == 'docs')
+        if: steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'reuse' || (github.event_name == 'pull_request' && steps.plan.outputs.mode == 'docs')
         run: echo 'Qualification completed for the checked-out tree.'

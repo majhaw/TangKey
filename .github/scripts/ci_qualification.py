@@ -14,6 +14,14 @@ from pathlib import Path
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 DOC = re.compile(r"(?:README|CONTRIBUTING|AGENTS|SECURITY)\.md|docs/[A-Za-z0-9_-]+\.md")
 WORKFLOW = ".github/workflows/android-bootstrap.yml"
+WORKFLOW_ID = 434146545
+# These files are not consumed by the qualification build or its tests.
+# A signer change still requires review, full PR qualification and independent
+# signing checks. Never infer independence from a directory or filename suffix.
+POST_QUALIFICATION_CI = frozenset({
+    ".github/workflows/sign-test-apk.yml",
+    ".github/dependabot.yml",
+})
 FULL_STEPS = (
     "Set up Java 25 LTS",
     "Install Android SDK components",
@@ -65,6 +73,18 @@ def docs_only(delta):
     return bool(delta) and all(
         DOC.fullmatch(path) and new == "100644"
         and ((status == "M" and old == "100644") or (status == "A" and old == "000000"))
+        for old, new, status, path in delta
+    )
+
+
+def qualification_ci_changed(delta):
+    """Unknown CI paths, deletions and nonregular entries force full fallback."""
+    return any(
+        path.startswith(".github/") and not (
+            path in POST_QUALIFICATION_CI and new == "100644"
+            and ((status == "M" and old == "100644")
+                 or (status == "A" and old == "000000"))
+        )
         for old, new, status, path in delta
     )
 
@@ -129,7 +149,7 @@ def reuse_proof(api, repo, current, before, tree, mode):
     for run in runs:
         if (run.get("event") != "pull_request" or run.get("head_sha") != head
             or run.get("status") != "completed" or run.get("conclusion") != "success"
-            or run.get("path") != WORKFLOW
+            or run.get("path") != WORKFLOW or run.get("workflow_id") != WORKFLOW_ID
             or (run.get("repository") or {}).get("full_name") != repo
             or (run.get("head_repository") or {}).get("full_name") != repo):
             continue
@@ -139,7 +159,8 @@ def reuse_proof(api, repo, current, before, tree, mode):
         if type(rid) is not int or type(attempt) is not int or min(rid, attempt) < 1:
             continue
         jobs = api(f"/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")["jobs"]
-        if any(succeeded_job(job, mode, tree) for job in jobs):
+        matching = [job for job in jobs if job.get("name") == "build-debug"]
+        if len(matching) == 1 and succeeded_job(matching[0], mode, tree):
             return rid
     return None
 
@@ -159,7 +180,7 @@ def signing_source_proof(api, repo, current, tree, run_id):
     head = run.get("head_sha", "")
     if (run.get("id") != run_id or type(attempt) is not int or attempt < 1
             or run.get("status") != "completed" or run.get("conclusion") != "success"
-            or run.get("workflow_id") != 434146545 or run.get("path") != WORKFLOW
+            or run.get("workflow_id") != WORKFLOW_ID or run.get("path") != WORKFLOW
             or (run.get("repository") or {}).get("full_name") != repo
             or (run.get("head_repository") or {}).get("full_name") != repo
             or not SHA.fullmatch(head)):
@@ -196,7 +217,7 @@ def automatic_signing_source(api, repo, current, tree, trigger_id):
     if not SHA.fullmatch(current) or not SHA.fullmatch(tree) or type(trigger_id) is not int or trigger_id < 1:
         raise ValueError("Invalid automatic signing trigger")
     run = api(f"/actions/runs/{trigger_id}")
-    if (run.get("id") != trigger_id or run.get("workflow_id") != 434146545
+    if (run.get("id") != trigger_id or run.get("workflow_id") != WORKFLOW_ID
             or run.get("path") != WORKFLOW or run.get("event") != "push"
             or run.get("head_branch") != "main" or run.get("head_sha") != current
             or run.get("status") != "completed" or run.get("conclusion") != "success"
@@ -213,10 +234,8 @@ def automatic_signing_source(api, repo, current, tree, trigger_id):
     if len(matching) != 1 or matching[0].get("conclusion") != "success":
         raise ValueError("Missing successful trigger job")
     steps = matching[0].get("steps", [])
-    if not all(sum(s.get("name") == n for s in steps) == 1 and
-               sum(s.get("name") == n and s.get("conclusion") == "success" for s in steps) == 1
-               for n in COMMON_STEPS[1:]):
-        raise ValueError("Missing trigger checks")
+    if not succeeded_job(matching[0], "reuse", tree, pr=False):
+        raise ValueError("Missing exact-tree reuse marker or trigger checks")
     if not all(sum(s.get("name") == n for s in steps) == 1 and
                sum(s.get("name") == n and s.get("conclusion") == "skipped" for s in steps) == 1
                for n in FULL_STEPS):
@@ -288,9 +307,10 @@ def plan(event_name, event, current, tree, repo, api_factory):
     if git("rev-list", "--parents", "-n", "1", current).decode().split() != [current, before]:
         return "full", "Not a single-parent push", None
     delta = changes(before, current)
-    # Never reuse qualification across a change to the CI trust boundary.
-    if any(path.startswith(".github/") for _, _, _, path in delta):
-        return "full", "CI changed", before
+    # Rebuild for changes to the qualification trust boundary, not for
+    # independently checked downstream signing or update-proposal metadata.
+    if qualification_ci_changed(delta):
+        return "full", "Qualification CI trust boundary changed", before
     expected = "docs" if docs_only(delta) else "full"
     run = reuse_proof(api_factory(), repo, current, before, tree, expected)
     if run:
