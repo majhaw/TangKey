@@ -23,7 +23,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [ ] Qualify volatile local activity history (implemented separately on develop, six tests pending).
 - [ ] Qualify encrypted single-identity backup/restore repository boundary (develop, seven tests pending); design explicit file/credential handling and versioned rotation before enabling UI (proposal in KEY_LIFECYCLE.md).
 - [ ] Qualify isolated four-generation keyring and retained recovery / targeted advertisement (eight JVM tests pending; no persistent rotation).
-- [ ] Implement authenticated durable keyring migration, all-generation backup, explicit rotation UI and retirement gates.
+- [ ] Qualify authenticated V1-to-V2 keyring rotation and all-generation backup/restore (implemented, six tests pending).
+- [ ] Implement explicit rotation/export UI and retirement gates after qualification.
 - [ ] Implement production service, notifications, optional biometric approval, encrypted export/import UI and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
 - [ ] Validate physical Android and Raspberry Pi 5 / Trixie, actual LUKS boot and fallback.

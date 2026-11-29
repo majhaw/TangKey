@@ -1,6 +1,6 @@
 # Key lifecycle and backup evolution
 
-Status: experimental single-identity backup boundary implemented on develop, unqualified; isolated keyring codec and operations implemented; durable migration and rotation UI design only. FR-204/205, SR-201/203. No real disk binding or recovery.
+Status: experimental single-identity backup boundary implemented on develop, unqualified; isolated keyring codec and operations implemented; durable V2 keyring migration and all-generation backup implemented; rotation UI and retirement design only. FR-204/205, SR-201/203. No real disk binding or recovery.
 
 ## Reference behavior
 Tang rotation generates new keys and hides old keys from ordinary advertisement while retaining their recovery capability. Removing old keys is a separate operation after clients have migrated. Reference tests also distinguish explicit hidden-signing-key advertisement from default advertisement; do not assume that the single-key Advertisement implementation supports this contract.
@@ -24,4 +24,8 @@ Before adding production UI, qualify tamper, interruption, wrong credentials, ol
 
 
 ## Implemented isolated keyring increment
-Four-generation bound, active-first TKR v1 exact-length plaintext format (401–1589 bytes), no in-place mutation, duplicate key rejection, fresh rotation retains old bytes, no retirement. The default and active-targeted advertisement use the active signing key and active exchange key only. Retained-targeted advertisement uses the same active payload with active and requested retained signatures; verified contract from reference tests and https://github.com/latchset/tang/blob/master/src/keys.c . Existing protocol supports SHA-256 thumbprints only. Recovery by exact exchange kid includes retained generations. No durable keyring record or backup v2 yet; existing single-identity store remains unchanged and cannot rotate. Eight JVM tests pending; no new CI claimed.
+Four-generation bound, active-first TKR v1 exact-length plaintext format (401–1589 bytes), no in-place mutation, duplicate key rejection, fresh rotation retains old bytes, no retirement. The default and active-targeted advertisement use the active signing key and active exchange key only. Retained-targeted advertisement uses the same active payload with active and requested retained signatures; verified contract from reference tests and https://github.com/latchset/tang/blob/master/src/keys.c . Existing protocol supports SHA-256 thumbprints only. Recovery by exact exchange kid includes retained generations. This isolated increment precedes the repository V2 integration below. Eight JVM tests pending; no new CI claimed.
+
+
+## Implemented repository V2 increment
+The existing single-file TKI v1 format remains readable and new initialization remains v1. Explicit confirmed rotation with exact public snapshot upgrades to TKI v2 under existing nonexportable wrapper with fresh IV, authenticated header and bounded full keyring plaintext. The complete candidate is validated before writing; AtomicFile readback and complete public-state validation required. No fallback to earlier generation if current record is invalid. V2 backup (TKB v2) authenticates distinct domain/version, includes every pair, supports only pristine-target restore. V1 archives continue to work. No automatic rotation, retirement, file/UI workflow or service activation. No rollback or power-loss guarantees beyond platform AtomicFile semantics; testing and reference Clevis migration remain required. Six new instrumented tests pending.

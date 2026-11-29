@@ -71,3 +71,6 @@ Develop encrypted backup/restore boundary adds seven instrumentation tests (pend
 PR #26 full run 46266385848 succeeded, exact qualified tree 49ac15c736e11e1cd3a9cb9ec98c01852ff4baec, 158 application (62 instrumentation) + 8 CI policy tests, 9m23s. Merged 01f55c21e685e543a0e17a28e09eafdd72f9568a. Qualified debug artifact 15312164493 expires 2026-12-02T13:23:30Z. No physical UI/permission or Wi-Fi transition resolution claimed. Newer develop journal and encrypted backup boundary remain unqualified (13 tests beyond #26).
 
 Isolated keyring implementation adds eight core JVM tests (23 core expected), total expected 179 application + 8 CI policy tests including previous develop increments. No execution yet. Reference Tang tests/adv and src/keys.c confirm active-only payload and requested hidden signer added to active signers; reference Clevis rotation fixture still pending. No durable store changes in this increment.
+
+
+Develop adds authenticated V2 repository migration and all-generation backup with six instrumented tests, expected 185 application (23 core, 81 instrumentation) + 8 CI tests. No new CI executed. Original #26 physical APK remains unchanged. Physical interrupted migration/restore and reference Clevis rotation tests pending.

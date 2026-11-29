@@ -48,3 +48,6 @@ Rotation and migration qualification proposal: see KEY_LIFECYCLE.md. Must verify
 
 
 Eight core keyring tests pending: lossless v1 conversion, rotation preserves bytes and source, active-only default advertisement, dual signature on retained-targeted active payload, unchanged retained recovery and strict roles, capacity rejection without deletion, malformed length/version/count/scalar, duplicate generation rejection. Core CI minimum increases to 23; full reference Clevis rotation, authenticated store migration, all-generation backup, hardware and interruption gates remain open.
+
+
+Six pending V2 Android repository tests: V1 read unchanged and explicit migration preserves old recovery, unconfirmed/stale rotation no write, capacity no deletion, V2 full archive restores every generation and recovery result, tampered V2 record unavailable without fallback, bad V2 archive denied before reservation. CI instrumentation count 81. Interrupted write/restore and reference Clevis migration remain separate gates.
