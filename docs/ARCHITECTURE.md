@@ -67,3 +67,22 @@ The debug-only editor loads settings off the UI thread, distinguishes missing/un
 
 ## Experimental foreground readiness preflight
 The debug UI exposes explicit location and API 37 local-network requests and platform settings links; no automatic permission prompt or background location. A one-shot preflight checks permissions, persisted configuration, identity, corroborated default Wi-Fi and optional on-link client set. It loads settings off UI, creates a disposable monitor, applies configuration only in disabled mode, waits at most twenty 100ms delays for evidence and closes on completion/cancellation. Platform reads may block; results are last-observed snapshots and invalidated on Activity pause/resume or next check, not atomic authorization. No server or real key recovery is enabled. Android version-specific permission dialogs and hardware behavior need qualification.
+
+
+## Volatile diagnostic activity history
+Debug-only, process-local 64-entry bounded journal with immutable snapshots and synchronized writers/clear. Only predefined action and outcome enums and relative monotonic seconds; no raw messages, network identifiers, endpoints, fingerprints, keys, request or response contents. Records completed results observed by explicit UI actions, not every internal operation or cancelled coroutine. No storage, telemetry, persistent audit guarantee or authorization use. UI shows newest entries and can clear them. No production recovery integration.
+
+
+## Experimental encrypted identity backup boundary
+Separate fixed-size 428-byte envelope (TKB version 1, 12-byte IV, 396-byte private payload plus 16-byte GCM tag). Standard JCA AES/GCM/NoPadding, fresh independently generated 32-byte random credential per export, authenticated domain and version; no password support. Credential is returned only to explicit caller, not stored or logged; clear it after use and retain separately from ciphertext. Restore authenticates and validates both P-521 pairs before changing a completely pristine store, then writes existing durable marker and wraps with a new Android Keystore key. Existing, damaged or interrupted identity is never replaced. No actual UI, files, credential transfer, rotation, production use or recovery activation. Exported identity is a clone capable of recovery if misused; retain separate LUKS fallback. In-memory key/provider copies cannot all be erased reliably. Qualification and restore workflow design remain required.
+
+
+Keyring evolution, explicit backup UI and migration gates are proposed in KEY_LIFECYCLE.md. The current repository still holds exactly one identity and implements no rotation or retirement. Do not enable either until durable format, reference interoperability and recovery continuity are qualified.
+
+
+## Experimental isolated keyring operations
+TKR version 1 plaintext payload: 4-byte magic, one-byte generation count, 1–4 fixed 396-byte validated identities in active-first order (401–1589 bytes). Intended only inside authenticated encryption. Complete pair validation and global uniqueness, lossless conversion from v1 identity, append new active generation without mutation or retirement. Default and active-targeted advertisements carry active public keys only, signed by active key; retained-targeted adds only requested retained signature over same payload. Exact SHA-256 exchange kid selects retained recovery. Unknown and wrong-role identifiers denied. All generation copies cleared where feasible; provider copies remain. No durable migration, all-generation backup or runtime wiring yet.
+
+
+## Experimental V2 repository and all-generation archive
+The same initialized marker and nonexportable AES Keystore alias remain; V1 encrypted records are read unchanged. Explicit confirmed rotation requires exact public Ready snapshot, converts legacy payload and creates new active generation with all earlier bytes retained. Write one bounded authenticated TKI v2 record with fresh provider IV and version as AAD; verify ciphertext readback and complete public snapshot. No parallel active pointer or old-record fallback. Existing V1 backup remains supported; TKB v2 uses separate authenticated domain and bounded complete ring with fresh random independent credential. Restore validates all keys before reservation and uses fresh wrapper. No auto-migration, active runtime, rotation/backup UI or retirement. AtomicFile is not a rollback-protection mechanism; power-loss and failure injection remain unqualified.

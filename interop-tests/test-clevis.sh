@@ -23,7 +23,10 @@ case "$engine" in
     *) echo "Invalid HTTP engine" >&2; exit 1 ;;
 esac
 echo "Testing HTTP engine: $engine"
-interop-tests/build/install/interop-tests/bin/interop-tests "${args[@]}" > "$work/server.log" 2>&1 &
+# Isolated local control pipe; no HTTP rotation endpoint or secret file.
+mkfifo -m 600 "$work/control"
+exec 3<>"$work/control"
+interop-tests/build/install/interop-tests/bin/interop-tests "${args[@]}" <&3 > "$work/server.log" 2>&1 &
 pid=$!
 for ((i=0;i<30;i++)); do
     kill -0 "$pid" || exit 1
@@ -38,6 +41,19 @@ exchange="$(sed -n 's/^EXCHANGE_KID=//p' "$work/server.log")"
 client="$(docker run -d --rm --network host --cap-drop ALL --security-opt no-new-privileges \
     -e "SIGNING_KID=$signing" -e "EXCHANGE_KID=$exchange" --entrypoint /bin/sleep tangkey-clevis-interop:local infinity)"
 timeout 180 docker exec "$client" /bin/bash /usr/local/bin/clevis-roundtrip online
+# Rotate once while the same server and disposable LUKS image are live.
+printf 'rotate\n' >&3
+for ((i=0;i<30;i++)); do
+    kill -0 "$pid" || exit 1
+    if grep -q '^ROTATED_EXCHANGE_KID=' "$work/server.log"; then break; fi
+    sleep 1
+done
+new_signing="$(sed -n 's/^ROTATED_SIGNING_KID=//p' "$work/server.log")"
+new_exchange="$(sed -n 's/^ROTATED_EXCHANGE_KID=//p' "$work/server.log")"
+[[ "$new_signing" =~ ^[A-Za-z0-9_-]{43}$ && "$new_exchange" =~ ^[A-Za-z0-9_-]{43}$ ]]
+[[ "$new_signing" != "$signing" && "$new_exchange" != "$exchange" ]]
+timeout 180 docker exec -e "NEW_SIGNING_KID=$new_signing" -e "NEW_EXCHANGE_KID=$new_exchange" "$client" /bin/bash /usr/local/bin/clevis-roundtrip rotated
+exec 3>&-
 # Stop the actual server, not merely the client or its network route.
 kill "$pid"
 wait "$pid" || true

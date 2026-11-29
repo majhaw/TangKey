@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.DisposableEffect
+import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.WifiListenerDiagnostic
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.majhaw.tangkey.security.IngressCapabilityProbe
 import io.github.majhaw.tangkey.security.WifiBindDiagnostic
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,6 +112,7 @@ internal fun VariantDiagnostics() {
                             endpoint.value = "$ip:$port"
                         }
                     }
+                    DebugActivityJournal.tcp(result.status)
                     report = buildString {
                         appendLine("Wi-Fi TCP status: ${result.status}")
                         appendLine("Stage: ${result.stage}; errno: ${result.errno}")
@@ -119,9 +122,13 @@ internal fun VariantDiagnostics() {
                         }
                         append("LAN recovery: disabled")
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
+                    DebugActivityJournal.tcp(WifiListenerDiagnostic.Status.FAILED)
                     report = "Wi-Fi TCP diagnostic failed."
                 } catch (_: LinkageError) {
+                    DebugActivityJournal.tcp(WifiListenerDiagnostic.Status.FAILED)
                     report = "Wi-Fi TCP diagnostic unavailable."
                 } finally {
                     cancellation.set(true)
@@ -154,6 +161,7 @@ internal fun VariantDiagnostics() {
     Button(enabled = serviceState != LoopbackQualificationService.State.STOPPED, onClick = {
         context.stopService(Intent(context, LoopbackQualificationService::class.java))
     }) { Text("Stop local service") }
+    ActivityJournalPanel()
 }
 
 internal fun probeReport(

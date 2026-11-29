@@ -79,12 +79,18 @@ object IdentityMaterial {
     fun advertisement(payload: ByteArray, signingKid: String?): String? {
         val public = metadata(payload)
         if (signingKid != null && signingKid != public.signingKid) return null
+        return Advertisement.create(signingKey(payload), listOf(public.exchange))
+    }
+
+    /** Internal validated key handle; never expose through repository or UI. */
+    internal fun signingKey(payload: ByteArray): KeyPair {
+        val public = metadata(payload)
         val scalar = payload.copyOfRange(0, FIELD)
         try {
             val privateKey = KeyFactory.getInstance("EC").generatePrivate(
                 ECPrivateKeySpec(P521.unsigned(scalar), P521.javaParams)
             )
-            return Advertisement.create(KeyPair(public.signing.toJava(), privateKey), listOf(public.exchange))
+            return KeyPair(public.signing.toJava(), privateKey)
         } finally { scalar.fill(0) }
     }
 

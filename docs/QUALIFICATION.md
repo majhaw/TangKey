@@ -60,3 +60,20 @@ Diagnostic hardening adds five tests, pending next full CI. Expected 54 instrume
 
 
 Develop adds eight readiness tests for missing prerequisites/settings/identity, empty profiles, unknown/untrusted network, empty/off-link client restrictions and successful preflight with disabled policy. Expected 62 instrumented / 158 app / 8 CI policy tests; full milestone CI pending. Physical permission, monitor callback and UI behavior remain unverified.
+
+
+Frozen #26 qualifies 158 application (62 instrumentation) and 8 CI policy tests, pending. Separate develop activity history adds six instrumented tests, expected 164 application (68 instrumentation) + 8 CI tests on later milestone. No new pass claimed.
+
+
+Develop encrypted backup/restore boundary adds seven instrumentation tests (pending); expected 171 app (75 instrumented) + 8 CI policy tests, including six earlier journal tests. No new execution claimed. Existing #26 snapshot unchanged. Physical file handling, interrupted restore, migration, key rotation and external credential recovery remain open.
+
+
+PR #26 full run 46266385848 succeeded, exact qualified tree 49ac15c736e11e1cd3a9cb9ec98c01852ff4baec, 158 application (62 instrumentation) + 8 CI policy tests, 9m23s. Merged 01f55c21e685e543a0e17a28e09eafdd72f9568a. Qualified debug artifact 15312164493 expires 2026-12-02T13:23:30Z. No physical UI/permission or Wi-Fi transition resolution claimed. Newer develop journal and encrypted backup boundary remain unqualified (13 tests beyond #26).
+
+Isolated keyring implementation adds eight core JVM tests (23 core expected), total expected 179 application + 8 CI policy tests including previous develop increments. No execution yet. Reference Tang tests/adv and src/keys.c confirm active-only payload and requested hidden signer added to active signers; reference Clevis rotation fixture still pending. No durable store changes in this increment.
+
+
+Develop adds authenticated V2 repository migration and all-generation backup with six instrumented tests, expected 185 application (23 core, 81 instrumentation) + 8 CI tests. No new CI executed. Original #26 physical APK remains unchanged. Physical interrupted migration/restore and reference Clevis rotation tests pending.
+
+
+Both-engine reference fixture expanded to cover in-process rotation with retained old Clevis JWE/LUKS keyslot 1, new pinned enrollment/keyslot 2, fallback slot 0, offline failure of both Tang slots. No new run yet; these are additional scenario assertions, not counted as unit/instrumentation tests. Next full qualification required.

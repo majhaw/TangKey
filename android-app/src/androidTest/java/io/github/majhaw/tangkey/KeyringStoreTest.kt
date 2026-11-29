@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import androidx.test.platform.app.InstrumentationRegistry
+import io.github.majhaw.tangkey.core.Es512
+import io.github.majhaw.tangkey.core.IdentityKeyring
+import io.github.majhaw.tangkey.core.PublicJwk
+import io.github.majhaw.tangkey.security.AndroidIdentityStore
+import io.github.majhaw.tangkey.security.IdentityBackup
+import io.github.majhaw.tangkey.security.IdentityState
+import io.github.majhaw.tangkey.security.IdentityUnavailableException
+import java.io.File
+import java.security.KeyStore
+import java.security.interfaces.ECPublicKey
+import java.util.UUID
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Test
+
+class KeyringStoreTest {
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+    private val sourceName = "ring-" + UUID.randomUUID().toString()
+    private val targetName = "ring-" + UUID.randomUUID().toString()
+    private val source get() = AndroidIdentityStore(app, sourceName)
+    private val target get() = AndroidIdentityStore(app, targetName)
+    private val file get() = File(app.noBackupFilesDir, "tangkey-identity-$sourceName/identity.enc")
+    private fun peer() = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+
+    @After fun cleanup() {
+        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        for (name in listOf(sourceName, targetName)) {
+            ks.deleteEntry("io.github.majhaw.tangkey.identity.v1.$name")
+            File(app.noBackupFilesDir, "tangkey-identity-$name").deleteRecursively()
+        }
+    }
+
+    @Test fun explicitRotationMigratesV1AndRetainsOldRecovery() {
+        val before = source.initialize()
+        val raw = file.readBytes()
+        assertEquals(428, raw.size)
+        assertEquals(1.toByte(), raw[3])
+        assertEquals(before, source.state())
+        assertArrayEquals(raw, file.readBytes())
+        val peer = peer()
+        val result = source.recover(before.identity.exchangeKid, peer)
+        assertNotNull(result)
+        val after = source.rotate(true, before)
+        assertEquals(2.toByte(), file.readBytes()[3])
+        assertEquals(listOf(before.identity), after.retained)
+        assertNotEquals(before.identity, after.identity)
+        assertEquals(after, source.state())
+        assertEquals(result, source.recover(before.identity.exchangeKid, peer))
+        assertNotNull(source.advertisement(before.identity.signingKid))
+        assertNull(source.advertisement(before.identity.exchangeKid))
+    }
+
+    @Test fun noConfirmationAndStaleSnapshotDoNotWrite() {
+        val before = source.initialize()
+        val raw = file.readBytes()
+        assertThrows(IllegalStateException::class.java) { source.rotate(false, before) }
+        assertArrayEquals(raw, file.readBytes())
+        val after = source.rotate(true, before)
+        val rotated = file.readBytes()
+        assertThrows(IdentityUnavailableException::class.java) { source.rotate(true, before) }
+        assertArrayEquals(rotated, file.readBytes())
+        assertEquals(after, source.state())
+    }
+
+    @Test fun capacityRefusalLeavesFullRecordUnchanged() {
+        val initial = source.initialize()
+        var state = initial
+        repeat(IdentityKeyring.MAX_GENERATIONS - 1) { state = source.rotate(true, state) }
+        assertEquals(IdentityKeyring.MAX_GENERATIONS - 1, state.retained.size)
+        assertEquals(initial.identity, state.retained.last())
+        val raw = file.readBytes()
+        val full = state
+        assertThrows(IdentityUnavailableException::class.java) { source.rotate(true, full) }
+        assertArrayEquals(raw, file.readBytes())
+        assertEquals(full, source.state())
+    }
+
+    @Test fun versionTwoBackupRestoresAllGenerationsAndRecovery() {
+        val first = source.initialize()
+        val second = source.rotate(true, first)
+        val third = source.rotate(true, second)
+        source.exportBackup(true).use { backup ->
+            assertTrue(IdentityBackup.isKeyringEnvelope(backup.envelope))
+            assertThrows(IllegalArgumentException::class.java) { IdentityBackup.open(backup.envelope, backup.credential) }
+            val restored = target.restoreBackup(true, backup.envelope, backup.credential)
+            assertEquals(third.identity, restored.identity)
+            assertEquals(third.retained, restored.retained)
+            val peer = peer()
+            for (id in listOf(third.identity) + third.retained) {
+                val expected = source.recover(id.exchangeKid, peer)
+                assertNotNull(expected)
+                assertEquals(expected, target.recover(id.exchangeKid, peer))
+            }
+            assertThrows(IdentityUnavailableException::class.java) {
+                target.restoreBackup(true, backup.envelope, backup.credential)
+            }
+            assertEquals(restored, target.state())
+        }
+    }
+
+    @Test fun tamperedV2RecordUnavailableAndNeverFallsBack() {
+        val initial = source.initialize()
+        val after = source.rotate(true, initial)
+        val raw = file.readBytes()
+        raw[raw.lastIndex] = (raw.last().toInt() xor 1).toByte()
+        file.writeBytes(raw)
+        assertEquals(IdentityState.Unavailable, source.state())
+        assertThrows(IdentityUnavailableException::class.java) { source.rotate(true, after) }
+        assertThrows(IdentityUnavailableException::class.java) { source.exportBackup(true) }
+        assertThrows(IdentityUnavailableException::class.java) { source.initialize() }
+        assertArrayEquals(raw, file.readBytes())
+    }
+
+    @Test fun corruptV2BackupRejectedBeforeReservation() {
+        val rotated = source.rotate(true, source.initialize())
+        source.exportBackup(true).use { backup ->
+            val wrong = backup.credential.copyOf()
+            wrong[0] = (wrong[0].toInt() xor 1).toByte()
+            try {
+                assertThrows(IdentityUnavailableException::class.java) {
+                    target.restoreBackup(true, backup.envelope, wrong)
+                }
+            } finally { wrong.fill(0) }
+            for (bad in listOf(backup.envelope.copyOf().also { it[3] = 1 },
+                backup.envelope.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() },
+                backup.envelope.copyOf(backup.envelope.size - 1))) {
+                assertThrows(IdentityUnavailableException::class.java) { target.restoreBackup(true, bad, backup.credential) }
+                assertEquals(IdentityState.Uninitialized, target.state())
+                assertFalse(File(app.noBackupFilesDir, "tangkey-identity-$targetName").exists())
+            }
+        }
+        assertEquals(rotated, source.state())
+    }
+}

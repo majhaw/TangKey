@@ -36,3 +36,21 @@ Five pending regression cases: Wi-Fi loss after ready, native failure during rev
 
 
 Readiness tests (eight pending) cover each missing permission, missing/unavailable settings, empty profiles, missing/unavailable identity, no verified or untrusted Wi-Fi, empty/off-link client set, successful preflight retaining disabled authorization, and unrestricted client filtering with trusted-network requirement. The physical campaign must verify explicit permission grants/denials, location setting, trusted/untrusted Wi-Fi, cancellation and disabled mode; no automatic grant in CI.
+
+
+Activity journal qualification (six new instrumentation tests pending on develop): new/clear, newest-first relative time, bounded eviction, previous immutable snapshot, concurrent writes with bounded capacity, new instance starts empty. UI clear and process death remain physical checks. No persistent audit claim.
+
+
+Encrypted backup boundary tests (seven pending): authenticated round trip and independent random credentials, wrong credential and header/IV/ciphertext/tag tamper, malformed size and inconsistent identity, caller credential clearing, restored public identity and same recovery result under new Keystore, wrong credential leaves pristine target and initialized target unchanged, confirmation and unavailable store denial. No public file workflow or crash/reboot/rotation qualification yet.
+
+
+Rotation and migration qualification proposal: see KEY_LIFECYCLE.md. Must verify old/new default and targeted advertisements, exact exchange routing and legacy recovery after rotation, capacity rejection without deletion, atomic migration/interruption, all-generation backup and explicit retirement with retained LUKS fallback. No implementation or qualification claimed.
+
+
+Eight core keyring tests pending: lossless v1 conversion, rotation preserves bytes and source, active-only default advertisement, dual signature on retained-targeted active payload, unchanged retained recovery and strict roles, capacity rejection without deletion, malformed length/version/count/scalar, duplicate generation rejection. Core CI minimum increases to 23; full reference Clevis rotation, authenticated store migration, all-generation backup, hardware and interruption gates remain open.
+
+
+Six pending V2 Android repository tests: V1 read unchanged and explicit migration preserves old recovery, unconfirmed/stale rotation no write, capacity no deletion, V2 full archive restores every generation and recovery result, tampered V2 record unavailable without fallback, bad V2 archive denied before reservation. CI instrumentation count 81. Interrupted write/restore and reference Clevis migration remain separate gates.
+
+
+Reference rotation gate now implemented in existing disposable fixture: original pinned JWE/LUKS1, local stdin rotation without restarting, old recovery continuity, new pinned JWE/LUKS2, fallback slot0 and offline rejection of slots1/2. Run for JDK and Netty. Host control FIFO carries only the literal rotation command, never keys. No block device, external network listener or real disk. Pending CI.
