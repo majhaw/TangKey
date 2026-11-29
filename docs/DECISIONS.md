@@ -17,3 +17,5 @@ Each entry records scope, rationale, status and unresolved consequences. Append 
 Do not change security requirements silently; document and escalate material product/security tradeoffs to the maintainer.
 
 D-005 follow-up (2026-11-29): positive owner Wi-Fi bind-only diagnostic supports continuing native interface-bound dummy-listener qualification. It does not authorize LAN recovery or remove the negative ingress and revocation gates.
+
+D-010 (2026-11-29): maintainer requested CI optimization. Keep mandatory build-debug and strict base policy. Allowlist only ordinary documentation; full suite for all code, infrastructure and unknown changes. Reuse only actual exact-tree, same-repository, pre-merge successful PR qualification; any uncertainty runs full. Weekly/manual full qualification. Gradle dependency cache only, no test-output/native cache. Finer code profiles deferred until safe dependency mapping. Prefer one dependent functional PR at a time. See CI_OPTIMIZATION.md.

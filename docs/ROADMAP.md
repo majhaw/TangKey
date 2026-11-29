@@ -8,7 +8,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Implement bounded Tang HTTP protocol and host Clevis/LUKS2 fixture; JDK and Netty interoperability qualified.
 - [x] Implement experimental Android Keystore identity storage, fail-closed network authorization, session binding, lifecycle and persistent settings.
 - [x] Qualify native loopback device binding diagnostic and debug reporting; physical loopback positive on API 36 arm64, API 29 emulator unavailable.
-- [ ] Integrate foreground service loopback test (#19, synchronized CI passed before continuity integration; fresh CI pending).
+- [x] Integrate experimental foreground service loopback test (#19, 120 tests passed; recent Android permission/lifecycle gates still open).
+- [ ] Qualify selective CI, exact-tree reuse and measured gains before further stacked changes.
 - [ ] Qualify actual Wi-Fi device/address binding without listen (#20, 125 tests passed; physical bind-only positive; synchronize after #19).
 - [ ] Qualify bounded dummy LAN listener, positive/negative interface ingress, descriptor ownership, network revocation and closure, then integrate actual protocol and identity.
 - [ ] Implement production service, permissions, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
