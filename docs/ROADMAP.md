@@ -24,6 +24,7 @@ Status labels distinguish merged experimental components from production qualifi
 - [ ] Qualify encrypted single-identity backup/restore repository boundary (develop, seven tests pending); design explicit file/credential handling and versioned rotation before enabling UI (proposal in KEY_LIFECYCLE.md).
 - [ ] Qualify isolated four-generation keyring and retained recovery / targeted advertisement (eight JVM tests pending; no persistent rotation).
 - [ ] Qualify authenticated V1-to-V2 keyring rotation and all-generation backup/restore (implemented, six tests pending).
+- [ ] Qualify reference Clevis/LUKS2 rotation continuity for both engines (expanded fixture implemented; CI pending).
 - [ ] Implement explicit rotation/export UI and retirement gates after qualification.
 - [ ] Implement production service, notifications, optional biometric approval, encrypted export/import UI and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.

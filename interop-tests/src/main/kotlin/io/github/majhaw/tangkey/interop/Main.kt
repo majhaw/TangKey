@@ -3,16 +3,14 @@ package io.github.majhaw.tangkey.interop
 
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
-import io.github.majhaw.tangkey.core.Advertisement
-import io.github.majhaw.tangkey.core.Es512
-import io.github.majhaw.tangkey.core.OpenSslEcmrCandidate
+import io.github.majhaw.tangkey.core.IdentityKeyring
+import io.github.majhaw.tangkey.core.IdentityMaterial
+import io.github.majhaw.tangkey.core.PublicIdentity
 import io.github.majhaw.tangkey.core.PublicJwk
 import io.github.majhaw.tangkey.server.*
 import io.github.majhaw.tangkey.transport.NettyLoopbackServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.security.interfaces.ECPrivateKey
-import java.security.interfaces.ECPublicKey
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ThreadPoolExecutor
@@ -25,26 +23,20 @@ import java.util.concurrent.TimeUnit
 fun main(args: Array<String>) {
     require(args.isEmpty() || args.contentEquals(arrayOf("--netty")))
     val loopback = InetAddress.getByName("127.0.0.1")
-    val signing = Es512.generateSigningKey()
-    val exchange = Es512.generateSigningKey()
-    val signingKid = PublicJwk.fromJava(signing.public as ECPublicKey).thumbprint()
-    val exchangePublic = PublicJwk.fromJava(exchange.public as ECPublicKey)
-    val exchangeKid = exchangePublic.thumbprint()
-    val adv = Advertisement.create(signing, listOf(exchangePublic))
-    val keys = object : TangKeyOperations {
-        override fun advertisement(signingKidRequested: String?): String? =
-            if (signingKidRequested == null || signingKidRequested == signingKid) adv else null
-
-        override fun recover(exchangeKidRequested: String, request: PublicJwk): PublicJwk? {
-            if (exchangeKidRequested != exchangeKid) return null
-            val raw = (exchange.private as ECPrivateKey).s.toByteArray()
-            val scalar = ByteArray(66)
-            try {
-                val offset = if (raw.size > 66) raw.size - 66 else 0
-                raw.copyInto(scalar, 66 - (raw.size - offset), offset)
-                return OpenSslEcmrCandidate.recover(scalar, request)
-            } finally { raw.fill(0); scalar.fill(0) }
-        }
+    val keys = RotatingFixture()
+    val initial = keys.active()
+    val signingKid = initial.signingKid
+    val exchangeKid = initial.exchangeKid
+    // One local stdin command, never an HTTP administration endpoint.
+    fun startRotationControl() {
+        Thread({
+            if (System.`in`.bufferedReader().readLine() == "rotate") {
+                val rotated = keys.rotate()
+                println("ROTATED_SIGNING_KID=${rotated.signingKid}")
+                println("ROTATED_EXCHANGE_KID=${rotated.exchangeKid}")
+                System.out.flush()
+            }
+        }, "disposable-rotation-control").apply { isDaemon = true; start() }
     }
     val policy = object : RecoveryPolicy {
         override fun authorize(peer: InetAddress): Long? = if (peer.isLoopbackAddress) 1 else null
@@ -53,11 +45,12 @@ fun main(args: Array<String>) {
     val protocol = TangProtocol(keys, policy)
     if (args.contentEquals(arrayOf("--netty"))) {
         val candidate = NettyLoopbackServer.start(protocol, TangProtocol.DEFAULT_PORT)
-        Runtime.getRuntime().addShutdownHook(Thread { candidate.close() })
+        Runtime.getRuntime().addShutdownHook(Thread { try { candidate.close() } finally { keys.close() } })
         println("HTTP_ENGINE=netty")
         println("SIGNING_KID=$signingKid")
         println("EXCHANGE_KID=$exchangeKid")
         System.out.flush()
+        startRotationControl()
         CountDownLatch(1).await()
         return
     }
@@ -92,11 +85,12 @@ fun main(args: Array<String>) {
             try { exchange.sendResponseHeaders(400, -1) } catch (_: Exception) { }
         } finally { exchange.close() }
     }
-    Runtime.getRuntime().addShutdownHook(Thread { server.stop(0); pool.shutdownNow() })
+    Runtime.getRuntime().addShutdownHook(Thread { try { server.stop(0); pool.shutdownNow() } finally { keys.close() } })
     server.start()
     println("SIGNING_KID=$signingKid")
     println("EXCHANGE_KID=$exchangeKid")
     System.out.flush()
+    startRotationControl()
     CountDownLatch(1).await()
 }
 
@@ -107,4 +101,48 @@ private fun send(exchange: HttpExchange, response: TangResponse) {
     response.allow?.let { exchange.responseHeaders.set("Allow", it) }
     exchange.sendResponseHeaders(response.status, if (response.body.isEmpty()) -1 else response.body.size.toLong())
     if (response.body.isNotEmpty()) exchange.responseBody.write(response.body)
+}
+
+/** In-memory fixture only. Cache advertisements for byte-identical default and
+ * active-pinned requests. No private material written to files or logs. */
+private class RotatingFixture : TangKeyOperations, AutoCloseable {
+    private var ring = IdentityMaterial.generate().let { identity ->
+        try { IdentityKeyring.fromIdentity(identity) } finally { identity.fill(0) }
+    }
+    private var ads = advertisements(ring)
+
+    private fun advertisements(payload: ByteArray): Map<String, String> {
+        val metadata = IdentityKeyring.metadata(payload)
+        return metadata.generations.associate { identity ->
+            identity.signingKid to requireNotNull(IdentityKeyring.advertisement(payload, identity.signingKid))
+        }
+    }
+
+    @Synchronized fun active(): PublicIdentity = IdentityKeyring.metadata(ring).active
+
+    @Synchronized fun rotate(): PublicIdentity {
+        val next = IdentityKeyring.rotate(ring)
+        try {
+            val cached = advertisements(next)
+            val active = IdentityKeyring.metadata(next).active
+            ring.fill(0)
+            ring = next
+            ads = cached
+            return active
+        } catch (e: Throwable) {
+            next.fill(0)
+            throw e
+        }
+    }
+
+    @Synchronized override fun advertisement(signingKid: String?): String? =
+        ads[signingKid ?: active().signingKid]
+
+    @Synchronized override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? =
+        IdentityKeyring.recover(ring, exchangeKid, request)
+
+    @Synchronized override fun close() {
+        ring.fill(0)
+        ads = emptyMap()
+    }
 }

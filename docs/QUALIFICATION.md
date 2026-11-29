@@ -74,3 +74,6 @@ Isolated keyring implementation adds eight core JVM tests (23 core expected), to
 
 
 Develop adds authenticated V2 repository migration and all-generation backup with six instrumented tests, expected 185 application (23 core, 81 instrumentation) + 8 CI tests. No new CI executed. Original #26 physical APK remains unchanged. Physical interrupted migration/restore and reference Clevis rotation tests pending.
+
+
+Both-engine reference fixture expanded to cover in-process rotation with retained old Clevis JWE/LUKS keyslot 1, new pinned enrollment/keyslot 2, fallback slot 0, offline failure of both Tang slots. No new run yet; these are additional scenario assertions, not counted as unit/instrumentation tests. Next full qualification required.

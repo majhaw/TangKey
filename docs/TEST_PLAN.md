@@ -51,3 +51,6 @@ Eight core keyring tests pending: lossless v1 conversion, rotation preserves byt
 
 
 Six pending V2 Android repository tests: V1 read unchanged and explicit migration preserves old recovery, unconfirmed/stale rotation no write, capacity no deletion, V2 full archive restores every generation and recovery result, tampered V2 record unavailable without fallback, bad V2 archive denied before reservation. CI instrumentation count 81. Interrupted write/restore and reference Clevis migration remain separate gates.
+
+
+Reference rotation gate now implemented in existing disposable fixture: original pinned JWE/LUKS1, local stdin rotation without restarting, old recovery continuity, new pinned JWE/LUKS2, fallback slot0 and offline rejection of slots1/2. Run for JDK and Netty. Host control FIFO carries only the literal rotation command, never keys. No block device, external network listener or real disk. Pending CI.

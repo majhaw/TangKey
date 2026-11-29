@@ -29,3 +29,7 @@ Four-generation bound, active-first TKR v1 exact-length plaintext format (401–
 
 ## Implemented repository V2 increment
 The existing single-file TKI v1 format remains readable and new initialization remains v1. Explicit confirmed rotation with exact public snapshot upgrades to TKI v2 under existing nonexportable wrapper with fresh IV, authenticated header and bounded full keyring plaintext. The complete candidate is validated before writing; AtomicFile readback and complete public-state validation required. No fallback to earlier generation if current record is invalid. V2 backup (TKB v2) authenticates distinct domain/version, includes every pair, supports only pristine-target restore. V1 archives continue to work. No automatic rotation, retirement, file/UI workflow or service activation. No rollback or power-loss guarantees beyond platform AtomicFile semantics; testing and reference Clevis migration remain required. Six new instrumented tests pending.
+
+
+## Reference rotation fixture implemented
+Existing Debian 13 Clevis/LUKS2 checks now run an additional rotation phase for both HTTP engines with ephemeral in-memory keyring and a local FIFO control command. Old JWE/keyslot remains recoverable; new active thumbprint pins new JWE/keyslot; fallback passphrase remains usable and both Tang slots fail offline. Targeted old advertisement signature verification covered by JVM tests. No private files or HTTP admin endpoint. All new checks pending full CI.

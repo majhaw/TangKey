@@ -55,6 +55,41 @@ online)
     cryptsetup open --test-passphrase --key-slot 0 --key-file "$fallback" "$volume"
     echo 'LUKS2 pinned binding, recovered keyslot 1 and retained fallback keyslot 0 passed'
     ;;
+rotated)
+    : "${NEW_SIGNING_KID:?}" "${NEW_EXCHANGE_KID:?}"
+    [[ "$NEW_SIGNING_KID" =~ ^[A-Za-z0-9_-]{43}$ && "$NEW_EXCHANGE_KID" =~ ^[A-Za-z0-9_-]{43}$ ]]
+    [[ "$NEW_SIGNING_KID" != "$SIGNING_KID" && "$NEW_EXCHANGE_KID" != "$EXCHANGE_KID" ]]
+    [[ -f "$volume" && ! -L "$volume" && ! -b "$volume" ]]
+    curl -fsS --max-time 10 "$url/adv" > "$work/rotated-adv"
+    curl -fsS --max-time 10 "$url/adv/$NEW_SIGNING_KID" > "$work/rotated-pinned"
+    cmp "$work/rotated-adv" "$work/rotated-pinned"
+    if cmp -s "$work/adv" "$work/rotated-adv"; then
+        echo 'Advertisement did not change on rotation' >&2; exit 1
+    fi
+    curl -fsS --max-time 10 "$url/adv/$SIGNING_KID" > "$work/retained-adv"
+    test "$(curl -sS -o /dev/null -w '%{http_code}' "$url/adv/$EXCHANGE_KID")" = 404
+
+    # Existing JWE and LUKS keyslot must still work after rotation.
+    timeout 30 clevis decrypt < "$work/jwe" > "$work/recovered"
+    cmp "$work/plain" "$work/recovered"
+    timeout 30 clevis luks pass -d "$volume" -s 1 > "$recovered"
+    test -s "$recovered"
+    cryptsetup open --test-passphrase --key-slot 1 --key-file "$recovered" "$volume"
+    rm -f "$recovered"
+
+    # New enrollment pins the new active signing key, not a hidden key.
+    config="$(printf '{"url":"%s","thp":"%s"}' "$url" "$NEW_SIGNING_KID")"
+    timeout 30 clevis encrypt tang "$config" < "$work/plain" > "$work/new-jwe"
+    timeout 30 clevis decrypt < "$work/new-jwe" > "$work/recovered"
+    cmp "$work/plain" "$work/recovered"
+    timeout 60 clevis luks bind -f -s 2 -t 1 -k "$fallback" -d "$volume" tang "$config"
+    timeout 30 clevis luks pass -d "$volume" -s 2 > "$recovered"
+    test -s "$recovered"
+    cryptsetup open --test-passphrase --key-slot 2 --key-file "$recovered" "$volume"
+    rm -f "$recovered"
+    cryptsetup open --test-passphrase --key-slot 0 --key-file "$fallback" "$volume"
+    echo 'LUKS2 rotation retained old keyslot 1, new keyslot 2 and fallback keyslot 0 passed'
+    ;;
 offline)
     # The host has stopped the test server. A timeout is not a valid negative result.
     [[ -f "$volume" && ! -L "$volume" && ! -b "$volume" ]]
@@ -72,12 +107,19 @@ offline)
         test "$status" -eq 1
         test ! -s "$recovered"
     fi
+    if timeout 30 clevis luks pass -d "$volume" -s 2 > "$recovered" 2>/dev/null; then
+        echo 'Clevis unexpectedly recovered rotated key offline' >&2; exit 1
+    else
+        status=$?
+        test "$status" -eq 1
+        test ! -s "$recovered"
+    fi
     cryptsetup open --test-passphrase --key-slot 0 --key-file "$fallback" "$volume"
     rm -rf "$work"
     echo 'LUKS2 offline Clevis rejection and fallback keyslot 0 passed'
     ;;
 *)
-    echo 'Expected online or offline qualification phase' >&2
+    echo 'Expected online, rotated or offline qualification phase' >&2
     exit 2
     ;;
 esac
