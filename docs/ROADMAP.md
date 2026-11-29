@@ -33,3 +33,6 @@ Status labels distinguish merged experimental components from production qualifi
 - [ ] Isolated production signing and release only after acceptance and explicit approval.
 
 No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and live issue #21 for current state; do not equate completed experimental tasks with release readiness.
+
+- [ ] Investigate physical #26 stage 7 EINVAL on both Wi-Fi loss scenarios, retain failure evidence and verify closure/revocation.
+- [ ] Improve foreground readiness status refresh, display Android API level and verified current AP identity locally; explicit trust selection, never automatic enrollment. Clarify hardware-backing indication.
