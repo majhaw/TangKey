@@ -4,12 +4,14 @@ package io.github.majhaw.tangkey
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.contentcapture.ContentCaptureManager
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -58,12 +60,18 @@ class SecureRestoreActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // API 29 has activity-level capture control but no public View setter.
+        if (Build.VERSION.SDK_INT < 30) {
+            getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
+        }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(24, 24, 24, 24)
             isSaveEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            if (Build.VERSION.SDK_INT >= 30) {
+                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            }
         }
         setContentView(ScrollView(this).apply { isSaveEnabled = false; addView(body) })
     }

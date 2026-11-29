@@ -9,12 +9,14 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
+import android.view.contentcapture.ContentCaptureManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -69,11 +71,17 @@ class SecureBackupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // API 29 has activity-level capture control but no public View setter.
+        if (Build.VERSION.SDK_INT < 30) {
+            getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
+        }
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         val scroll = ScrollView(this).apply {
             isSaveEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            if (Build.VERSION.SDK_INT >= 30) {
+                importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
+            }
         }
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -319,7 +327,9 @@ class SecureBackupActivity : Activity() {
             isSaveEnabled = false
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
-            importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO
+            if (Build.VERSION.SDK_INT >= 30) {
+                importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO
+            }
         }
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)

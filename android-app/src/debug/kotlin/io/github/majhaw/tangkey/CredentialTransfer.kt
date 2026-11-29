@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContentResolver
 import android.net.Uri
+import android.os.Build
 import android.os.PersistableBundle
 import android.text.InputFilter
 import android.text.InputType
@@ -68,7 +69,9 @@ internal object CredentialTransfer {
         filters = arrayOf(InputFilter.LengthFilter(128))
         isSaveEnabled = false
         importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
-        importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        if (Build.VERSION.SDK_INT >= 30) {
+            importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        }
         filterTouchesWhenObscured = true
     }
 
