@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey.security
+
+import java.net.Inet4Address
+
+/**
+ * A transport-owned listener including all accepted children. close() must
+ * stop accepting and close every child before returning successfully.
+ */
+interface ManagedRecoveryListener : AutoCloseable {
+    val localAddress: Inet4Address
+    val localPort: Int
+    override fun close()
+}
+
+fun interface RecoveryListenerFactory {
+    /** Bind the exact capability address and requested port, never a wildcard. */
+    fun open(binding: RecoveryBinding, port: Int): ManagedRecoveryListener
+}
+
+enum class ListenerState { STOPPED, WAITING_FOR_AUTHORIZATION, LISTENING, FAILED, CLOSED }
+
+/**
+ * Serialized, transport-neutral lifecycle. Caller must reconcile on policy and
+ * network changes and periodically for expiry; no scheduler or sockets here.
+ *
+ * The factory and close implementation must be bounded, must not call back into
+ * this controller, and must close partial resources if open throws. Every actual
+ * connection and response must still enforce the captured RecoveryBinding.
+ * A failed close is terminal: do not open another listener on uncertain state.
+ */
+class ListenerLifecycle(
+    private val policy: RecoveryAuthorization,
+    private val factory: RecoveryListenerFactory
+) : AutoCloseable {
+    private data class Active(val binding: RecoveryBinding, val listener: ManagedRecoveryListener)
+    private var active: Active? = null
+    private var requestedPort: Int? = null
+    private var state = ListenerState.STOPPED
+
+    @Synchronized fun state(): ListenerState = state
+
+    @Synchronized fun start(port: Int): ListenerState {
+        require(port in 1024..65535)
+        if (state == ListenerState.CLOSED || state == ListenerState.FAILED) return state
+        if (requestedPort != port && !closeActive()) return state
+        requestedPort = port
+        return reconcile()
+    }
+
+    @Synchronized fun reconcile(): ListenerState {
+        if (state == ListenerState.CLOSED || state == ListenerState.FAILED) return state
+        val port = requestedPort ?: return ListenerState.STOPPED
+        val current = active
+        if (current != null) {
+            if (policy.bindingCurrent(current.binding)) return ListenerState.LISTENING
+            if (!closeActive()) return state
+        }
+        val binding = policy.openBinding()
+        if (binding == null) {
+            state = ListenerState.WAITING_FOR_AUTHORIZATION
+            return state
+        }
+        val listener = try {
+            factory.open(binding, port)
+        } catch (_: Exception) {
+            fail()
+            return state
+        }
+        active = Active(binding, listener)
+        val endpointMatches = try {
+            listener.localAddress == binding.localAddress && listener.localPort == port
+        } catch (_: Exception) { false }
+        if (!endpointMatches) {
+            fail()
+            closeActive()
+            return state
+        }
+        // The network or authorization may have changed during a blocking bind.
+        if (!policy.bindingCurrent(binding)) {
+            if (closeActive()) state = ListenerState.WAITING_FOR_AUTHORIZATION
+            return state
+        }
+        state = ListenerState.LISTENING
+        return state
+    }
+
+    /** Revokes the policy before attempting to close potentially live sockets. */
+    @Synchronized fun stop(): ListenerState {
+        policy.stop()
+        requestedPort = null
+        if (state == ListenerState.CLOSED || state == ListenerState.FAILED) return state
+        if (closeActive()) state = ListenerState.STOPPED
+        return state
+    }
+
+    @Synchronized override fun close() {
+        policy.stop()
+        requestedPort = null
+        if (state == ListenerState.CLOSED) return
+        // A previous close failure stays terminal; permit a cleanup retry only.
+        val failed = state == ListenerState.FAILED
+        if (closeActive() && !failed) state = ListenerState.CLOSED
+    }
+
+    private fun closeActive(): Boolean {
+        val current = active ?: return true
+        return try {
+            current.listener.close()
+            active = null
+            true
+        } catch (_: Exception) {
+            fail()
+            false
+        }
+    }
+
+    private fun fail() {
+        policy.stop()
+        requestedPort = null
+        state = ListenerState.FAILED
+    }
+}
