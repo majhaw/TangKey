@@ -118,6 +118,35 @@ internal class AndroidIdentityStore(
     }
 
     /**
+     * Future rotation action boundary; not connected to the UI or server.
+     * Authenticate a freshly selected archive inside the same process lock as
+     * the exact-snapshot rotation. The acknowledgement is an operator statement
+     * of independent restore/fallback, not a cryptographic proof of that test.
+     * A previous read-only verification result cannot authorize rotation.
+     */
+    fun rotateWithVerifiedBackup(confirmed: Boolean, recoveryAcknowledged: Boolean,
+                                 expected: IdentityState.Ready, envelope: ByteArray,
+                                 credential: ByteArray): IdentityState.Ready = synchronized(lock) {
+        check(confirmed && recoveryAcknowledged)
+        safe {
+            check(unlocked())
+            check(IdentityBackup.hasSupportedEnvelopeShape(envelope))
+            val snapshot = envelope.copyOf()
+            val backupRing = IdentityBackup.isKeyringEnvelope(snapshot)
+            val backup = if (backupRing) IdentityBackup.openKeyring(snapshot, credential)
+                else IdentityBackup.open(snapshot, credential)
+            try {
+                val archiveGenerations = if (backupRing) IdentityKeyring.metadata(backup).generations
+                    else listOf(IdentityMaterial.metadata(backup))
+                check(archiveGenerations == listOf(expected.identity) + expected.retained)
+                // rotate() independently checks the complete current snapshot
+                // and capacity; Java monitors are reentrant.
+                rotate(true, expected)
+            } finally { backup.fill(0) }
+        }
+    }
+
+    /**
      * Explicit debug-only deletion of the entire reviewed, readable identity.
      * No replacement key is generated. A damaged store is not repairable here.
      * Destroy wrapping key first; until directory removal, interrupted deletion

@@ -102,6 +102,37 @@ class KeyringStoreTest {
         }
     }
 
+    @Test fun rotationRequiresFreshAuthenticatedCompleteBackup() {
+        val before = source.initialize()
+        val original = file.readBytes()
+        source.exportBackup(true, before).use { archive ->
+            assertThrows(IllegalStateException::class.java) {
+                source.rotateWithVerifiedBackup(false, true, before, archive.envelope, archive.credential)
+            }
+            assertThrows(IllegalStateException::class.java) {
+                source.rotateWithVerifiedBackup(true, false, before, archive.envelope, archive.credential)
+            }
+            val wrong = archive.credential.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            try {
+                assertThrows(IdentityUnavailableException::class.java) {
+                    source.rotateWithVerifiedBackup(true, true, before, archive.envelope, wrong)
+                }
+            } finally { wrong.fill(0) }
+            assertArrayEquals(original, file.readBytes())
+            val after = source.rotateWithVerifiedBackup(true, true, before, archive.envelope, archive.credential)
+            assertEquals(listOf(before.identity), after.retained)
+            val rotated = file.readBytes()
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.rotateWithVerifiedBackup(true, true, after, archive.envelope, archive.credential)
+            }
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.rotateWithVerifiedBackup(true, true, before, archive.envelope, archive.credential)
+            }
+            assertArrayEquals(rotated, file.readBytes())
+            assertEquals(after, source.state())
+        }
+    }
+
     @Test fun explicitResetAndRestoreRecoversEveryGeneration() {
         val initial = source.initialize()
         val rotated = source.rotate(true, initial)
