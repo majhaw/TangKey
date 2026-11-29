@@ -30,7 +30,7 @@ static int device_is_loopback(int fd, int stage) {
     socklen_t length = sizeof(name);
     if (getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, &length) != 0)
         return failure(stage, errno);
-    if (length > sizeof(name) || length < 2 ||
+    if (length < 3 || length > (socklen_t)sizeof(name) ||
         name[0] != 'l' || name[1] != 'o' || name[2] != '\0')
         return stage * 1000; /* readable but not the expected device */
     return 0;
@@ -70,7 +70,7 @@ Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNativ
         getsockname(listener, (struct sockaddr *)&address, &length) != 0) {
         result = failure(STAGE_BIND, errno); goto cleanup;
     }
-    if (length != sizeof(address) || address.sin_family != AF_INET ||
+    if (length != (socklen_t)sizeof(address) || address.sin_family != AF_INET ||
         address.sin_addr.s_addr != htonl(INADDR_LOOPBACK) || address.sin_port == 0) {
         result = failure(STAGE_BIND, EIO); goto cleanup;
     }

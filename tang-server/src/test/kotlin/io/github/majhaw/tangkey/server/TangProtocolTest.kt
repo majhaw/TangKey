@@ -54,6 +54,20 @@ class TangProtocolTest {
         assertEquals(key, PublicJwk.parseRecovery(response.body))
         assertEquals(1, calls)
     }
+    @Test fun deferredDeliveryRetainsOriginalPermit() {
+        val protocol = TangProtocol(keys, policy)
+        var guard: (() -> Boolean)? = null
+        protocol.dispatchGuarded(rec()) { response, current ->
+            assertEquals(200, response.status)
+            guard = current
+        }
+        val original = requireNotNull(guard)
+        assertTrue(original())
+        generation++
+        assertFalse(original())
+        allowed = false
+        assertFalse(original())
+    }
     @Test fun defaultDeny() {
         assertEquals(403, run(rec(), TangProtocol(keys)).status)
         assertEquals(0, calls)
