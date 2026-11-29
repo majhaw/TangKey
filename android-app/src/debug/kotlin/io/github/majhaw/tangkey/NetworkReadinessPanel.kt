@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import io.github.majhaw.tangkey.security.NetworkReadiness
 import io.github.majhaw.tangkey.security.Readiness
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -68,12 +70,28 @@ internal fun NetworkReadinessPanel() {
         }
     }
 
+    // Quick settings need not pause the Activity. Display freshness only.
+    LaunchedEffect(resumed, app) {
+        if (resumed) {
+            while (true) {
+                val latest = withContext(Dispatchers.IO) { NetworkPrerequisites.read(app) }
+                if (latest != prerequisites) {
+                    prerequisites = latest
+                    result = null
+                    job?.cancel()
+                }
+                delay(500)
+            }
+        }
+    }
+
     fun launchSettings(intent: Intent) {
         try { context.startActivity(intent) }
         catch (_: Exception) { message = "Android settings could not be opened." }
     }
     val enabled = resumed && !busy
     Text("Network readiness", style = MaterialTheme.typography.titleLarge)
+    Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
     Text("Foreground checks only. Precise location is required to identify the Wi-Fi access point; no location is stored or transmitted.")
     Text("Network state: ${if (prerequisites.networkState && prerequisites.wifiState) "Available" else "Unavailable"}")
     Text("Precise location: ${if (prerequisites.preciseLocation) "Granted" else "Not granted"}")
@@ -101,9 +119,10 @@ internal fun NetworkReadinessPanel() {
         job = scope.launch {
             try {
                 val checked = withContext(Dispatchers.IO) { NetworkReadiness.inspect(app) }
-                if (resumed) {
-                    result = checked
-                    DebugActivityJournal.readiness(checked)
+                val fresh = withContext(Dispatchers.IO) { NetworkPrerequisites.read(app) }
+                if (resumed && fresh == prerequisites) {
+                    result = if (fresh.complete) checked else Readiness.MISSING_PERMISSIONS
+                    result?.let { DebugActivityJournal.readiness(it) }
                 }
             } finally {
                 busy = false

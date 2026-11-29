@@ -54,3 +54,14 @@ Six pending V2 Android repository tests: V1 read unchanged and explicit migratio
 
 
 Reference rotation gate now implemented in existing disposable fixture: original pinned JWE/LUKS1, local stdin rotation without restarting, old recovery continuity, new pinned JWE/LUKS2, fallback slot0 and offline rejection of slots1/2. Run for JDK and Netty. Host control FIFO carries only the literal rotation command, never keys. No block device, external network listener or real disk. Pending CI.
+
+
+Archive IO tests (seven pending, separate develop increment): supported V1/V2 lengths, invalid sizes/versions, close on success and failure, invalid input no provider open, exact readback and close, mismatch/trailing bytes fail without retry, provider exceptions/non-progress. Fake streams do not qualify SAF provider atomicity/durability or archive authentication; restore still requires credential and validated keyring.
+
+
+Owner-reported partial physical #26 campaign (2026-11-29): tests 1 and 3 failed identically during active Wi-Fi-to-5G transition and total connectivity loss: FAILED, stage 7, errno 22 (EINVAL), NATIVE, revocationObserved=false, LAN recovery disabled. Stage 7 encompasses poll/accept4 and peer validation; EINVAL can originate from poll or accept4, precise syscall and root cause unknown. Network teardown before observed policy revocation is a hypothesis, not established. Test 4 not performed (no understood controlled alternate ingress path). Test 6 identity creation OK, hardware-backing indication not observed. Test 11 correct functional denial after explicit preflight, but location services remained Enabled on screen after global location disabled until Check server readiness was pressed, UI freshness defect. Test 12 untrusted Wi-Fi OK. Tests 13/14 not tested: actual connected AP BSSID not known. Tests 2,5,7,8,9,10 not reported, do not infer success. No private identifiers or real recovery.
+
+Next grouped physical procedure must state exact buttons, prerequisites, acceptance and non-testable criteria; use app-displayed API and verified AP identity when implemented. Do not require 5G-only or unverified route as alternate-interface isolation proof.
+
+
+Eight new instrumentation tests pending: callback revocation before native, asynchronous loss with stale snapshot, accept EINVAL retains evidence during revocation, failed registration releases gate, operation labels, detected profile draft append/duplicate, changed/unavailable profile refusal, invalid/full draft refusal. Physical grouped follow-up: precise operation and closure on both Wi-Fi-loss cases, foreground auto-refresh without click, API display, actual AP detect/add/save and trusted/untrusted preflight, empty allowlist, readable wrapping status. No simulated test proves actual kernel teardown or physical callback latency.

@@ -41,3 +41,5 @@
 - Keep main qualified, not necessarily current with active development. No paid services, root, production signing/release without explicit approval, or weakening security gates. Use the same standing approval for reviewed, qualified milestone merges.
 
 - Maintainer instruction (2026-11-29): group all physical tests applicable to an APK into one campaign, collect results together, then commit documentation and corrective changes in a batch. Do not ask for one test at a time or interrupt independent development for routine evidence. Distinguish fail-closed outcomes, genuine failures and inconclusive tests. Preserve security gates.
+
+- Physical campaign instructions must specify exact APK, prerequisites, actual UI button labels, ordered steps, expected results and objective pass/fail/inconclusive criteria. Do not infer unreported test results; avoid demanding external network topology not available to the maintainer.

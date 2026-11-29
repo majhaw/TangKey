@@ -65,10 +65,19 @@ internal fun IdentityPanel() {
             color = MaterialTheme.colorScheme.error)
         is IdentityState.Ready -> {
             Text("Identity available (last local check).")
+            Text("Android Keystore protection", style = MaterialTheme.typography.titleMedium)
             Text(if (observed.hardwareBacked) "AES wrapping key: hardware-backed"
                 else "AES wrapping key: hardware backing not reported")
+            Text("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
             SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
             SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
+            Text("Retained key generations: ${observed.retained.size}")
+            observed.retained.forEachIndexed { index, retained ->
+                Text("Retained generation ${index + 1} (not advertised by default)")
+                SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
+                SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
+            }
+            Text("Rotation, backup file handling and retirement are not yet enabled in this UI.")
         }
     }
     Button(enabled = !busy && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }

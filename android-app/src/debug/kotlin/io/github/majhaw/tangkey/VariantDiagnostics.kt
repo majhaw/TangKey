@@ -37,6 +37,8 @@ internal fun VariantDiagnostics() {
     val serviceState by LoopbackQualificationService.state.collectAsState()
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
+    var tcpRunning by remember { mutableStateOf(false) }
+    var stopRequested by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
     val activity = context as? ComponentActivity
     val cancellation = remember { AtomicBoolean(true) }
@@ -104,6 +106,8 @@ internal fun VariantDiagnostics() {
             running = true
             report = null
             cancellation.set(false)
+            tcpRunning = true
+            stopRequested = false
             endpoint.value = null
             scope.launch {
                 try {
@@ -118,6 +122,8 @@ internal fun VariantDiagnostics() {
                         appendLine("Stage: ${result.stage}; errno: ${result.errno}")
                         if (result.status == WifiListenerDiagnostic.Status.FAILED) {
                             appendLine("Failure origin: ${result.failureOrigin ?: "UNKNOWN"}")
+                            if (result.failureOrigin == WifiListenerDiagnostic.FailureOrigin.NATIVE)
+                                appendLine("Native operation: ${wifiFailureOperation(result.stage)}")
                             appendLine("Revocation observed: ${result.revocationObserved}")
                         }
                         append("LAN recovery: disabled")
@@ -132,13 +138,14 @@ internal fun VariantDiagnostics() {
                     report = "Wi-Fi TCP diagnostic unavailable."
                 } finally {
                     cancellation.set(true)
+                    tcpRunning = false
                     endpoint.value = null
                     running = false
                 }
             }
         }
     }) { Text("Start Wi-Fi TCP test") }
-    Button(enabled = running && !cancellation.get(), onClick = { cancellation.set(true) }) {
+    Button(enabled = tcpRunning && !stopRequested, onClick = { stopRequested = true; cancellation.set(true) }) {
         Text("Stop Wi-Fi TCP test")
     }
     listeningEndpoint?.let { value ->
@@ -177,4 +184,21 @@ internal fun probeReport(
         appendLine("Stage: ${result.stage}; errno: ${result.errno}")
     }
     append("LAN recovery: disabled (diagnostic only)")
+}
+
+internal fun wifiFailureOperation(stage: Int): String = when (stage) {
+    1 -> "socket/listen"
+    2 -> "setsockopt"
+    3 -> "getsockopt"
+    4 -> "bind/local endpoint"
+    7 -> "legacy poll/accept"
+    8 -> "accepted child verification"
+    9 -> "input validation"
+    10 -> "close"
+    13 -> "clock"
+    14 -> "poll"
+    15 -> "accept4"
+    16 -> "peer validation"
+    17 -> "poll events"
+    else -> "unknown"
 }

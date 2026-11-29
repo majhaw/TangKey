@@ -77,3 +77,12 @@ Develop adds authenticated V2 repository migration and all-generation backup wit
 
 
 Both-engine reference fixture expanded to cover in-process rotation with retained old Clevis JWE/LUKS keyslot 1, new pinned enrollment/keyslot 2, fallback slot 0, offline failure of both Tang slots. No new run yet; these are additional scenario assertions, not counted as unit/instrumentation tests. Next full qualification required.
+
+
+Frozen #27 full qualification pending (185 application + 8 CI tests). New separate develop work adds seven archive IO tests, later expected 192 application (88 instrumented) + 8 CI tests. No new pass claimed; actual document provider behavior and credential UI pending.
+
+
+Owner-reported partial physical #26 campaign (2026-11-29): tests 1 and 3 failed identically during active Wi-Fi-to-5G transition and total connectivity loss: FAILED, stage 7, errno 22 (EINVAL), NATIVE, revocationObserved=false, LAN recovery disabled. Stage 7 encompasses poll/accept4 and peer validation; EINVAL can originate from poll or accept4, precise syscall and root cause unknown. Network teardown before observed policy revocation is a hypothesis, not established. Test 4 not performed (no understood controlled alternate ingress path). Test 6 identity creation OK, hardware-backing indication not observed. Test 11 correct functional denial after explicit preflight, but location services remained Enabled on screen after global location disabled until Check server readiness was pressed, UI freshness defect. Test 12 untrusted Wi-Fi OK. Tests 13/14 not tested: actual connected AP BSSID not known. Tests 2,5,7,8,9,10 not reported, do not infer success. No private identifiers or real recovery.
+
+
+#27 full run 46268319262 passed exact tree 4c6d4683f0139651f1d83e89703656dd1cbdee10, 185 app + 8 CI tests, 11m29s; both engines' rotation and offline scenarios confirmed in logs. Merged 1b7b1870ddb8fc24682ad56872e98d43fae75854. Develop network corrective increment five tests pending; no physical fix claimed.

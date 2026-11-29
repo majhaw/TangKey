@@ -21,6 +21,33 @@ class SettingsPanelActionsTest {
         assertEquals(0, writes)
     }
 
+    @Test fun detectedProfileAddsOnlyToDraftAndPreservesOtherFields() {
+        val profile = io.github.majhaw.tangkey.security.WifiProfile.of("Other Wi-Fi ", "a4:b1:c2:d3:e4:f5")
+        val next = requireNotNull(draft.addDetectedProfile(profile, profile))
+        assertEquals(draft.port, next.port)
+        assertEquals(draft.clients, next.clients)
+        assertEquals(draft.restrictClients, next.restrictClients)
+        assertEquals(draft.parse().profiles + profile, next.parse().profiles)
+        assertEquals(next, next.addDetectedProfile(profile, profile))
+    }
+
+    @Test fun changedOrUnavailableDetectionCannotAdd() {
+        val profile = io.github.majhaw.tangkey.security.WifiProfile.of("Other", "a4:b1:c2:d3:e4:f5")
+        assertNull(draft.addDetectedProfile(profile, null))
+        assertNull(draft.addDetectedProfile(profile, profile.copy(ssid = "Changed")))
+        assertNull(draft.addDetectedProfile(profile, profile.copy(bssid = "a4:b1:c2:d3:e4:f6")))
+    }
+
+    @Test fun detectedProfileCannotBypassDraftValidationOrCapacity() {
+        val profile = io.github.majhaw.tangkey.security.WifiProfile.of("Other", "a4:b1:c2:d3:e4:f5")
+        assertNull(draft.copy(port = "80").addDetectedProfile(profile, profile))
+        val full = draft.copy(profiles = (1..32).joinToString("\n") {
+            "10:22:33:44:55:" + it.toString(16).padStart(2, '0') + " Test"
+        })
+        assertEquals(32, full.parse().profiles.size)
+        assertNull(full.addDetectedProfile(profile, profile))
+    }
+
     @Test fun canonicalRoundTripPreservesSsidAndClientPolicy() {
         val settings = draft.parse()
         assertEquals("My Wi-Fi ", settings.profiles.single().ssid)
