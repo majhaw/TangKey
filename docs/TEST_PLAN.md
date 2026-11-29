@@ -16,3 +16,5 @@ Status: incremental qualification; the required build-debug CI records executed 
 | Physical validation | Real Android device and Raspberry Pi 5/Trixie; repeat boot unlock, fallback passphrase and recovery |
 
 Automated jobs must report missing prerequisites as a failure for required release checks, not silently skip them. Use disposable data and no production secrets. The initial debug APK validates the build chain only, not security or protocol readiness.
+
+The debug identity qualification runs eight instrumented tests for explicit provisioning, repository reopening, ciphertext format, non-exportable wrapping key, tamper rejection, missing record, missing alias, interrupted initialization, invalid record length and signing/recovery with persisted identity. Reopening a repository instance is not equivalent to process death, reboot or physical hardware validation. Backup and device-transfer exclusions must be checked on the final release manifest and actual devices.

@@ -51,3 +51,6 @@ done
 timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.NativeCryptoTest \
   io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tangkey-instrumentation.txt"
 grep -Eq '^OK \(4 tests\)' "$RUNNER_TEMP/tangkey-instrumentation.txt"
+timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.IdentityStoreTest \
+  io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tangkey-identity-tests.txt"
+grep -Eq '^OK \(8 tests\)' "$RUNNER_TEMP/tangkey-identity-tests.txt"
