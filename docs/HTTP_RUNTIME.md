@@ -7,3 +7,5 @@ CI exercises the same disposable Debian 13 Clevis/LUKS2 fixture using both the o
 The runtime is intentionally separate from the Android network observer and listener capability. Actual ingress interface qualification, per-connection policy binding, immediate revocation/closure, dedicated bounded execution and physical Android API 29/31/37 interoperability remain open. Do not expose this experimental fixture on a LAN or use real disk credentials with it.
 
 References: https://netty.io/news/2026/11/16/4-2-21-Final.html ; https://netty.io/4.2/api/io/netty/handler/codec/http/HttpDecoderConfig.html ; https://netty.io/wiki/netty-4.2-migration-guide.html .
+
+The versioned upstream license, notice and complete license directory are retained even when individual JARs omit a standalone license. See transport-netty/licenses/PROVENANCE.md. The debug build also copies any JAR-specific attribution and verifies the upstream assets in the APK.
