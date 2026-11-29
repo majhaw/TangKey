@@ -56,7 +56,7 @@ class WifiListenerDiagnosticTest {
             12000
         })
         assertEquals(WifiListenerDiagnostic.Status.CANCELLED_OR_CHANGED,
-            diagnostic.run(stop) { _, _ -> })
+            diagnostic.run(stop) { _, _ -> }.status)
         assertEquals(WifiListenerDiagnostic.Status.TIMEOUT,
             WifiListenerDiagnostic({ candidate }, { _, _, _, _ -> 11000 })
                 .run(AtomicBoolean(false)) { _, _ -> }.status)

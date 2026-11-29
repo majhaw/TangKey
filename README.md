@@ -12,6 +12,12 @@ TangKey is an independent, native Android Tang server for Network-Bound Disk Enc
 - No root, telemetry, cloud runtime dependency or embedded Linux distribution.
 - Free public GitHub infrastructure and standard GitHub Actions runners only.
 
+## Development branches
+
+- [develop](https://github.com/majhaw/TangKey/tree/develop): active work in progress, direct commits and current development documentation; not qualified.
+- [main](https://github.com/majhaw/TangKey/tree/main): protected, qualified milestones only. Qualification occurs on frozen milestone PRs, not each development commit.
+- Resume development from the latest develop documentation and live checkpoint issue #21 below.
+
 ## Documentation
 
 - [Software requirements](docs/SRS.md)
