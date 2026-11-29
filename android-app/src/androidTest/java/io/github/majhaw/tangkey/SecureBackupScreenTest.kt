@@ -8,33 +8,46 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SecureBackupScreenTest {
-    @Test fun hexInputIsBoundedCanonicalAndSingleUse() {
-        val input = HexEntry()
-        input.add('G')
-        assertEquals(0, input.length)
-        repeat(63) { input.add('a') }
-        assertNull(input.take())
-        input.add('b')
-        input.add('c')
-        assertEquals(64, input.length)
-        val result = requireNotNull(input.take())
+    @Test fun clipboardCredentialRequiresExactCanonicalText() {
+        val sample = "0123456789abcdef".repeat(4)
+        val parsed = requireNotNull(CredentialTransfer.parse(sample))
         try {
-            assertEquals('b', result.last())
-            assertEquals(0, input.length)
-            assertNull(input.take())
-        } finally { result.fill('\u0000') }
+            assertArrayEquals(sample.toCharArray(), parsed)
+            for (bad in listOf(sample.dropLast(1), sample + "a", sample.uppercase(), " " + sample, "g" + sample.drop(1))) {
+                assertNull(CredentialTransfer.parse(bad))
+            }
+        } finally { parsed.fill('\u0000') }
     }
 
-    @Test fun clearAndEraseResetEntry() {
-        val input = HexEntry()
-        input.add('a')
-        input.erase()
-        input.erase()
-        assertEquals(0, input.length)
-        repeat(64) { input.add('f') }
-        input.clear()
-        assertEquals(0, input.length)
-        assertNull(input.take())
+    @Test fun copiedCredentialIsPlainTextAndMarkedSensitive() {
+        val sample = "0123456789abcdef".repeat(4)
+        val chars = sample.toCharArray()
+        try {
+            val clip = CredentialTransfer.sensitiveClip(chars)
+            assertEquals(1, clip.itemCount)
+            assertEquals(sample, clip.getItemAt(0).text.toString())
+            assertTrue(clip.description.hasMimeType("text/plain"))
+            assertTrue(clip.description.extras?.getBoolean("android.content.extra.IS_SENSITIVE") == true)
+        } finally { chars.fill('\u0000') }
+    }
+
+    @Test fun credentialFileAcceptsExactAsciiAndOptionalLineEnding() {
+        val sample = "0123456789abcdef".repeat(4)
+        for (suffix in listOf("", "\n", "\r\n")) {
+            val chars = CredentialTransfer.read { java.io.ByteArrayInputStream((sample + suffix).toByteArray()) }
+            try { assertArrayEquals(sample.toCharArray(), chars) }
+            finally { chars.fill('\u0000') }
+        }
+    }
+
+    @Test fun credentialFileRejectsMalformedAndOversizedContent() {
+        val sample = "0123456789abcdef".repeat(4)
+        for (bad in listOf("", sample.dropLast(1), sample + "a", sample + "\n\n",
+            sample + "\r", sample.uppercase(), " " + sample, sample.repeat(100))) {
+            assertThrows(IllegalArgumentException::class.java) {
+                CredentialTransfer.read { java.io.ByteArrayInputStream(bad.toByteArray()) }
+            }
+        }
     }
 
     @Test fun staleWorkerCannotPublishAfterForegroundCancellation() {

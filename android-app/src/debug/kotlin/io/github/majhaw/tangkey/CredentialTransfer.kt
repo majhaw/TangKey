@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.ContentResolver
+import android.net.Uri
+import android.os.PersistableBundle
+import android.text.InputFilter
+import android.text.InputType
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
+import java.io.InputStream
+
+/** Explicit user-directed transfer. Platform clipboard/IME copies cannot be wiped here. */
+internal object CredentialTransfer {
+    fun parse(text: CharSequence): CharArray? {
+        if (text.length != 64 || text.any { it !in "0123456789abcdef" }) return null
+        return CharArray(64) { text[it] }
+    }
+
+    fun sensitiveClip(chars: CharArray): ClipData {
+        require(chars.size == 64 && chars.all { it in "0123456789abcdef" })
+        return ClipData.newPlainText("TangKey recovery credential", String(chars)).apply {
+            description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+    }
+
+    fun paste(context: Context): CharArray? = try {
+        val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+        if (clip?.itemCount == 1) clip.getItemAt(0).text?.let(::parse) else null
+    } catch (_: Exception) { null }
+
+    /** ASCII hex, optionally one LF or CRLF at EOF. Bounded even for hostile streams. */
+    fun read(open: () -> InputStream): CharArray {
+        val bytes = ByteArray(67)
+        try {
+            var size = 0
+            open().use { input ->
+                while (size < bytes.size) {
+                    val count = input.read(bytes, size, bytes.size - size)
+                    if (count < 0) break
+                    check(count > 0)
+                    size += count
+                }
+            }
+            require(size == 64 || (size == 65 && bytes[64] == 10.toByte()) ||
+                (size == 66 && bytes[64] == 13.toByte() && bytes[65] == 10.toByte()))
+            for (i in 0 until 64) require(bytes[i].toInt().toChar() in "0123456789abcdef")
+            return CharArray(64) { bytes[it].toInt().toChar() }
+        } finally { bytes.fill(0) }
+    }
+
+    fun readDocument(resolver: ContentResolver, uri: Uri): CharArray {
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+        return read { requireNotNull(resolver.openInputStream(uri)) }
+    }
+
+    fun field(context: Context): EditText = EditText(context).apply {
+        hint = "Recovery credential"
+        setSingleLine(true)
+        inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_DONE
+        filters = arrayOf(InputFilter.LengthFilter(128))
+        isSaveEnabled = false
+        importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+        importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO
+        filterTouchesWhenObscured = true
+    }
+
+    fun pasteInto(field: EditText): Boolean {
+        val chars = paste(field.context) ?: return false
+        try {
+            field.text.replace(0, field.text.length, String(chars))
+            field.setSelection(field.text.length)
+            return true
+        } finally { chars.fill('\u0000') }
+    }
+}

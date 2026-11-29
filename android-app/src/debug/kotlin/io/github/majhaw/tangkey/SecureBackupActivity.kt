@@ -3,6 +3,8 @@ package io.github.majhaw.tangkey
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipboardManager
+import android.widget.EditText
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -41,33 +43,12 @@ internal class ExportScreenGate {
     @Synchronized fun session(): BackupExportSession? = current
 }
 
-/** No IME, editable String, paste, saved state or autofill. Caller owns taken input. */
-internal class HexEntry {
-    private val chars = CharArray(64)
-    var length = 0
-        private set
-    fun add(char: Char) {
-        if (length < chars.size && char in "0123456789abcdef") chars[length++] = char
-    }
-    fun erase() {
-        if (length > 0) chars[--length] = '\u0000'
-    }
-    fun clear() {
-        chars.fill('\u0000')
-        length = 0
-    }
-    fun take(): CharArray? {
-        if (length != chars.size) return null
-        return chars.copyOf().also { clear() }
-    }
-}
-
-/** Debug-only local export. Dedicated secure window; no secret in view text/state. */
+/** Debug-only local export. Dedicated secure window; no persistent secret state. */
 class SecureBackupActivity : Activity() {
     private val gate = ExportScreenGate()
     private val executor = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
-    private val entry = HexEntry()
+    private var credentialInput: EditText? = null
     private lateinit var body: LinearLayout
     private var secretView: CredentialView? = null
     private var foreground = false
@@ -156,7 +137,8 @@ class SecureBackupActivity : Activity() {
     private fun clearDisplay() {
         secretView?.wipe()
         secretView = null
-        entry.clear()
+        credentialInput?.text?.clear()
+        credentialInput = null
     }
     private fun clearSecrets() {
         handler.removeCallbacks(expiry)
@@ -180,6 +162,7 @@ class SecureBackupActivity : Activity() {
         line("Experimental encrypted identity backup")
         line("Do not use this debug identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
         button("Review identity for export") { review() }
+        button("Restore encrypted identity") { startActivity(Intent(this, SecureRestoreActivity::class.java)) }
         button("Close") { finish() }
     }
     private fun review() {
@@ -269,60 +252,61 @@ class SecureBackupActivity : Activity() {
 
     private fun showCredential(chars: CharArray) {
         body.removeAllViews()
-        line("Archive readback verified. Record this recovery credential separately, offline. It will not be displayed again in this session.")
+        line("Archive readback verified. Copy the recovery credential, continue and paste it to confirm. Save it separately after confirmation; clear the clipboard afterwards.")
         val view = CredentialView(chars)
         secretView = view
         body.addView(view, LinearLayout.LayoutParams(-1, dp(152)))
-        button("I recorded the credential — hide and confirm") {
+        val status = line("")
+        button("Copy recovery credential") {
+            if (gate.session()?.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) {
+                abort("Export expired or cancelled.")
+            } else {
+                val copied = try {
+                    requireNotNull(getSystemService(ClipboardManager::class.java))
+                        .setPrimaryClip(CredentialTransfer.sensitiveClip(chars))
+                    true
+                } catch (_: Exception) { false }
+                status.text = if (copied) "Credential copied." else "Copy failed. Try again."
+            }
+        }
+        button("Continue to confirmation") {
             clearDisplay()
             showEntry()
         }
-        button("Cancel export") { abort("Cancelled. Do not rely on this archive.") }
+        button("Cancel export") { abort("Cancelled. Do not rely on this archive. Clear any copied credential from the clipboard.") }
     }
     private fun showEntry() {
         body.removeAllViews()
-        line("Re-enter all 64 lowercase hexadecimal characters. The credential is hidden.")
-        val progress = line("0 / 64")
-        val confirm = Button(this).apply {
-            text = "Confirm recovery credential"
-            isEnabled = false
-            filterTouchesWhenObscured = true
+        line("Paste the recovery credential or enter it with the Android keyboard.")
+        val field = CredentialTransfer.field(this)
+        credentialInput = field
+        body.addView(field)
+        val status = line("")
+        button("Paste recovery credential") {
+            status.text = if (CredentialTransfer.pasteInto(field)) "" else
+                "Clipboard does not contain a valid recovery credential."
         }
-        fun update() {
-            progress.text = "${entry.length} / 64"
-            confirm.isEnabled = entry.length == 64
-        }
-        for (row in "0123456789abcdef".chunked(4)) {
-            val keys = LinearLayout(this)
-            for (char in row) keys.addView(Button(this).apply {
-                text = char.toString()
-                filterTouchesWhenObscured = true
-                setOnClickListener { if (foreground) { entry.add(char); update() } }
-            }, LinearLayout.LayoutParams(0, -2, 1f))
-            body.addView(keys)
-        }
-        button("Delete last character") { entry.erase(); update() }
-        button("Clear entry") { entry.clear(); update() }
-        body.addView(confirm)
-        confirm.setOnClickListener {
-            if (foreground) {
-                val input = entry.take() ?: return@setOnClickListener
+        button("Confirm recovery credential") {
+            val input = CredentialTransfer.parse(field.text)
+            if (input == null) {
+                status.text = "Enter exactly 64 lowercase hexadecimal characters."
+            } else {
+                field.text.clear()
                 val success = try { gate.session()?.confirmCredential(input) == true }
                     finally { input.fill('\u0000') }
                 if (success) {
                     clearSecrets()
                     body.removeAllViews()
-                    line("Archive readback and credential confirmation completed. Independent recovery has NOT been verified.")
+                    line("Archive readback and credential confirmation completed. Save the credential separately now, then clear the clipboard. Independent recovery has NOT been verified.")
                     button("Close") { finish() }
                 } else if (gate.session()?.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) {
                     abort("Export expired or cancelled.")
                 } else {
-                    update()
-                    line("Credential did not match. Re-enter it or cancel.")
+                    status.text = "Credential did not match. Paste it again or cancel."
                 }
             }
         }
-        button("Cancel export") { abort("Cancelled. Do not rely on this archive.") }
+        button("Cancel export") { abort("Cancelled. Do not rely on this archive. Clear any copied credential from the clipboard.") }
     }
 
     private inner class CredentialView(private val chars: CharArray) : View(this@SecureBackupActivity) {
