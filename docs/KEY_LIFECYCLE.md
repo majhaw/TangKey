@@ -37,3 +37,7 @@ Existing Debian 13 Clevis/LUKS2 checks now run an additional rotation phase for 
 
 ## Archive IO preparation
 Separate develop increment after freezing #27: encrypted archive IO supports bounded V1/V2 shapes and content:// provider documents only. Verify byte-for-byte after output close; failures are reported without retry or deletion. No credential or decrypted payload is passed. Real picker and credential transfer remain disabled until review; provider durability is not guaranteed by readback. Read-only retained public fingerprints can be displayed. Seven tests pending.
+
+
+## Backup action boundary (unqualified develop)
+Confirm exact observed Ready before export; repository rechecks all generations under lock. Verified ciphertext write first, then display 64 lowercase hex credential once in mutable characters; re-entry required for completion. Clear session on close/failure/observed 5-minute expiry; caller must explicitly wipe display copy. Never persist credential in UI state, use clipboard or log. Expiry is call-driven and IO may block. Restore preview authenticates full archive and returns public generations plus digest; require explicit confirmation and fresh credential, exact archive digest and pristine repository. Actual picker, protected dialog, lifecycle cleanup and recovery proof pending. No backup-completeness claim beyond exact readback/re-entry; keep separate offline fallback. Eight tests pending.

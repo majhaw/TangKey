@@ -65,3 +65,6 @@ Next grouped physical procedure must state exact buttons, prerequisites, accepta
 
 
 Eight new instrumentation tests pending: callback revocation before native, asynchronous loss with stale snapshot, accept EINVAL retains evidence during revocation, failed registration releases gate, operation labels, detected profile draft append/duplicate, changed/unavailable profile refusal, invalid/full draft refusal. Physical grouped follow-up: precise operation and closure on both Wi-Fi-loss cases, foreground auto-refresh without click, API display, actual AP detect/add/save and trusted/untrusted preflight, empty allowlist, readable wrapping status. No simulated test proves actual kernel teardown or physical callback latency.
+
+
+Backup workflow tests (eight pending): canonical credential codec, no display before write and reentry, failed write no retry/clear, expiry/clear, confirmed matching export, preview without mutation and confirmed restore, changed archive/wrong credential/changed target denial, unavailable preview denial. Fake actions exercise boundaries, not actual secure UI, provider durability, offline retention or lifecycle cancellation. Repository tests cover real Keystore restore separately.

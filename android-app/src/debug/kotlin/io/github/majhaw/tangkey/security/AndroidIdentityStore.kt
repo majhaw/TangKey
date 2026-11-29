@@ -118,12 +118,21 @@ internal class AndroidIdentityStore(
     }
 
     /** Export all generations, never a lossy active-only backup. */
-    fun exportBackup(confirmed: Boolean): EncryptedIdentityBackup = synchronized(lock) {
-        check(confirmed)
-        safe { withRecord { payload, ring, _ ->
-            if (ring) IdentityBackup.sealKeyring(payload) else IdentityBackup.seal(payload)
-        } }
-    }
+    fun exportBackup(confirmed: Boolean): EncryptedIdentityBackup =
+        exportBackupChecked(confirmed, null)
+
+    /** UI-bound export must match every generation of the confirmed snapshot. */
+    fun exportBackup(confirmed: Boolean, expected: IdentityState.Ready): EncryptedIdentityBackup =
+        exportBackupChecked(confirmed, expected)
+
+    private fun exportBackupChecked(confirmed: Boolean, expected: IdentityState.Ready?): EncryptedIdentityBackup =
+        synchronized(lock) {
+            check(confirmed)
+            safe { withRecord { payload, ring, key ->
+                if (expected != null) check(publicState(payload, ring, key) == expected)
+                if (ring) IdentityBackup.sealKeyring(payload) else IdentityBackup.seal(payload)
+            } }
+        }
 
     /** Authenticate and validate before reserving a completely pristine store. */
     fun restoreBackup(confirmed: Boolean, envelope: ByteArray, credential: ByteArray): IdentityState.Ready =

@@ -38,3 +38,5 @@ No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and
 - [ ] Improve foreground readiness status refresh, display Android API level and verified current AP identity locally; explicit trust selection, never automatic enrollment. Clarify hardware-backing indication.
 
 - [ ] Qualify callback-assisted TCP revocation, precise native operations, foreground readiness refresh, verified Wi-Fi detection/draft addition and clearer API/Keystore display (implemented, eight tests pending).
+
+- [ ] Qualify backup workflow/action boundary (eight tests pending): verified archive, independent credential confirmation, public preview and explicit pristine restore. Secure actual UI and document picker still pending.
