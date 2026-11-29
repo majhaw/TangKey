@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import copy
 import unittest
-from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, COMMON_STEPS, FULL_STEPS
+from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, COMMON_STEPS, FULL_STEPS
 
 TREE, HEAD, BASE, MERGE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 REPO = "owner/project"
@@ -39,6 +39,27 @@ def proof(pr, run, j, mode="full"):
             return {"jobs": [j]}
         raise AssertionError(path)
     return reuse_proof(api, REPO, MERGE, BASE, TREE, mode)
+
+
+def signing_fixture():
+    pr, run, j = fixture()
+    run.update(workflow_id=434146545, pull_requests=[])
+    commit = {"sha": MERGE, "tree": {"sha": TREE}, "parents": [{"sha": BASE}]}
+    return pr, run, j, commit
+
+
+def signing_proof(pr, run, j, commit, pulls=None, jobs=None):
+    def api(path):
+        if path == "/actions/runs/1":
+            return run
+        if path == f"/git/commits/{MERGE}":
+            return commit
+        if path == f"/commits/{MERGE}/pulls?per_page=20":
+            return [pr] if pulls is None else pulls
+        if path == "/actions/runs/1/attempts/2/jobs?per_page=100":
+            return {"jobs": [j] if jobs is None else jobs}
+        raise AssertionError(path)
+    return signing_source_proof(api, REPO, MERGE, TREE, 1)
 
 
 class QualificationTests(unittest.TestCase):
@@ -94,6 +115,60 @@ class QualificationTests(unittest.TestCase):
     def test_no_chained_reuse(self):
         pr, run, _ = fixture()
         self.assertIsNone(proof(pr, run, job("reuse")))
+
+
+    def test_signing_accepts_merged_pr_without_run_association(self):
+        pr, run, j, commit = signing_fixture()
+        self.assertTrue(signing_proof(pr, run, j, commit))
+
+    def test_signing_rejects_missing_ambiguous_or_wrong_pr(self):
+        pr, run, j, commit = signing_fixture()
+        self.assertFalse(signing_proof(pr, run, j, commit, pulls=[]))
+        self.assertFalse(signing_proof(pr, run, j, commit, pulls=[pr, pr]))
+        for wrong in (dict(pr, merged_at=None),
+                      dict(pr, merge_commit_sha="e" * 40),
+                      dict(pr, base=dict(pr["base"], sha="e" * 40)),
+                      dict(pr, head=dict(pr["head"], sha="e" * 40)),
+                      dict(pr, head=dict(pr["head"], repo={"full_name": "fork/project"}))):
+            self.assertFalse(signing_proof(wrong, run, j, commit))
+
+    def test_signing_rejects_bad_commit_and_tree(self):
+        pr, run, j, commit = signing_fixture()
+        for wrong in (dict(commit, parents=[]),
+                      dict(commit, parents=[{"sha": BASE}, {"sha": HEAD}]),
+                      dict(commit, tree={"sha": "e" * 40}),
+                      dict(commit, sha="e" * 40)):
+            self.assertFalse(signing_proof(pr, run, j, wrong))
+
+    def test_signing_rejects_bad_run_identity_or_time(self):
+        pr, run, j, commit = signing_fixture()
+        for field, value in (("workflow_id", 0), ("id", 2), ("run_attempt", 0),
+                             ("path", "other.yml"), ("status", "in_progress"),
+                             ("conclusion", "failure"), ("head_sha", "e" * 40),
+                             ("head_repository", {"full_name": "fork/project"}),
+                             ("repository", {"full_name": "fork/project"}),
+                             ("updated_at", "2026-11-20T00:00:00Z"),
+                             ("updated_at", "2026-11-29T12:01:00Z")):
+            self.assertFalse(signing_proof(pr, dict(run, **{field: value}), j, commit), field)
+
+    def test_signing_rejects_reuse_docs_duplicate_or_skipped_steps(self):
+        pr, run, j, commit = signing_fixture()
+        for wrong in (job("docs"), job("reuse"), job("full", "e" * 40)):
+            self.assertFalse(signing_proof(pr, run, wrong, commit))
+        self.assertFalse(signing_proof(pr, run, j, commit, jobs=[j, j]))
+        for name in COMMON_STEPS + FULL_STEPS:
+            wrong = copy.deepcopy(j)
+            next(s for s in wrong["steps"] if s["name"] == name)["conclusion"] = "skipped"
+            self.assertFalse(signing_proof(pr, run, wrong, commit), name)
+
+    def test_signing_accepts_full_main_run_not_reuse_or_other_branch(self):
+        pr, run, j, commit = signing_fixture()
+        run.update(event="push", head_sha=MERGE, head_branch="main")
+        j["steps"][0]["conclusion"] = "skipped"  # PR-only continuity gate
+        self.assertTrue(signing_proof(pr, run, j, commit))
+        self.assertFalse(signing_proof(pr, dict(run, head_branch="develop"), j, commit))
+        self.assertFalse(signing_proof(pr, dict(run, head_sha=HEAD), j, commit))
+        self.assertFalse(signing_proof(pr, run, job("reuse"), commit))
 
 
 if __name__ == "__main__":

@@ -36,7 +36,7 @@ class IdentityUnavailableException : IllegalStateException("Identity unavailable
 /**
  * Debug-only, single-process repository. V1 identity remains readable unchanged.
  * Explicit rotation upgrades the same authenticated AtomicFile to V2, retaining
- * all old pairs. No runtime server, auto-migration, retirement or destructive repair.
+ * all old pairs. No runtime server, auto-migration, retirement or automatic repair.
  * Call off the UI thread.
  */
 internal class AndroidIdentityStore(
@@ -116,6 +116,35 @@ internal class AndroidIdentityStore(
             }
         }
     }
+
+    /**
+     * Explicit debug-only deletion of the entire reviewed, readable identity.
+     * No replacement key is generated. A damaged store is not repairable here.
+     * Destroy wrapping key first; until directory removal, interrupted deletion
+     * leaves evidence and denies provisioning. No recursive deletion of unknown files.
+     */
+    fun resetExperimental(confirmed: Boolean, expected: IdentityState.Ready): IdentityState =
+        synchronized(lock) {
+            check(confirmed)
+            safe {
+                check(unlocked())
+                withRecord { payload, ring, key ->
+                    check(publicState(payload, ring, key) == expected)
+                }
+                val known = setOf("initialized", "initialized.bak", "initialized.new",
+                    "identity.enc", "identity.enc.bak", "identity.enc.new")
+                check(directory.list()?.all { it in known } == true)
+                val ks = keyStore()
+                ks.deleteEntry(alias)
+                check(!keyStore().containsAlias(alias))
+                record.delete()
+                check(directory.list()?.none { it.startsWith("identity.enc") } == true)
+                marker.delete()
+                check(directory.delete())
+                check(empty())
+                IdentityState.Uninitialized
+            }
+        }
 
     /** Export all generations, never a lossy active-only backup. */
     fun exportBackup(confirmed: Boolean): EncryptedIdentityBackup =

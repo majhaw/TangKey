@@ -34,36 +34,11 @@ jobs:
           [[ "$current" == "$GITHUB_SHA" ]]
           tree=$(gh api "repos/$repo/git/commits/$current" --jq .tree.sha)
           [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
-          run=$(gh api "repos/$repo/actions/runs/$RUN_ID")
-          jq -e --arg repo "$repo" '
-            .status == "completed" and .conclusion == "success" and
-            .workflow_id == 434146545 and .head_repository.full_name == $repo and
-            .repository.full_name == $repo and
-            (.event == "pull_request" or .event == "workflow_dispatch" or .event == "schedule" or .event == "push")
-          ' <<< "$run" >/dev/null
-          event=$(jq -r .event <<< "$run")
-          source_head=$(jq -r .head_sha <<< "$run")
-          [[ "$source_head" =~ ^[0-9a-f]{40}$ ]]
-          if [[ "$event" == pull_request ]]; then
-            pr=$(jq -er 'if (.pull_requests | length) == 1 then .pull_requests[0].number else error("ambiguous PR") end' <<< "$run")
-            [[ "$pr" =~ ^[0-9]+$ ]]
-            gh api "repos/$repo/pulls/$pr" | jq -e --arg repo "$repo" --arg current "$current" --arg head "$source_head" '
-              .merged == true and .merge_commit_sha == $current and
-              .base.ref == "main" and .base.repo.full_name == $repo and
-              .head.repo.full_name == $repo and .head.sha == $head
-            ' >/dev/null
-          else
-            [[ "$source_head" == "$current" ]]
-            [[ "$(jq -r .head_branch <<< "$run")" == main ]]
-          fi
-          attempt=$(jq -r .run_attempt <<< "$run")
-          gh api "repos/$repo/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" |
-            jq -e --arg marker "Qualified full tree $tree" '
-              [.jobs[] | select(.name == "build-debug" and .conclusion == "success")] |
-              length == 1 and (.[0].steps | any(.name == $marker and .conclusion == "success")) and
-              (.[0].steps | any(.name == "Verify debug APK and checksum" and .conclusion == "success")) and
-              (.[0].steps | any(.name == "Upload debug APK" and .conclusion == "success"))
-            ' >/dev/null
+          # Fetch only the reviewed policy script from the exact protected main
+          # commit. No checkout, build, PR code execution or signing secrets here.
+          gh api "repos/$repo/contents/.github/scripts/ci_qualification.py?ref=$current" --jq .content |
+            base64 --decode > "$RUNNER_TEMP/ci_qualification.py"
+          python3 "$RUNNER_TEMP/ci_qualification.py" --verify-signing-source "$current" "$tree" "$RUN_ID"
           gh api "repos/$repo/actions/runs/$RUN_ID/artifacts?per_page=100" |
             jq -e '[.artifacts[] | select(.name == "tangkey-bootstrap-debug" and .expired == false)] |
               if length == 1 then .[0] else error("missing or ambiguous APK artifact") end' > "$RUNNER_TEMP/source-artifact.json"

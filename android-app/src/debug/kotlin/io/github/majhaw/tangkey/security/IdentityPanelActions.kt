@@ -10,7 +10,8 @@ import android.content.Context
  */
 internal class IdentityPanelActions(
     private val read: () -> IdentityState,
-    private val initialize: () -> IdentityState.Ready
+    private val initialize: () -> IdentityState.Ready,
+    private val reset: (IdentityState.Ready) -> IdentityState = { IdentityState.Unavailable }
 ) {
     fun refresh(): IdentityState = safe { read() }
 
@@ -20,6 +21,12 @@ internal class IdentityPanelActions(
         // The store also atomically rechecks its durable marker and alias.
         // Failure is not a reason to retry, reset, or replace an identity.
         return safe { initialize() }
+    }
+
+    fun resetExperimental(confirmed: Boolean, expected: IdentityState.Ready): IdentityState {
+        val current = refresh()
+        if (!confirmed || current != expected) return current
+        return safe { reset(expected) }
     }
 
     private fun safe(operation: () -> IdentityState): IdentityState = try {
@@ -35,7 +42,8 @@ internal class IdentityPanelActions(
             val app = context.applicationContext
             return IdentityPanelActions(
                 { AndroidIdentityStore(app).state() },
-                { AndroidIdentityStore(app).initialize() }
+                { AndroidIdentityStore(app).initialize() },
+                { expected -> AndroidIdentityStore(app).resetExperimental(true, expected) }
             )
         }
     }
