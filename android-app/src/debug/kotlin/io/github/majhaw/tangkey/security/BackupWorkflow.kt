@@ -168,6 +168,27 @@ internal class BackupWorkflow(
         } finally { payload.fill(0) }
     }
 
+    /**
+     * Non-mutating check of an external archive against every generation of the
+     * current readable identity. Unlike restore preview this requires Ready.
+     * Result is a point-in-time observation, not a rotation authorization,
+     * independent recovery proof, or assertion of external storage durability.
+     */
+    fun verifyCurrentBackup(envelope: ByteArray, input: CharArray): Boolean {
+        try {
+            val expected = readState() as? IdentityState.Ready ?: return false
+            if (!IdentityBackup.hasSupportedEnvelopeShape(envelope)) return false
+            val snapshot = envelope.copyOf()
+            val credential = BackupCredential.decode(input)
+            try {
+                return inspect(snapshot, credential) == listOf(expected.identity) + expected.retained &&
+                    readState() == expected
+            } finally { credential.fill(0) }
+        } catch (_: Exception) { return false }
+        catch (_: LinkageError) { return false }
+        finally { input.fill('\u0000') }
+    }
+
     fun preview(envelope: ByteArray, input: CharArray): BackupRestorePreview? {
         try {
             if (readState() != IdentityState.Uninitialized ||

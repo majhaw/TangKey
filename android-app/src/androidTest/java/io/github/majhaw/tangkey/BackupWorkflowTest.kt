@@ -200,6 +200,36 @@ class BackupWorkflowTest {
         assertEquals(0, calls)
     }
 
+    @Test fun verifyCurrentBackupAuthenticatesWithoutMutationAndClearsInput() = withBackup { ready, backup ->
+        val actions = BackupWorkflow({ ready }, { error("must not export") },
+            { _, _ -> error("must not restore") })
+        val input = BackupCredential.encode(backup.credential)
+        assertTrue(actions.verifyCurrentBackup(backup.envelope, input))
+        assertTrue(input.all { it == '\u0000' })
+        val wrong = BackupCredential.encode(backup.credential).also { it[0] = if (it[0] == '0') '1' else '0' }
+        assertFalse(actions.verifyCurrentBackup(backup.envelope, wrong))
+        assertTrue(wrong.all { it == '\u0000' })
+        val changed = backup.envelope.copyOf().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        assertFalse(actions.verifyCurrentBackup(changed, BackupCredential.encode(backup.credential)))
+    }
+
+    @Test fun verifyRejectsIncompleteOrChangingIdentity() = withBackup { ready, backup ->
+        val payload = IdentityMaterial.generate()
+        val other = try { IdentityMaterial.metadata(payload) } finally { payload.fill(0) }
+        for (state in listOf(IdentityState.Uninitialized, IdentityState.Unavailable,
+            ready.copy(identity = other), ready.copy(retained = listOf(other)))) {
+            val actions = BackupWorkflow({ state }, { error("export") }, { _, _ -> error("restore") })
+            val input = BackupCredential.encode(backup.credential)
+            assertFalse(actions.verifyCurrentBackup(backup.envelope, input))
+            assertTrue(input.all { it == '\u0000' })
+        }
+        var reads = 0
+        val actions = BackupWorkflow({ if (reads++ == 0) ready else IdentityState.Uninitialized },
+            { error("export") }, { _, _ -> error("restore") })
+        assertFalse(actions.verifyCurrentBackup(backup.envelope, BackupCredential.encode(backup.credential)))
+        assertEquals(2, reads)
+    }
+
     @Test fun unavailableTargetDoesNotPreviewOrRestore() = withBackup { _, backup ->
         val actions = BackupWorkflow({ IdentityState.Unavailable }, { error("export") }, { _, _ -> error("restore") })
         val input = BackupCredential.encode(backup.credential)

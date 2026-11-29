@@ -55,6 +55,9 @@ class SecureRestoreActivity : Activity() {
     private var keyFile: Uri? = null
     private var preview: BackupRestorePreview? = null
     private var field: EditText? = null
+    // Intent is explicit and this Activity is nonexported. Verification mode
+    // never invokes preview/restore or holds a mutation capability in UI state.
+    private val verifyOnly by lazy { intent.getBooleanExtra(VERIFY_ONLY, false) }
     private val workflow by lazy { BackupWorkflow.forContext(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -169,8 +172,13 @@ class SecureRestoreActivity : Activity() {
     private fun show(message: String? = null) {
         clearInput()
         body.removeAllViews()
-        line("Restore encrypted experimental identity")
-        line("Only a pristine identity store can be restored. An archive and its recovery credential can clone the original identity. Keep them separately. No real disk use.")
+        if (verifyOnly) {
+            line("Verify backup of current experimental identity")
+            line("Read and authenticate the external archive and compare all public generations to the current identity. No keys or settings will be changed. This is not an independent restore or proof of durable storage.")
+        } else {
+            line("Restore encrypted experimental identity")
+            line("Only a pristine identity store can be restored. An archive and its recovery credential can clone the original identity. Keep them separately. No real disk use.")
+        }
         message?.let { line(it) }
         if (archive == null) {
             button("Choose encrypted archive") { pick(PICK_ARCHIVE) }
@@ -194,7 +202,8 @@ class SecureRestoreActivity : Activity() {
                     status.text = if (CredentialTransfer.pasteInto(input)) "" else "Invalid clipboard credential."
                 }
                 button("Import recovery credential file") { pick(PICK_KEY) }
-                button(if (observed == null) "Authenticate and preview" else "Confirm restore") {
+                button(if (verifyOnly) "Verify current backup"
+                    else if (observed == null) "Authenticate and preview" else "Confirm restore") {
                     val chars = CredentialTransfer.parse(input.text)
                     if (chars == null) status.text = "Enter exactly 64 lowercase hexadecimal characters."
                     else { clearInput(); run(observed, chars, null) }
@@ -203,7 +212,8 @@ class SecureRestoreActivity : Activity() {
                 line("Recovery credential file selected. It will be read only when you authenticate or confirm.")
                 button("Use clipboard instead") { keyFile = null; show() }
                 button("Choose another credential file") { pick(PICK_KEY) }
-                button(if (observed == null) "Authenticate and preview" else "Confirm restore") {
+                button(if (verifyOnly) "Verify current backup"
+                    else if (observed == null) "Authenticate and preview" else "Confirm restore") {
                     run(observed, null, keyFile)
                 }
             }
@@ -217,12 +227,14 @@ class SecureRestoreActivity : Activity() {
         if (uri == null) { input?.fill('\u0000'); return }
         val token = gate.start(input)
         body.removeAllViews()
-        line(if (observed == null) "Authenticating archive..." else "Restoring identity...")
+        line(if (verifyOnly) "Verifying current backup..."
+            else if (observed == null) "Authenticating archive..." else "Restoring identity...")
         if (observed == null) button("Cancel") { reset("Cancelled.") }
         try { worker.execute {
             var chars: CharArray? = null
             var next: BackupRestorePreview? = null
             var restored = false
+            var verified = false
             try {
                 if (gate.isCurrent(token)) {
                     val envelope = EncryptedArchiveIo.readDocument(contentResolver, uri)
@@ -231,7 +243,8 @@ class SecureRestoreActivity : Activity() {
                         if (chars == null && file != null) chars = CredentialTransfer.readDocument(contentResolver, file)
                         val credential = chars
                         if (credential != null && gate.isCurrent(token)) {
-                            if (observed == null) next = workflow.preview(envelope, credential)
+                            if (verifyOnly) verified = workflow.verifyCurrentBackup(envelope, credential)
+                            else if (observed == null) next = workflow.preview(envelope, credential)
                             else restored = workflow.restoreConfirmed(true, observed, envelope, credential) != null
                         }
                     }
@@ -245,7 +258,14 @@ class SecureRestoreActivity : Activity() {
             }
             main.post {
                 if (activityResumed && gate.isCurrent(token)) {
-                    if (restored) {
+                    if (verifyOnly) {
+                        if (verified) {
+                            archive = null; keyFile = null; preview = null
+                            body.removeAllViews()
+                            line("Backup authenticated and all generations match the current identity at verification time. No identity changed. Independent recovery is not established by this check. Clear the clipboard if used.")
+                            button("Close") { finish() }
+                        } else reset("Backup verification failed or identity changed. No keys changed.")
+                    } else if (restored) {
                         archive = null; keyFile = null; preview = null
                         body.removeAllViews()
                         line("Identity restored. Refresh identity status on the main screen. Clear the clipboard if used.")
@@ -263,5 +283,9 @@ class SecureRestoreActivity : Activity() {
             reset("Restore worker unavailable. Refresh identity status before retrying.")
         }
     }
-    private companion object { const val PICK_ARCHIVE = 91; const val PICK_KEY = 92 }
+    companion object {
+        internal const val VERIFY_ONLY = "io.github.majhaw.tangkey.VERIFY_BACKUP_ONLY"
+        private const val PICK_ARCHIVE = 91
+        private const val PICK_KEY = 92
+    }
 }
