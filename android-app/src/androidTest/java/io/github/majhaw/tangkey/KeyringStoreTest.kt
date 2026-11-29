@@ -133,6 +133,32 @@ class KeyringStoreTest {
         }
     }
 
+    @Test fun retirementRequiresExactCompleteBackupAndPreservesOtherGenerations() {
+        val first = source.initialize()
+        val second = source.rotate(true, first)
+        val third = source.rotate(true, second)
+        val selected = third.retained.first()
+        val original = file.readBytes()
+        source.exportBackup(true, third).use { backup ->
+            assertThrows(IllegalStateException::class.java) {
+                source.retireWithVerifiedBackup(true, false, third, selected, backup.envelope, backup.credential)
+            }
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.retireWithVerifiedBackup(true, true, third, third.identity, backup.envelope, backup.credential)
+            }
+            assertArrayEquals(original, file.readBytes())
+            val result = source.retireWithVerifiedBackup(true, true, third, selected, backup.envelope, backup.credential)
+            assertEquals(third.identity, result.identity)
+            assertEquals(listOf(first.identity), result.retained)
+            assertNull(source.recover(selected.exchangeKid, peer()))
+            assertNotNull(source.recover(first.identity.exchangeKid, peer()))
+            assertEquals(result, source.state())
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.retireWithVerifiedBackup(true, true, result, first.identity, backup.envelope, backup.credential)
+            }
+        }
+    }
+
     @Test fun explicitResetAndRestoreRecoversEveryGeneration() {
         val initial = source.initialize()
         val rotated = source.rotate(true, initial)

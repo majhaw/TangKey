@@ -189,6 +189,9 @@ internal class BackupWorkflow(
     fun reviewRotation(envelope: ByteArray, input: CharArray): BackupRotationReview? =
         inspectCurrentBackup(envelope, input, forRotation = true)
 
+    fun reviewRetirement(envelope: ByteArray, input: CharArray): BackupRotationReview? =
+        inspectCurrentBackup(envelope, input, forRotation = false)?.takeIf { it.expected.retained.isNotEmpty() }
+
     private fun inspectCurrentBackup(envelope: ByteArray, input: CharArray,
                                      forRotation: Boolean): BackupRotationReview? {
         try {

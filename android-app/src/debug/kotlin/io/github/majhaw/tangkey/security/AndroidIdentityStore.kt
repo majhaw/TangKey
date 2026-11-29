@@ -146,6 +146,36 @@ internal class AndroidIdentityStore(
         }
     } }
 
+    /** Explicit retained-only retirement, guarded by a complete current archive,
+     * exact snapshot, separately acknowledged recovery and client migration.
+     * No inference from inactivity and no retirement while the service is live.
+     */
+    fun retireWithVerifiedBackup(confirmed: Boolean, recoveryAcknowledged: Boolean,
+                                 expected: IdentityState.Ready, selected: PublicIdentity,
+                                 envelope: ByteArray, credential: ByteArray): IdentityState.Ready =
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
+            check(confirmed && recoveryAcknowledged)
+            safe {
+                check(unlocked() && selected in expected.retained)
+                val snapshot = envelope.copyOf()
+                check(IdentityBackup.isKeyringEnvelope(snapshot))
+                val backup = IdentityBackup.openKeyring(snapshot, credential)
+                try {
+                    check(IdentityKeyring.metadata(backup).generations == listOf(expected.identity) + expected.retained)
+                    withRecord { payload, ring, key ->
+                        check(ring && publicState(payload, true, key) == expected)
+                        val next = IdentityKeyring.retire(payload, selected)
+                        try {
+                            val wanted = publicState(next, true, key)
+                            check(wanted.identity == expected.identity &&
+                                wanted.retained == expected.retained.filter { it != selected })
+                            persist(next, true, key, wanted)
+                        } finally { next.fill(0) }
+                    }
+                } finally { backup.fill(0) }
+            }
+        } }
+
     /**
      * Explicit debug-only deletion of the entire reviewed, readable identity.
      * No replacement key is generated. A damaged store is not repairable here.

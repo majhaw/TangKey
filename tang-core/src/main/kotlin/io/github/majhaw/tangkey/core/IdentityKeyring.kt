@@ -76,6 +76,29 @@ object IdentityKeyring {
         } finally { fresh.fill(0) }
     }
 
+    /** Remove one explicitly selected retained pair, never the active pair.
+     * The source is unchanged and every other generation is copied verbatim.
+     * Authorization, backup and migration evidence are repository/UI concerns.
+     */
+    fun retire(payload: ByteArray, selected: PublicIdentity): ByteArray {
+        val before = metadata(payload)
+        val index = before.generations.indexOf(selected)
+        require(index > 0) { "Only a retained generation can be retired" }
+        val result = ByteArray(payload.size - IdentityMaterial.SIZE)
+        try {
+            MAGIC.copyInto(result)
+            result[4] = (before.generations.size - 1).toByte()
+            val start = HEADER + index * IdentityMaterial.SIZE
+            payload.copyInto(result, HEADER, HEADER, start)
+            payload.copyInto(result, start, start + IdentityMaterial.SIZE)
+            check(metadata(result).generations == before.generations.filterIndexed { i, _ -> i != index })
+            return result
+        } catch (e: Throwable) {
+            result.fill(0)
+            throw e
+        }
+    }
+
     /** SHA-256 kid subset consistent with the existing protocol route.
      * Hidden signing keys sign the current advertised keys, not old exchange keys.
      */

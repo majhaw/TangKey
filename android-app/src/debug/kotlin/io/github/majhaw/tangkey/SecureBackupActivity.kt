@@ -178,6 +178,10 @@ class SecureBackupActivity : Activity() {
             startActivity(Intent(this, SecureRestoreActivity::class.java)
                 .putExtra(SecureRestoreActivity.ROTATION_ONLY, true))
         }
+        button("Retire retained experimental keys") {
+            startActivity(Intent(this, SecureRestoreActivity::class.java)
+                .putExtra(SecureRestoreActivity.RETIREMENT_ONLY, true))
+        }
         button("Restore encrypted identity") { startActivity(Intent(this, SecureRestoreActivity::class.java)) }
         button("Close") { finish() }
     }

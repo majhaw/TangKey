@@ -116,7 +116,7 @@ internal fun IdentityPanel() {
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
                 SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
             }
-            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation is experimental; retirement is not yet enabled.")
+            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation and retained-key retirement are experimental and require a complete verified backup.")
         }
     }
     Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null, onClick = { run(false) }) { Text("Refresh identity status") }
