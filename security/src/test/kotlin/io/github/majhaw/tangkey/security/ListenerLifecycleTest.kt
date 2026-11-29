@@ -120,7 +120,9 @@ class ListenerLifecycleTest {
         auto()
         assertThrows(IllegalArgumentException::class.java) { lifecycle.start(80) }
         lifecycle.start(9090)
+        val old = requireNotNull(lastBinding)
         assertEquals(ListenerState.LISTENING, lifecycle.start(9091))
+        assertFalse(policy.bindingCurrent(old))
         assertEquals(ListenerState.STOPPED, lifecycle.stop())
         assertNull(policy.openBinding())
         auto()

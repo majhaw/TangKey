@@ -43,7 +43,12 @@ class ListenerLifecycle(
     @Synchronized fun start(port: Int): ListenerState {
         require(port in 1024..65535)
         if (state == ListenerState.CLOSED || state == ListenerState.FAILED) return state
-        if (requestedPort != port && !closeActive()) return state
+        if (requestedPort != null && requestedPort != port) {
+            // Port changes retire the previous capability as well as its sockets.
+            // Conservatively revoke temporary grants; automatic mode may reopen.
+            policy.networkChanged()
+            if (!closeActive()) return state
+        }
         requestedPort = port
         return reconcile()
     }
