@@ -75,3 +75,6 @@ Debug-only, process-local 64-entry bounded journal with immutable snapshots and 
 
 ## Experimental encrypted identity backup boundary
 Separate fixed-size 428-byte envelope (TKB version 1, 12-byte IV, 396-byte private payload plus 16-byte GCM tag). Standard JCA AES/GCM/NoPadding, fresh independently generated 32-byte random credential per export, authenticated domain and version; no password support. Credential is returned only to explicit caller, not stored or logged; clear it after use and retain separately from ciphertext. Restore authenticates and validates both P-521 pairs before changing a completely pristine store, then writes existing durable marker and wraps with a new Android Keystore key. Existing, damaged or interrupted identity is never replaced. No actual UI, files, credential transfer, rotation, production use or recovery activation. Exported identity is a clone capable of recovery if misused; retain separate LUKS fallback. In-memory key/provider copies cannot all be erased reliably. Qualification and restore workflow design remain required.
+
+
+Keyring evolution, explicit backup UI and migration gates are proposed in KEY_LIFECYCLE.md. The current repository still holds exactly one identity and implements no rotation or retirement. Do not enable either until durable format, reference interoperability and recovery continuity are qualified.

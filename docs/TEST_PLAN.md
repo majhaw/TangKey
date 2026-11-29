@@ -42,3 +42,6 @@ Activity journal qualification (six new instrumentation tests pending on develop
 
 
 Encrypted backup boundary tests (seven pending): authenticated round trip and independent random credentials, wrong credential and header/IV/ciphertext/tag tamper, malformed size and inconsistent identity, caller credential clearing, restored public identity and same recovery result under new Keystore, wrong credential leaves pristine target and initialized target unchanged, confirmation and unavailable store denial. No public file workflow or crash/reboot/rotation qualification yet.
+
+
+Rotation and migration qualification proposal: see KEY_LIFECYCLE.md. Must verify old/new default and targeted advertisements, exact exchange routing and legacy recovery after rotation, capacity rejection without deletion, atomic migration/interruption, all-generation backup and explicit retirement with retained LUKS fallback. No implementation or qualification claimed.
