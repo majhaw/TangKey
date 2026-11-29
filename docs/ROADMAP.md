@@ -18,7 +18,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [ ] Investigate active Wi-Fi-to-5G transition FAILED (five new tests pending). Total loss and controlled alternate-interface isolation unverified; then production ingress ownership/revocation and real protocol integration.
 - [ ] Qualify debug identity status/provisioning panel and public thumbprints (implemented on develop; six action-boundary tests pending).
 - [ ] Qualify local server settings panel (port, trusted Wi-Fi profiles and optional IPv4 allowlist; eight tests pending).
-- [ ] Implement production service, permissions, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
+- [ ] Qualify debug permissions and network readiness preflight (implemented, eight tests pending; no network activation).
+- [ ] Implement production service, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
 - [ ] Validate physical Android and Raspberry Pi 5 / Trixie, actual LUKS boot and fallback.
 - [ ] Isolated production signing and release only after acceptance and explicit approval.

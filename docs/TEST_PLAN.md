@@ -33,3 +33,6 @@ Settings panel qualification (eight new instrumentation tests pending): canonica
 
 
 Five pending regression cases: Wi-Fi loss after ready, native failure during revocation preserves error, stable native failure, listener exception during Wi-Fi loss, initial snapshot exception. Native close-error paths not forced on real hardware. Group physical transition/closure and controlled alternate-route checks with next APK.
+
+
+Readiness tests (eight pending) cover each missing permission, missing/unavailable settings, empty profiles, missing/unavailable identity, no verified or untrusted Wi-Fi, empty/off-link client set, successful preflight retaining disabled authorization, and unrestricted client filtering with trusted-network requirement. The physical campaign must verify explicit permission grants/denials, location setting, trusted/untrusted Wi-Fi, cancellation and disabled mode; no automatic grant in CI.

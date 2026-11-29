@@ -102,6 +102,9 @@ internal class AndroidNetworkMonitor(context: Context) : AutoCloseable {
         WifiInterface(name, subnet)
     }
 
+    /** A diagnostic observation, never a permission to open a listener. */
+    internal fun inspectLink(): WifiLink? = probe()
+
     private fun probe(): WifiLink? = gate.probe read@{
         if (!permissions() || connectivity.boundNetworkForProcess != null) return@read null
         val network = connectivity.activeNetwork ?: return@read null
