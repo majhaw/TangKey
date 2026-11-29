@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -81,11 +82,12 @@ def marker(mode, tree):
     return f"Qualified {mode} tree {tree}"
 
 
-def succeeded_job(job, mode, tree):
+def succeeded_job(job, mode, tree, pr=True):
     if job.get("name") != "build-debug" or job.get("conclusion") != "success":
         return False
     steps = job.get("steps", [])
-    required = COMMON_STEPS + ((FULL_STEPS) if mode == "full" else ()) + (marker(mode, tree),)
+    common = COMMON_STEPS if pr else COMMON_STEPS[1:]
+    required = common + (FULL_STEPS if mode == "full" else ()) + (marker(mode, tree),)
     # Unique names, successful status, and explicit evidence marker. A skipped
     # step, cached test result without a successful verification, or docs marker
     # cannot establish a full qualification.
@@ -98,9 +100,9 @@ def date(value):
     return dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
 
 
-def reuse_proof(api, repo, current, before, tree, mode):
-    # Only a single squash-style commit on main and a same-repository merged PR.
-    # Never reuse a push/schedule/manual run or a previous reuse marker.
+def merged_pr(api, repo, current, before):
+    # Resolve from the immutable merged commit, not run.pull_requests:
+    # GitHub may remove the latter association after branch deletion.
     pulls = api(f"/commits/{current}/pulls?per_page=20")
     candidates = [p for p in pulls if p.get("merged_at") and
                   p.get("merge_commit_sha") == current and
@@ -108,9 +110,14 @@ def reuse_proof(api, repo, current, before, tree, mode):
                   p.get("base", {}).get("sha") == before and
                   (p.get("base", {}).get("repo") or {}).get("full_name") == repo and
                   (p.get("head", {}).get("repo") or {}).get("full_name") == repo]
-    if len(candidates) != 1:
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def reuse_proof(api, repo, current, before, tree, mode):
+    # Only a single squash-style commit on main and a same-repository merged PR.
+    pr = merged_pr(api, repo, current, before)
+    if pr is None:
         return None
-    pr = candidates[0]
     head = pr["head"]["sha"]
     if not SHA.fullmatch(head):
         return None
@@ -135,6 +142,61 @@ def reuse_proof(api, repo, current, before, tree, mode):
         if any(succeeded_job(job, mode, tree) for job in jobs):
             return rid
     return None
+
+
+def signing_source_proof(api, repo, current, tree, run_id):
+    """Authenticate a full, original source run against the protected main tree.
+
+    The caller independently obtains current main from GitHub and checks it
+    against the workflow dispatch SHA. No run-provided PR list is required.
+    Exceptions are fatal to the signing step; there is no relaxed fallback.
+    """
+    if (not SHA.fullmatch(current) or not SHA.fullmatch(tree)
+            or type(run_id) is not int or run_id < 1):
+        return False
+    run = api(f"/actions/runs/{run_id}")
+    attempt = run.get("run_attempt")
+    head = run.get("head_sha", "")
+    if (run.get("id") != run_id or type(attempt) is not int or attempt < 1
+            or run.get("status") != "completed" or run.get("conclusion") != "success"
+            or run.get("workflow_id") != 434146545 or run.get("path") != WORKFLOW
+            or (run.get("repository") or {}).get("full_name") != repo
+            or (run.get("head_repository") or {}).get("full_name") != repo
+            or not SHA.fullmatch(head)):
+        return False
+    event = run.get("event")
+    if event == "pull_request":
+        commit = api(f"/git/commits/{current}")
+        parents = commit.get("parents", [])
+        if (commit.get("sha") != current or (commit.get("tree") or {}).get("sha") != tree
+                or len(parents) != 1 or not SHA.fullmatch(parents[0].get("sha", ""))):
+            return False
+        pr = merged_pr(api, repo, current, parents[0]["sha"])
+        if pr is None or pr["head"]["sha"] != head:
+            return False
+        merged = date(pr["merged_at"])
+        if not merged - dt.timedelta(days=7) <= date(run["updated_at"]) <= merged:
+            return False
+    elif event in ("push", "workflow_dispatch", "schedule"):
+        if head != current or run.get("head_branch") != "main":
+            return False
+    else:
+        return False
+    jobs = api(f"/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100")["jobs"]
+    matching = [j for j in jobs if j.get("name") == "build-debug"]
+    return len(matching) == 1 and succeeded_job(matching[0], "full", tree,
+                                                pr=event == "pull_request")
+
+
+def verify_signing_source_cli(args):
+    if len(args) != 3:
+        raise SystemExit("Expected current commit, tree and qualification run ID")
+    current, tree, run_id = args
+    repo = os.environ["GITHUB_REPOSITORY"]
+    api = make_api(repo, os.environ.get("GH_TOKEN", ""))
+    if not signing_source_proof(api, repo, current, tree, int(run_id)):
+        raise SystemExit("No trusted full exact-main-tree qualification source")
+    print(f"Verified full source run {run_id} for tree {tree}")
 
 
 def make_api(repo, token):
@@ -207,4 +269,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1 and sys.argv[1] == "--verify-signing-source":
+        verify_signing_source_cli(sys.argv[2:])
+    elif len(sys.argv) == 1:
+        main()
+    else:
+        raise SystemExit("Unknown qualification command")
