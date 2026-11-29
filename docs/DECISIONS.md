@@ -1,0 +1,17 @@
+# Decision log
+
+Each entry records scope, rationale, status and unresolved consequences. Append or explicitly supersede entries; retain history.
+
+| ID | Decision | Rationale / status |
+|---|---|---|
+| D-001 | Kotlin/Compose, Android minimum API 29, compile/target API 37 baseline, GPL-3.0-only independent implementation | Native app, no root or embedded Linux. Toolchain versions pinned; compatibility reviewed before upgrades. |
+| D-002 | Official Tang, Clevis, JOSE and standards as references; OpenSSL experimental native P-521 ECMR, ES512 | No custom crypto; reference interoperability passed, final provider/security review pending. |
+| D-003 | Fail-closed Wi-Fi policy: exact SSID/BSSID, directly connected private IPv4, optional allowlist; explicit temporary grants and generation revocation | Network identifiers are not cryptographic client identity. Default disabled; no restore of active mode or grant. |
+| D-004 | Netty 4.2.21.Final candidate, IPv4 loopback, bounded HTTP and worker execution | Host and API 29 loopback qualified. Native work may outlive interruption. Production dependency and ingress review pending. |
+| D-005 | Native SO_BINDTODEVICE investigation, no privilege escalation or hidden APIs | API 29 emulator EPERM; owner API 36 arm64 loopback success. Bind-only and real ingress negative tests required; never infer Wi-Fi isolation from loopback. Unsupported devices remain fail closed. |
+| D-006 | Debug-only connectedDevice foreground service candidate with dummy loopback listener | PR #19; actual LAN interaction, recent Android permissions, notification visibility and production lifecycle remain pending. |
+| D-007 | Persistent settings in credential-protected no-backup storage, AtomicFile and bounded canonical record | SHA-256 is corruption detection, not authentication or rollback protection. No keys, modes or grants in settings. |
+| D-008 | Standing maintainer approval for reviewed, successful PR merges without per-PR confirmation | Explicit instruction supersedes earlier individual merge approval. Existing branch protections remain, no blind merging, no paid services; production release requires explicit approval. |
+| D-009 | Durable handoff after every development cycle | Maintainer requested this on 2026-11-29. Versioned snapshots in main/PRs, live issue #21 independent of CI; mandatory CI checks for snapshot change. French conversation, English repo; no Work proposals. No private device screenshots or identifiers. |
+
+Do not change security requirements silently; document and escalate material product/security tradeoffs to the maintainer.

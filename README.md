@@ -20,6 +20,10 @@ TangKey is an independent, native Android Tang server for Network-Bound Disk Enc
 - [Protocol and reference plan](docs/PROTOCOL.md)
 - [Verification plan](docs/TEST_PLAN.md)
 - [Development roadmap](docs/ROADMAP.md)
+- [Development state and session handoff](docs/DEVELOPMENT_STATE.md)
+- [Live checkpoint (issue #21)](https://github.com/majhaw/TangKey/issues/21)
+- [Decision log](docs/DECISIONS.md)
+- [Qualification evidence](docs/QUALIFICATION.md)
 - [Security policy](SECURITY.md)
 - [Contribution guidelines](CONTRIBUTING.md)
 
