@@ -7,6 +7,14 @@ import java.net.InetAddress
 
 enum class RecoveryMode { DISABLED, AUTOMATIC, TEMPORARY }
 
+/** Internal-process listener capability. Not a bearer token or proof of ingress interface. */
+class RecoveryBinding internal constructor(
+    val localAddress: Inet4Address,
+    internal val owner: RecoveryAuthorization,
+    internal val link: WifiLink,
+    internal val generation: Long
+)
+
 /**
  * In-memory fail-closed policy. A new instance is always disabled. No saved grants.
  * The trusted adapter must return a fresh verified snapshot on each invocation,
@@ -98,18 +106,73 @@ class RecoveryAuthorization(
         return if (mode == RecoveryMode.DISABLED) null else link.subnet.localAddress
     }
 
-    private fun eligible(peer: InetAddress): Boolean {
-        val link = refresh() ?: return false
-        if (generation == 0L || mode == RecoveryMode.DISABLED) return false
+    private fun activeLink(): WifiLink? {
+        val link = refresh() ?: return null
+        if (generation == 0L || mode == RecoveryMode.DISABLED) return null
         if (mode == RecoveryMode.TEMPORARY) {
-            val current = grant ?: return false
-            val time = now() ?: return false
+            val current = grant ?: return null
+            val time = now() ?: return null
             if (time - current.started >= current.duration) {
                 invalidate()
-                return false
+                return null
             }
         }
-        return config?.accepts(link, peer) == true
+        return link
+    }
+
+    private fun eligible(peer: InetAddress): Boolean =
+        activeLink()?.let { config?.accepts(it, peer) == true } == true
+
+    /**
+     * Capture one current authorized listener epoch. Unlike the advisory address,
+     * this requires a valid grant in temporary mode. Bind only this exact address.
+     * The transport must close stale listeners and their children; never reuse a
+     * binding across policy or network generations, even at the same address.
+     */
+    @Synchronized fun openBinding(): RecoveryBinding? {
+        val link = activeLink() ?: return null
+        return RecoveryBinding(link.subnet.localAddress, this, link, generation)
+    }
+
+    private fun matchingLink(binding: RecoveryBinding): WifiLink? {
+        if (binding.owner !== this) return null
+        val link = activeLink() ?: return null
+        return link.takeIf { generation == binding.generation && it == binding.link }
+    }
+
+    @Synchronized fun bindingCurrent(binding: RecoveryBinding): Boolean =
+        matchingLink(binding) != null
+
+    /**
+     * Both addresses must be obtained from the accepted socket, never HTTP metadata.
+     * Also use this check for advertisement dispatch and before committing its response.
+     */
+    @Synchronized fun connectionCurrent(
+        binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress
+    ): Boolean {
+        if (actualLocal != binding.localAddress) return false
+        val link = matchingLink(binding) ?: return false
+        return config?.accepts(link, actualPeer) == true
+    }
+
+    @Synchronized private fun authorizeConnection(
+        binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress
+    ): Long? = if (connectionCurrent(binding, actualLocal, actualPeer)) generation else null
+
+    /**
+     * Per-connection policy for TangProtocol. Captures the actual socket endpoints
+     * and listener capability; the request cannot replace its peer or upgrade the
+     * capability to a newer generation. The transport still owns socket lifecycle,
+     * ingress/interface qualification and final synchronous response emission.
+     */
+    fun connectionPolicy(
+        binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress
+    ): RecoveryPolicy = object : RecoveryPolicy {
+        override fun authorize(peer: InetAddress): Long? =
+            if (peer == actualPeer) authorizeConnection(binding, actualLocal, actualPeer) else null
+
+        override fun isCurrent(peer: InetAddress, permit: Long): Boolean =
+            peer == actualPeer && authorizeConnection(binding, actualLocal, actualPeer) == permit
     }
 
     @Synchronized override fun authorize(peer: InetAddress): Long? =
