@@ -170,6 +170,18 @@ class SecureBackupActivity : Activity() {
         line("Experimental encrypted identity backup")
         line("Do not use this debug identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
         button("Review identity for export") { review() }
+        button("Verify current identity backup") {
+            startActivity(Intent(this, SecureRestoreActivity::class.java)
+                .putExtra(SecureRestoreActivity.VERIFY_ONLY, true))
+        }
+        button("Rotate experimental identity") {
+            startActivity(Intent(this, SecureRestoreActivity::class.java)
+                .putExtra(SecureRestoreActivity.ROTATION_ONLY, true))
+        }
+        button("Retire retained experimental keys") {
+            startActivity(Intent(this, SecureRestoreActivity::class.java)
+                .putExtra(SecureRestoreActivity.RETIREMENT_ONLY, true))
+        }
         button("Restore encrypted identity") { startActivity(Intent(this, SecureRestoreActivity::class.java)) }
         button("Close") { finish() }
     }

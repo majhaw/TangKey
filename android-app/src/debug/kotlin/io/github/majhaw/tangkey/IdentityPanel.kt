@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,6 +39,8 @@ internal fun IdentityPanel() {
     val context = LocalContext.current
     val app = context.applicationContext
     val activity = context as? ComponentActivity
+    val recovery by TangRecoveryService.state.collectAsState()
+    val mutationAllowed = recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED
     val actions = remember(app) { IdentityPanelActions.forContext(app) }
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<IdentityState?>(null) }
@@ -96,7 +99,7 @@ internal fun IdentityPanel() {
     }
 
     Text("Experimental identity", style = MaterialTheme.typography.titleLarge)
-    Text("Local debug keys only. Network recovery is disabled. Do not bind a real disk to this identity.")
+    Text("Local debug keys only. Stop recovery before changing identity. Do not bind a real disk to this identity.")
     when (val observed = state) {
         null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
         IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
@@ -116,15 +119,15 @@ internal fun IdentityPanel() {
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
                 SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
             }
-            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation and retirement are not enabled.")
+            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation and retained-key retirement are experimental and require a complete verified backup.")
         }
     }
     Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null, onClick = { run(false) }) { Text("Refresh identity status") }
-    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && state == IdentityState.Uninitialized,
+    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && mutationAllowed && state == IdentityState.Uninitialized,
         onClick = { confirm = true }) { Text("Initialize experimental identity") }
 
     val ready = state as? IdentityState.Ready
-    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && ready != null,
+    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && mutationAllowed && ready != null,
         onClick = {
             resetAcknowledged = false
             resetExpected = ready
@@ -151,7 +154,7 @@ internal fun IdentityPanel() {
                 }
             },
             confirmButton = {
-                TextButton(enabled = resetAcknowledged && !busy && !refreshPending, onClick = {
+                TextButton(enabled = resetAcknowledged && mutationAllowed && !busy && !refreshPending, onClick = {
                     resetExpected = null
                     resetAcknowledged = false
                     run(reset = expected)
@@ -167,9 +170,9 @@ internal fun IdentityPanel() {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Create experimental identity?") },
-            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Backup and restore remain experimental; rotation and live recovery are disabled. Do not use this identity with real disk encryption.") },
+            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Backup and restore remain experimental; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = mutationAllowed, onClick = {
                     confirm = false
                     run(true)
                 }) { Text("Create identity") }

@@ -65,8 +65,13 @@ data class PrivateIpv4Subnet(val localAddress: Inet4Address, val prefixLength: I
  * Adapter must reject missing/redacted identity, VPN, unverified transport,
  * ambiguous interfaces and permission loss before returning an observation.
  */
-data class WifiLink(val sessionId: Long, val profile: WifiProfile, val subnet: PrivateIpv4Subnet) {
-    init { require(sessionId > 0) }
+data class WifiLink(val sessionId: Long, val profile: WifiProfile, val subnet: PrivateIpv4Subnet,
+                    val interfaceName: String? = null) {
+    init {
+        require(sessionId > 0)
+        require(interfaceName == null || (interfaceName.matches(Regex("[A-Za-z0-9_.-]{1,15}")) &&
+            interfaceName !in setOf("lo", ".", "..")))
+    }
 }
 
 /** Immutable trust configuration. null client set means any permitted on-link peer; empty denies all. */

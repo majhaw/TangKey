@@ -116,6 +116,28 @@ class IdentityKeyringTest {
         } finally { ring.fill(0) }
     }
 
+    @Test fun retirementRemovesOnlySelectedRetainedPair() = withRing { _, ring ->
+        val two = IdentityKeyring.rotate(ring)
+        val three = IdentityKeyring.rotate(two)
+        try {
+            val before = IdentityKeyring.metadata(three)
+            val selected = before.retained.first()
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            assertThrows(IllegalArgumentException::class.java) { IdentityKeyring.retire(three, before.active) }
+            val after = IdentityKeyring.retire(three, selected)
+            try {
+                assertEquals(before.active, IdentityKeyring.metadata(after).active)
+                assertEquals(listOf(before.retained.last()), IdentityKeyring.metadata(after).retained)
+                assertEquals(before.generations, IdentityKeyring.metadata(three).generations)
+                assertNull(IdentityKeyring.advertisement(after, selected.signingKid))
+                assertNull(IdentityKeyring.recover(after, selected.exchangeKid, peer))
+                for (id in IdentityKeyring.metadata(after).generations)
+                    assertEquals(IdentityKeyring.recover(three, id.exchangeKid, peer),
+                        IdentityKeyring.recover(after, id.exchangeKid, peer))
+            } finally { after.fill(0) }
+        } finally { two.fill(0); three.fill(0) }
+    }
+
     @Test fun malformedVersionCountLengthAndScalarRejected() = withRing { _, ring ->
         val variants = listOf(
             ring.copyOf().also { it[3] = 2 },

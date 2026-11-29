@@ -20,6 +20,7 @@ class ListenerLifecycleTest {
     private var wrongEndpoint = false
     private var failOpen = false
     private var failClose = false
+    private var healthy = true
     private var lastBinding: RecoveryBinding? = null
     private val lifecycle = ListenerLifecycle(policy) { binding, port ->
         events += "open:$port"
@@ -29,6 +30,7 @@ class ListenerLifecycleTest {
         object : ManagedRecoveryListener {
             override val localAddress = if (wrongEndpoint) ip(11) else binding.localAddress
             override val localPort = port
+            override fun healthy() = healthy
             override fun close() {
                 events += "close:$port"
                 if (failClose) error("close failed")
@@ -92,6 +94,15 @@ class ListenerLifecycleTest {
         auto()
         assertEquals(ListenerState.FAILED, lifecycle.start(9090))
         assertEquals(2, events.size)
+    }
+
+    @Test fun nativeTerminationWithUnchangedBindingFailsAndRevokes() {
+        auto()
+        assertEquals(ListenerState.LISTENING, lifecycle.start(9090))
+        healthy = false
+        assertEquals(ListenerState.FAILED, lifecycle.reconcile())
+        assertNull(policy.openBinding())
+        assertEquals(listOf("open:9090", "close:9090"), events)
     }
 
     @Test fun bindFailureIsTerminal() {

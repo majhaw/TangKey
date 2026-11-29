@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey.security
+
+/** Single native I/O owner. No descriptor crosses the JNI boundary. */
+internal object BoundWifiNative {
+    init { System.loadLibrary("tangkey_ingress_probe") }
+
+    interface Callbacks {
+        fun current(): Boolean
+        fun ready(): Boolean
+        fun accepted(peer: ByteArray): Boolean
+        fun received(bytes: ByteArray): Int
+        fun responseStatus(): Int
+        fun response(): ByteArray?
+        fun deliveryCurrent(): Boolean
+        fun childClosed()
+    }
+
+    fun run(binding: RecoveryBinding, port: Int, callbacks: Callbacks): Int {
+        val device = requireNotNull(binding.interfaceName)
+        require(port in 1024..65535)
+        return runNative(device.toByteArray(Charsets.US_ASCII),
+            binding.localAddress.address, binding.prefixLength, port, callbacks)
+    }
+
+    private external fun runNative(device: ByteArray, ipv4: ByteArray, prefix: Int,
+                                   port: Int, callbacks: Callbacks): Int
+}

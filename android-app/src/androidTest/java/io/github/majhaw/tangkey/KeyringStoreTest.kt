@@ -102,6 +102,63 @@ class KeyringStoreTest {
         }
     }
 
+    @Test fun rotationRequiresFreshAuthenticatedCompleteBackup() {
+        val before = source.initialize()
+        val original = file.readBytes()
+        source.exportBackup(true, before).use { archive ->
+            assertThrows(IllegalStateException::class.java) {
+                source.rotateWithVerifiedBackup(false, true, before, archive.envelope, archive.credential)
+            }
+            assertThrows(IllegalStateException::class.java) {
+                source.rotateWithVerifiedBackup(true, false, before, archive.envelope, archive.credential)
+            }
+            val wrong = archive.credential.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            try {
+                assertThrows(IdentityUnavailableException::class.java) {
+                    source.rotateWithVerifiedBackup(true, true, before, archive.envelope, wrong)
+                }
+            } finally { wrong.fill(0) }
+            assertArrayEquals(original, file.readBytes())
+            val after = source.rotateWithVerifiedBackup(true, true, before, archive.envelope, archive.credential)
+            assertEquals(listOf(before.identity), after.retained)
+            val rotated = file.readBytes()
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.rotateWithVerifiedBackup(true, true, after, archive.envelope, archive.credential)
+            }
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.rotateWithVerifiedBackup(true, true, before, archive.envelope, archive.credential)
+            }
+            assertArrayEquals(rotated, file.readBytes())
+            assertEquals(after, source.state())
+        }
+    }
+
+    @Test fun retirementRequiresExactCompleteBackupAndPreservesOtherGenerations() {
+        val first = source.initialize()
+        val second = source.rotate(true, first)
+        val third = source.rotate(true, second)
+        val selected = third.retained.first()
+        val original = file.readBytes()
+        source.exportBackup(true, third).use { backup ->
+            assertThrows(IllegalStateException::class.java) {
+                source.retireWithVerifiedBackup(true, false, third, selected, backup.envelope, backup.credential)
+            }
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.retireWithVerifiedBackup(true, true, third, third.identity, backup.envelope, backup.credential)
+            }
+            assertArrayEquals(original, file.readBytes())
+            val result = source.retireWithVerifiedBackup(true, true, third, selected, backup.envelope, backup.credential)
+            assertEquals(third.identity, result.identity)
+            assertEquals(listOf(first.identity), result.retained)
+            assertNull(source.recover(selected.exchangeKid, peer()))
+            assertNotNull(source.recover(first.identity.exchangeKid, peer()))
+            assertEquals(result, source.state())
+            assertThrows(IdentityUnavailableException::class.java) {
+                source.retireWithVerifiedBackup(true, true, result, first.identity, backup.envelope, backup.credential)
+            }
+        }
+    }
+
     @Test fun explicitResetAndRestoreRecoversEveryGeneration() {
         val initial = source.initialize()
         val rotated = source.rotate(true, initial)

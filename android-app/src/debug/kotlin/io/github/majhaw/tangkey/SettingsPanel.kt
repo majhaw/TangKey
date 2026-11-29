@@ -10,6 +10,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,6 +34,8 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun SettingsPanel() {
     val app = LocalContext.current.applicationContext
+    val recovery by TangRecoveryService.state.collectAsState()
+    val mutationAllowed = recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED
     val actions = remember(app) { SettingsPanelActions.forContext(app) }
     val scope = rememberCoroutineScope()
     var observed by remember { mutableStateOf<SettingsState?>(null) }
@@ -94,7 +97,7 @@ internal fun SettingsPanel() {
         SettingsState.Unavailable -> "Settings unavailable or changed. Refresh; no automatic reset."
         is SettingsState.Ready -> "Saved preferences loaded."
     })
-    val editable = !busy && !confirm && (observed == SettingsState.Missing || observed is SettingsState.Ready)
+    val editable = mutationAllowed && !busy && !confirm && (observed == SettingsState.Missing || observed is SettingsState.Ready)
     if (observed == SettingsState.Missing || observed is SettingsState.Ready) {
         OutlinedTextField(draft.port, { if (it.length <= 5) draft = draft.copy(port = it) },
             enabled = editable, label = { Text("TCP port (1024–65535)") }, singleLine = true)
@@ -157,7 +160,7 @@ internal fun SettingsPanel() {
         AlertDialog(onDismissRequest = { confirm = false },
             title = { Text("Save server preferences?") },
             text = { Text("Network profiles and client IPs are not cryptographic identity. Changing the port can invalidate existing Clevis URLs. Recovery remains disabled.") },
-            confirmButton = { TextButton(onClick = { confirm = false; save() }) { Text("Save") } },
+            confirmButton = { TextButton(enabled = mutationAllowed, onClick = { confirm = false; save() }) { Text("Save") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
     }
 }

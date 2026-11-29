@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import copy
 import unittest
-from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, COMMON_STEPS, FULL_STEPS
+from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, automatic_signing_source, COMMON_STEPS, FULL_STEPS
 
 TREE, HEAD, BASE, MERGE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 REPO = "owner/project"
@@ -169,6 +169,60 @@ class QualificationTests(unittest.TestCase):
         self.assertFalse(signing_proof(pr, dict(run, head_branch="develop"), j, commit))
         self.assertFalse(signing_proof(pr, dict(run, head_sha=HEAD), j, commit))
         self.assertFalse(signing_proof(pr, run, job("reuse"), commit))
+
+
+class AutomaticSigningTests(unittest.TestCase):
+    def check_source(self, mode="full", original_mode="full", changes=None, bad_step=None):
+        pr, original, _, commit = signing_fixture()
+        trigger = dict(original, id=2, event="push", head_sha=MERGE, head_branch="main")
+        trigger.update(changes or {})
+        j = job()
+        j["steps"][0]["conclusion"] = "skipped"
+        if mode != "full":
+            j["steps"][-1]["name"] = "Qualified reuse tree " + TREE
+            for step in j["steps"]:
+                if step["name"] in FULL_STEPS:
+                    step["conclusion"] = "skipped"
+        if bad_step:
+            next(s for s in j["steps"] if s["name"] == bad_step)["conclusion"] = "failure"
+        def api(path):
+            if path == "/actions/runs/2":
+                return trigger
+            if path == "/actions/runs/1":
+                return original
+            if path == "/actions/runs/2/attempts/2/jobs?per_page=100":
+                return {"jobs": [j]}
+            if path == "/actions/runs/1/attempts/2/jobs?per_page=100":
+                return {"jobs": [job(original_mode)]}
+            if path == f"/git/commits/{MERGE}":
+                return commit
+            if path == f"/commits/{MERGE}/pulls?per_page=20":
+                return [pr]
+            if path.startswith("/actions/workflows/"):
+                return {"workflow_runs": [original]}
+            raise AssertionError(path)
+        return automatic_signing_source(api, REPO, MERGE, TREE, 2)
+
+    def test_full_main_source(self):
+        self.assertEqual(2, self.check_source())
+
+    def test_reuse_resolves_original_full_and_docs_skip(self):
+        self.assertEqual(1, self.check_source("reuse"))
+        self.assertIsNone(self.check_source("reuse", "docs"))
+
+    def test_untrusted_event_never_signs(self):
+        for changes in ({"event": "pull_request"}, {"event": "schedule"},
+                        {"head_branch": "develop"}, {"head_sha": HEAD},
+                        {"conclusion": "failure"}, {"workflow_id": 0},
+                        {"head_repository": {"full_name": "fork/project"}}):
+            with self.assertRaises(ValueError):
+                self.check_source(changes=changes)
+
+    def test_missing_original_or_bad_step_fails(self):
+        with self.assertRaises(ValueError):
+            self.check_source("reuse", "reuse")
+        with self.assertRaises(ValueError):
+            self.check_source("reuse", bad_step="Plan qualification")
 
 
 if __name__ == "__main__":

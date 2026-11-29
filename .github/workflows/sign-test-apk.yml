@@ -2,6 +2,10 @@
 name: Sign qualified test APK
 
 on:
+  workflow_run:
+    workflows: [Android bootstrap]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       qualification_run:
@@ -15,8 +19,55 @@ permissions:
   pull-requests: read
 
 jobs:
+  select-source:
+    if: >-
+      github.repository == 'majhaw/TangKey' && github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' &&
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.head_sha == github.sha &&
+        github.event.workflow_run.head_repository.full_name == github.repository &&
+        github.event.workflow_run.workflow_id == 434146545))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run_id: ${{ steps.select.outputs.run_id }}
+    steps:
+      - name: Resolve trusted qualification source
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MANUAL_RUN: ${{ inputs.qualification_run }}
+          TRIGGER_RUN: ${{ github.event.workflow_run.id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="$GITHUB_REPOSITORY"
+          current=$(gh api "repos/$repo/commits/main" --jq .sha)
+          [[ "$current" == "$GITHUB_SHA" ]]
+          tree=$(gh api "repos/$repo/git/commits/$current" --jq .tree.sha)
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          gh api "repos/$repo/contents/.github/scripts/ci_qualification.py?ref=$current" --jq .content |
+            base64 --decode > "$RUNNER_TEMP/ci_qualification.py"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$MANUAL_RUN" =~ ^[0-9]+$ ]]
+            python3 "$RUNNER_TEMP/ci_qualification.py" --verify-signing-source "$current" "$tree" "$MANUAL_RUN"
+            source="$MANUAL_RUN"
+          else
+            [[ "$TRIGGER_RUN" =~ ^[0-9]+$ ]]
+            source=$(python3 "$RUNNER_TEMP/ci_qualification.py" --automatic-signing-source "$current" "$tree" "$TRIGGER_RUN")
+          fi
+          if [[ "$source" == docs-only ]]; then
+            echo 'Documentation-only qualification: no APK signing required.'
+          else
+            [[ "$source" =~ ^[0-9]+$ ]]
+            echo "run_id=$source" >> "$GITHUB_OUTPUT"
+          fi
   sign-test:
-    if: github.repository == 'majhaw/TangKey' && github.ref == 'refs/heads/main'
+    needs: select-source
+    if: needs.select-source.outputs.run_id != '' && github.repository == 'majhaw/TangKey' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: tangkey-test-signing
@@ -24,7 +75,7 @@ jobs:
       - name: Verify current main and qualified artifact
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ inputs.qualification_run }}
+          RUN_ID: ${{ needs.select-source.outputs.run_id }}
         shell: bash
         run: |
           set -euo pipefail

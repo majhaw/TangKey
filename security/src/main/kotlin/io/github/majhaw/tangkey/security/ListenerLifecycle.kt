@@ -10,6 +10,8 @@ import java.net.Inet4Address
 interface ManagedRecoveryListener : AutoCloseable {
     val localAddress: Inet4Address
     val localPort: Int
+    /** Native termination must not leave a stale LISTENING state. */
+    fun healthy(): Boolean = true
     override fun close()
 }
 
@@ -58,7 +60,13 @@ class ListenerLifecycle(
         val port = requestedPort ?: return ListenerState.STOPPED
         val current = active
         if (current != null) {
-            if (policy.bindingCurrent(current.binding)) return ListenerState.LISTENING
+            if (policy.bindingCurrent(current.binding)) {
+                val healthy = try { current.listener.healthy() } catch (_: Exception) { false }
+                if (healthy) return ListenerState.LISTENING
+                fail()
+                closeActive()
+                return state
+            }
             if (!closeActive()) return state
         }
         val binding = policy.openBinding()

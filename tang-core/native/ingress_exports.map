@@ -3,5 +3,6 @@
         Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative;
         Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiBindNative;
         Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerNative;
+        Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative;
     local: *;
 };

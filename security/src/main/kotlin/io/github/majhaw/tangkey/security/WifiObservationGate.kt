@@ -63,7 +63,8 @@ class WifiObservationGate(private val requireCallbackProfile: Boolean) : AutoClo
             return null
         }
         if (state.get() !== old) return null
-        return WifiLink(old.epoch, fresh.profile, fresh.link.subnet)
+        return try { WifiLink(old.epoch, fresh.profile, fresh.link.subnet, fresh.link.name) }
+        catch (_: IllegalArgumentException) { null }
     }
 
     override fun close() = update { State(closed = true) }

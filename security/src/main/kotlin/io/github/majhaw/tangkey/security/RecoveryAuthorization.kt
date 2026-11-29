@@ -13,7 +13,10 @@ class RecoveryBinding internal constructor(
     internal val owner: RecoveryAuthorization,
     internal val link: WifiLink,
     internal val generation: Long
-)
+) {
+    val interfaceName: String? get() = link.interfaceName
+    val prefixLength: Int get() = link.subnet.prefixLength
+}
 
 /**
  * In-memory fail-closed policy. A new instance is always disabled. No saved grants.

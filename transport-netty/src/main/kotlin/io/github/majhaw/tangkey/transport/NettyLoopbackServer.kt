@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey.transport
 
-import io.github.majhaw.tangkey.core.PublicJwk
 import io.github.majhaw.tangkey.server.TangProtocol
-import io.github.majhaw.tangkey.server.TangRequest
 import io.netty.bootstrap.ServerBootstrap
 import io.netty.buffer.Unpooled
 import io.netty.buffer.UnpooledByteBufAllocator
@@ -85,15 +83,7 @@ class NettyLoopbackServer private constructor(
                             channel.closeFuture().addListener { slots.release() }
                             children.add(channel)
                             if (!channel.isOpen) return
-                            val config = HttpDecoderConfig()
-                                .setMaxInitialLineLength(256)
-                                .setMaxHeaderSize(8192)
-                                .setMaxChunkSize(2048)
-                                .setChunkedSupported(false)
-                                .setAllowDuplicateContentLengths(false)
-                                .setStrictLineParsing(true)
-                                .setValidateHeaders(true)
-                                .setUseRfc9112TransferEncoding(true)
+                            val config = strictHttpConfig()
                             channel.pipeline().addLast(HttpServerCodec(config), RequestHandler(protocol, workers))
                         }
                     })
@@ -113,11 +103,7 @@ class NettyLoopbackServer private constructor(
             private val workers: ThreadPoolExecutor
         ) : SimpleChannelInboundHandler<HttpObject>() {
             private var deadline: java.util.concurrent.ScheduledFuture<*>? = null
-            private var method: String? = null
-            private var path = ""
-            private var contentType: String? = null
-            private var body = ByteArray(0)
-            private var received = 0
+            private val assembler = HttpRequestAssembler()
             private var done = false
             private var submitted = false
             private var startedNanos = 0L
@@ -135,60 +121,13 @@ class NettyLoopbackServer private constructor(
 
             override fun channelRead0(ctx: ChannelHandlerContext, message: HttpObject) {
                 if (done || submitted) return
-                if (!message.decoderResult().isSuccess) {
-                    send(ctx, 400)
-                    return
-                }
-                if (message is HttpRequest) {
-                    if (method != null) { send(ctx, 400); return }
-                    val headers = message.headers()
-                    val version = message.protocolVersion()
-                    val host = headers.getAll(HttpHeaderNames.HOST)
-                    val lengths = headers.getAll(HttpHeaderNames.CONTENT_LENGTH)
-                    val types = headers.getAll(HttpHeaderNames.CONTENT_TYPE)
-                    if ((version != HttpVersion.HTTP_1_1 && version != HttpVersion.HTTP_1_0) ||
-                        (version == HttpVersion.HTTP_1_1 && (host.size != 1 || host.single().isBlank())) ||
-                        host.size > 1 || headers.size() > 32 || lengths.size > 1 || types.size > 1 ||
-                        headers.contains(HttpHeaderNames.TRANSFER_ENCODING) ||
-                        headers.contains(HttpHeaderNames.EXPECT) ||
-                        headers.contains(HttpHeaderNames.UPGRADE) ||
-                        headers.contains(HttpHeaderNames.TRAILER) ||
-                        headers.contains(HttpHeaderNames.CONTENT_ENCODING) ||
-                        !message.uri().startsWith("/") || message.uri().startsWith("//")) {
-                        send(ctx, 400); return
-                    }
-                    val lengthText = lengths.singleOrNull()
-                    if (lengthText != null && (lengthText.isEmpty() || lengthText.any { it !in '0'..'9' })) {
-                        send(ctx, 400); return
-                    }
-                    val length = if (lengthText == null) 0L else lengthText.toLongOrNull()
-                    if (length == null || length > PublicJwk.MAX_RECOVERY_BYTES) {
-                        send(ctx, 413); return
-                    }
-                    if (message.method() == HttpMethod.POST && lengthText == null) {
-                        send(ctx, 411); return
-                    }
-                    method = message.method().name()
-                    path = message.uri()
-                    contentType = types.singleOrNull()
-                    body = ByteArray(length.toInt())
-                }
-                if (message is HttpContent) {
-                    val verb = method
-                    val chunk = message.content()
-                    val size = chunk.readableBytes()
-                    if (verb == null || size > body.size - received) {
-                        send(ctx, 400); return
-                    }
-                    chunk.readBytes(body, received, size)
-                    received += size
-                    if (message is LastHttpContent) {
-                        if (received != body.size || !message.trailingHeaders().isEmpty) {
-                            send(ctx, 400); return
-                        }
-                        val peer = (ctx.channel().remoteAddress() as InetSocketAddress).address
-                        if (!peer.isLoopbackAddress) { ctx.close(); return }
-                        val request = TangRequest(verb, path, contentType, body, peer)
+                val peer = (ctx.channel().remoteAddress() as InetSocketAddress).address
+                if (!peer.isLoopbackAddress) { ctx.close(); return }
+                when (val result = assembler.accept(message, peer)) {
+                    RequestRead.Pending -> return
+                    is RequestRead.Rejected -> { send(ctx, result.status); return }
+                    is RequestRead.Complete -> {
+                        val request = result.request
                         submitted = true
                         ctx.channel().config().setAutoRead(false)
                         try {

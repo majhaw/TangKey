@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import io.github.majhaw.tangkey.core.PublicJwk
+import io.github.majhaw.tangkey.security.*
+import io.github.majhaw.tangkey.server.*
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.util.concurrent.Executor
+import org.junit.Assert.*
+import org.junit.Test
+
+class BoundWifiListenerTest {
+    private fun ip(n: Int) = InetAddress.getByAddress(byteArrayOf(10, 0, 0, n.toByte())) as Inet4Address
+    private val profile = WifiProfile.of("Home", "10:22:33:44:55:66")
+    private val local = ip(1)
+    private val peer = ip(2)
+    private val policy = RecoveryAuthorization({ 100L }, {
+        WifiLink(1, profile, PrivateIpv4Subnet(local, 24), "wlan0")
+    })
+    private var advertisements = 0
+    private val keys = object : TangKeyOperations {
+        override fun advertisement(signingKid: String?): String {
+            advertisements++
+            return "{}"
+        }
+        override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? = error("not requested")
+    }
+    private fun listener(executor: Executor = Executor { it.run() }): BoundWifiListener {
+        policy.configure(TrustConfiguration(setOf(profile), setOf(peer)))
+        policy.selectMode(RecoveryMode.AUTOMATIC)
+        return BoundWifiListener(policy, requireNotNull(policy.openBinding()), 9090, keys, RecoveryBudget(), { true }, executor)
+    }
+
+    @Test fun fragmentedAdvertisementAndRevocationBeforeSend() {
+        val cb = listener().callbacks
+        try {
+            assertTrue(cb.accepted(peer.address))
+            assertEquals(0, cb.received("GET /adv HTTP/1.1\r\n".toByteArray()))
+            assertEquals(1, cb.received("Host: tang\r\n\r\n".toByteArray()))
+            assertEquals(1, cb.responseStatus())
+            assertTrue(requireNotNull(cb.response()).decodeToString().startsWith("HTTP/1.1 200"))
+            assertEquals(1, advertisements)
+            assertTrue(cb.deliveryCurrent())
+            policy.networkChanged()
+            assertFalse(cb.deliveryCurrent())
+        } finally { cb.childClosed() }
+        assertNull(cb.response())
+    }
+
+    @Test fun unauthorizedActualPeerCannotDispatch() {
+        val cb = listener().callbacks
+        try {
+            assertFalse(cb.accepted(ip(3).address))
+            assertFalse(cb.deliveryCurrent())
+            assertEquals(0, advertisements)
+        } finally { cb.childClosed() }
+    }
+
+    @Test fun closedChildCannotPublishLateWorkerResponse() {
+        var queued: Runnable? = null
+        val cb = listener(Executor { queued = it }).callbacks
+        assertTrue(cb.accepted(peer.address))
+        assertEquals(1, cb.received("GET /adv HTTP/1.1\r\nHost: tang\r\n\r\n".toByteArray()))
+        cb.childClosed()
+        requireNotNull(queued).run()
+        assertNull(cb.response())
+        assertFalse(cb.deliveryCurrent())
+        assertEquals(0, advertisements)
+    }
+}
