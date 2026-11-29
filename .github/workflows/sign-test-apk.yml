@@ -40,6 +40,21 @@ jobs:
             .repository.full_name == $repo and
             (.event == "pull_request" or .event == "workflow_dispatch" or .event == "schedule" or .event == "push")
           ' <<< "$run" >/dev/null
+          event=$(jq -r .event <<< "$run")
+          source_head=$(jq -r .head_sha <<< "$run")
+          [[ "$source_head" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$event" == pull_request ]]; then
+            pr=$(jq -er 'if (.pull_requests | length) == 1 then .pull_requests[0].number else error("ambiguous PR") end' <<< "$run")
+            [[ "$pr" =~ ^[0-9]+$ ]]
+            gh api "repos/$repo/pulls/$pr" | jq -e --arg repo "$repo" --arg current "$current" --arg head "$source_head" '
+              .merged == true and .merge_commit_sha == $current and
+              .base.ref == "main" and .base.repo.full_name == $repo and
+              .head.repo.full_name == $repo and .head.sha == $head
+            ' >/dev/null
+          else
+            [[ "$source_head" == "$current" ]]
+            [[ "$(jq -r .head_branch <<< "$run")" == main ]]
+          fi
           attempt=$(jq -r .run_attempt <<< "$run")
           gh api "repos/$repo/actions/runs/$RUN_ID/attempts/$attempt/jobs?per_page=100" |
             jq -e --arg marker "Qualified full tree $tree" '
