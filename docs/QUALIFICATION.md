@@ -66,3 +66,6 @@ Frozen #26 qualifies 158 application (62 instrumentation) and 8 CI policy tests,
 
 
 Develop encrypted backup/restore boundary adds seven instrumentation tests (pending); expected 171 app (75 instrumented) + 8 CI policy tests, including six earlier journal tests. No new execution claimed. Existing #26 snapshot unchanged. Physical file handling, interrupted restore, migration, key rotation and external credential recovery remain open.
+
+
+PR #26 full run 46266385848 succeeded, exact qualified tree 49ac15c736e11e1cd3a9cb9ec98c01852ff4baec, 158 application (62 instrumentation) + 8 CI policy tests, 9m23s. Merged 01f55c21e685e543a0e17a28e09eafdd72f9568a. Qualified debug artifact 15312164493 expires 2026-12-02T13:23:30Z. No physical UI/permission or Wi-Fi transition resolution claimed. Newer develop journal and encrypted backup boundary remain unqualified (13 tests beyond #26).

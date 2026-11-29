@@ -15,10 +15,11 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Observe physical idle timeout (#25 owner reports TIMEOUT stage 0 errno 0; exact duration and external closure not independently measured).
 - [x] Observe physical manual Stop cancellation (#25 owner reports CANCELLED_OR_CHANGED stage 0 errno 0; external closure and latency not independently measured).
 - [x] Grouped #25 physical campaign: external closure after Stop/timeout/accept, background/lock cancellation, refusal without Wi-Fi and successful reconnection.
-- [ ] Investigate active Wi-Fi-to-5G transition FAILED (five new tests pending). Total loss and controlled alternate-interface isolation unverified; then production ingress ownership/revocation and real protocol integration.
-- [ ] Qualify debug identity status/provisioning panel and public thumbprints (implemented on develop; six action-boundary tests pending).
-- [ ] Qualify local server settings panel (port, trusted Wi-Fi profiles and optional IPv4 allowlist; eight tests pending).
-- [ ] Qualify debug permissions and network readiness preflight (frozen #26, eight tests pending; no network activation).
+- [ ] Investigate active Wi-Fi-to-5G transition FAILED (diagnostic hardening qualified in #26; physical root cause pending). Total loss and controlled alternate-interface isolation unverified; then production ingress ownership/revocation and real protocol integration.
+- [x] Qualify debug identity status/provisioning action boundary (#26 automated tests; UI/persistence on hardware pending).
+- [x] Qualify local server settings action boundary (#26 automated tests; physical UI/persistence pending).
+- [x] Qualify debug permissions and network readiness evaluator (#26 automated tests; physical permission and callback behavior pending).
+- [ ] Complete grouped #26 physical campaign including Wi-Fi-to-5G, identity/settings and permission/readiness checks.
 - [ ] Qualify volatile local activity history (implemented separately on develop, six tests pending).
 - [ ] Qualify encrypted single-identity backup/restore repository boundary (develop, seven tests pending); design explicit file/credential handling and versioned rotation before enabling UI (proposal in KEY_LIFECYCLE.md).
 - [ ] Implement production service, notifications, optional biometric approval, key rotation, encrypted export/import UI and English UI.
