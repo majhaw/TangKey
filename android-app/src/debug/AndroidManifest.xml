@@ -10,6 +10,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <application>
+        <activity android:name=".SecureRestoreActivity" android:exported="false"
+            android:excludeFromRecents="true" />
+        <activity android:name=".SecureBackupActivity" android:exported="false"
+            android:excludeFromRecents="true" />
         <service android:name=".LoopbackQualificationService"
             android:exported="false"
             android:foregroundServiceType="connectedDevice"

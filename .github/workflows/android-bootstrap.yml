@@ -82,7 +82,12 @@ jobs:
           TANGKEY_HTTP_ENGINE=netty bash interop-tests/test-clevis.sh
       - name: Run unit tests, lint and debug build
         if: steps.plan.outputs.mode == 'full'
-        run: gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest
+        run: |
+          gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest || {
+            status=$?
+            find android-app/build -type f -name 'lint-results*.txt' -print -exec cat {} \; || true
+            exit "$status"
+          }
       - name: Verify that unit tests executed
         if: steps.plan.outputs.mode == 'full'
         run: |
@@ -172,5 +177,5 @@ jobs:
           if-no-files-found: error
           retention-days: 3
       - name: Qualified ${{ steps.plan.outputs.mode }} tree ${{ steps.plan.outputs.tree }}
-        if: github.event_name == 'pull_request' && (steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'docs')
+        if: steps.plan.outputs.mode == 'full' || (github.event_name == 'pull_request' && steps.plan.outputs.mode == 'docs')
         run: echo 'Qualification completed for the checked-out tree.'

@@ -57,6 +57,9 @@ internal fun VariantDiagnostics() {
     }
 
     IdentityPanel()
+    Button(onClick = { context.startActivity(Intent(context, SecureBackupActivity::class.java)) }) {
+        Text("Open secure identity backup")
+    }
     SettingsPanel()
     NetworkReadinessPanel()
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
