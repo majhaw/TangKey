@@ -40,9 +40,9 @@ No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and
 - [x] Qualify callback-assisted TCP revocation, precise native operations and Wi-Fi draft action boundary (#28 automated tests).
 - [x] Confirm #28 physical corrections and readiness/closure via PHYSICAL_QUALIFICATION_28.md (16/16 owner-reported on fresh installation).
 
-- [ ] Qualify backup workflow/action boundary (eight tests pending): verified archive, independent credential confirmation, public preview and explicit pristine restore. Secure actual UI and document picker still pending.
+- [x] Qualify backup workflow/action boundary (#29 automated CI); actual physical backup and restore remain pending.
 
-- [ ] Qualify debug secure export screen (four additional action tests pending), then implement authenticated restore UI and grouped physical provider/lifecycle campaign.
+- [x] Implement debug secure export and authenticated restore screens, pass #29 build/lint and action tests. Physical provider/lifecycle campaign pending.
 
 
 ## Maintainer-directed credential transfer and restore UI (unqualified)
@@ -50,4 +50,5 @@ The maintainer explicitly replaced the custom hexadecimal keypad with standard c
 
 - [ ] Resolve debug APK signature continuity with isolated trusted nonproduction signing and verify actual in-place update without identity loss. #27 and #28 CI certificates differ; see QUALIFICATION.md.
 
-- [ ] Qualify restore queued-credential cancellation (three tests pending) and isolated stable test signing workflow (owner provisioning and physical upgrade pending); see TEST_SIGNING.md.
+- [x] Qualify restore queued-credential cancellation action tests (#29 CI).
+- [ ] Execute isolated test signing workflow after maintainer provisioning, validate certificate and physical upgrade; see TEST_SIGNING.md.
