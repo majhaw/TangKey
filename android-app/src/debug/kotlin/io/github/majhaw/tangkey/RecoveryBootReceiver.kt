@@ -18,9 +18,9 @@ internal object BootRecoveryOptions {
         context.getSharedPreferences("recovery_boot", Context.MODE_PRIVATE).getBoolean("enabled", false)
     } catch (_: Exception) { false }
 
-    fun save(context: Context, enabled: Boolean): Boolean = try {
+    fun save(context: Context, value: Boolean): Boolean = try {
         context.getSharedPreferences("recovery_boot", Context.MODE_PRIVATE)
-            .edit().putBoolean("enabled", enabled).commit() && enabled(context) == enabled
+            .edit().putBoolean("enabled", value).commit() && enabled(context) == value
     } catch (_: Exception) { false }
 }
 

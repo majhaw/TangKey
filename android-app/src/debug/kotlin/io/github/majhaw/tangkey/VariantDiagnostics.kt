@@ -173,6 +173,7 @@ internal fun VariantDiagnostics() {
         context.stopService(Intent(context, LoopbackQualificationService::class.java))
     }) { Text("Stop local service") }
     ActivityJournalPanel()
+    LicensePanel()
 }
 
 internal fun probeReport(

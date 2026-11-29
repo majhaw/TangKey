@@ -19,6 +19,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /** Explicit debug service. No saved grant, boot restart or unbound fallback. */
 internal class TangRecoveryService : Service() {
@@ -67,7 +68,7 @@ internal class TangRecoveryService : Service() {
     }
 
     private fun publish(value: State) {
-        if (!stopRequested.get()) mutableState.value = value
+        mutableState.update { old -> if (!stopRequested.get() && old != State.STOPPING) value else old }
     }
 
     private fun runService(mode: RecoveryMode, duration: Long, discover: Boolean) {

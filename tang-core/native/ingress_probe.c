@@ -462,6 +462,8 @@ static void lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
         if ((*env)->ExceptionCheck(env)) break;
         if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline) ||
             !current_probe(env, cb, m->delivery)) break;
+        int64_t before_send = boot_ms();
+        if (before_send < 0 || before_send >= deadline) break;
         ssize_t n = send(fd, buffer, (size_t)amount, MSG_NOSIGNAL);
         if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
         if (n <= 0) break;

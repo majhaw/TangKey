@@ -8,6 +8,7 @@ import io.github.majhaw.tangkey.transport.NativeHttpCodec
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -21,13 +22,14 @@ import java.util.concurrent.atomic.AtomicReference
  * at most one worker process-wide; cancellation never waits for a provider
  * before closing sockets. A stuck provider can deny later work, not emit late.
  */
-internal class BoundWifiListener private constructor(
+internal class BoundWifiListener internal constructor(
     private val policy: RecoveryAuthorization,
     internal val binding: RecoveryBinding,
     override val localPort: Int,
     keys: TangKeyOperations,
     budget: RecoveryBudget,
-    private val serviceCurrent: () -> Boolean
+    private val serviceCurrent: () -> Boolean,
+    private val workExecutor: Executor
 ) : ManagedRecoveryListener {
     override val localAddress: Inet4Address get() = binding.localAddress
     private val dispatcher = BoundTangDispatcher(policy, binding, keys, budget)
@@ -73,7 +75,7 @@ internal class BoundWifiListener private constructor(
     private fun childCurrent(value: Child): Boolean =
         value.live.get() && SystemClock.elapsedRealtime() < value.deadline && current()
 
-    private val callbacks = object : BoundWifiNative.Callbacks {
+    internal val callbacks = object : BoundWifiNative.Callbacks {
         override fun current(): Boolean = this@BoundWifiListener.current()
 
         override fun ready(): Boolean {
@@ -106,7 +108,7 @@ internal class BoundWifiListener private constructor(
                 is NativeHttpCodec.Read.Complete -> {
                     val session = value.session ?: return -1
                     try {
-                        workers.execute {
+                        workExecutor.execute {
                             try {
                                 if (!childCurrent(value)) return@execute
                                 session.dispatch(decoded.request) { response, guard ->
@@ -194,7 +196,7 @@ internal class BoundWifiListener private constructor(
                  serviceCurrent: () -> Boolean): BoundWifiListener {
             require(port in 1024..65535 && binding.interfaceName != null)
             check(policy.bindingCurrent(binding))
-            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent)
+            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers)
             check(owner.compareAndSet(null, listener)) { "Native listener already owned or closure uncertain" }
             try {
                 listener.io.start()

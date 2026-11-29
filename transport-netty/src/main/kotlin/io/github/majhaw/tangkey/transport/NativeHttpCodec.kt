@@ -63,7 +63,10 @@ class NativeHttpCodec(private val peer: InetAddress) : AutoCloseable {
     override fun close() {
         if (!closed) {
             closed = true
-            decoder.finishAndReleaseAll()
+            try { decoder.finishAndReleaseAll() } catch (_: Exception) {
+                // An incomplete or malformed peer request may fail during channel close.
+                // Netty finishAndReleaseAll releases inbound and outbound queues in finally.
+            }
         }
     }
 

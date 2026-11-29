@@ -89,7 +89,7 @@ internal fun RecoveryServicePanel() {
         activity?.lifecycle?.addObserver(observer)
         onDispose { cancelBiometric(); activity?.lifecycle?.removeObserver(observer) }
     }
-    val canStart = resumed && (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
+    val canStart = resumed && biometricSignal == null && (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
     Text("Tang recovery service", style = MaterialTheme.typography.titleLarge)
     Text("Experimental LAN recovery for disposable test data only. Never expose to the Internet or bind a real disk. Stop the service before changing identity or network settings.")
     Text(when (val current = state) {
