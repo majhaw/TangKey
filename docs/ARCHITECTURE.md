@@ -95,3 +95,6 @@ Encrypted archive IO boundary on develop: bounded version/length shape checks, c
 
 
 Backup action boundary uses exact expected Ready snapshot under repository lock. Single-use session accepts only ciphertext writer; credential presentation after verified write, mutable lowercase hexadecimal characters returned once, independent reentry consumed/cleared, completion or abort wipes owned credential. Five-minute monotonic expiry is checked on calls, not background timer. Restore preview authenticates full V1/V2 archive before returning public identities plus digest; confirmation reauthenticates same bytes with new input, requires pristine target and repository check. Actual secure UI, provider lifecycle and credential transfer not wired; caller must close/wipe, no guaranteed zeroization or durable backup proof.
+
+
+Backup export WRITING phase isolates provider IO from credential lock. Explicit close wipes owned credential even during blocked write; late provider completion cannot resurrect session. Encrypted bytes may remain after cancellation. Expiry is still call-driven, UI must actively close on lifecycle loss. No claim of platform IO cancellation or complete erasure.

@@ -89,3 +89,6 @@ Owner-reported partial physical #26 campaign (2026-11-29): tests 1 and 3 failed 
 
 
 Independent develop backup workflow increment (eight instrumented tests pending) after frozen #28. Expected later 208 application (104 instrumentation) + 8 CI tests. No new pass claimed. Actual secure dialog, document provider, lifecycle cancellation and user recovery still require qualification.
+
+
+Three further backup workflow tests pending: close while provider blocks, expiry during write, actual V2 repository snapshot rejection and full-ring authenticated preview/restore. Total eleven tests beyond frozen #28, 211 app (107 instrumented) + 8 CI tests expected. No new execution claimed.

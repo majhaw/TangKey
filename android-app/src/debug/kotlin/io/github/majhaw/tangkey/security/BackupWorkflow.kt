@@ -44,13 +44,14 @@ internal object BackupCredential {
  * Completion means byte readback succeeded and the operator re-entered the
  * credential; not a guarantee that either item is safely stored or recoverable.
  * UI must close on cancellation/disposal and must not retain credential copies.
- * Expiry checked at each call, not a timer; blocked provider IO may delay close.
+ * Expiry checked at each call, not a timer. Close can clear credentials while a
+ * provider is blocked; an already-started ciphertext write may still finish.
  */
 internal class BackupExportSession(
     private val backup: EncryptedIdentityBackup,
     private val clock: () -> Long = SystemClock::elapsedRealtime
 ) : AutoCloseable {
-    enum class State { PREPARED, ARCHIVE_VERIFIED, CREDENTIAL_PRESENTED, COMPLETED, ABORTED }
+    enum class State { PREPARED, WRITING, ARCHIVE_VERIFIED, CREDENTIAL_PRESENTED, COMPLETED, ABORTED }
     private val started = clock()
     private var phase = State.PREPARED
 
@@ -67,14 +68,34 @@ internal class BackupExportSession(
     @Synchronized fun state(): State { alive(); return phase }
 
     /** No retry in this session after failure; an incomplete file may remain. */
-    @Synchronized fun writeArchive(writeVerified: (ByteArray) -> Boolean): Boolean {
-        if (!alive() || phase != State.PREPARED) return false
-        val success = try { writeVerified(backup.envelope.copyOf()) }
-            catch (_: Exception) { false }
-            catch (_: LinkageError) { false }
-        if (!success || !alive()) { close(); return false }
-        phase = State.ARCHIVE_VERIFIED
-        return true
+    fun writeArchive(writeVerified: (ByteArray) -> Boolean): Boolean {
+        val ciphertext = synchronized(this) {
+            if (!alive() || phase != State.PREPARED) return false
+            phase = State.WRITING
+            backup.envelope.copyOf()
+        }
+        // Never hold the credential lock across an untrusted provider call.
+        // Closing the session can wipe the credential immediately; this writer
+        // may finish but can never publish a successful session afterward.
+        var success = false
+        try {
+            success = writeVerified(ciphertext)
+        } catch (_: Exception) {
+            success = false
+        } catch (_: LinkageError) {
+            success = false
+        } finally {
+            if (!success) close()
+        }
+        return synchronized(this) {
+            if (!success || !alive() || phase != State.WRITING) {
+                close()
+                false
+            } else {
+                phase = State.ARCHIVE_VERIFIED
+                true
+            }
+        }
     }
 
     /** Caller must wipe returned characters immediately after display/use.

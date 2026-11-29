@@ -68,3 +68,6 @@ Eight new instrumentation tests pending: callback revocation before native, asyn
 
 
 Backup workflow tests (eight pending): canonical credential codec, no display before write and reentry, failed write no retry/clear, expiry/clear, confirmed matching export, preview without mutation and confirmed restore, changed archive/wrong credential/changed target denial, unavailable preview denial. Fake actions exercise boundaries, not actual secure UI, provider durability, offline retention or lifecycle cancellation. Repository tests cover real Keystore restore separately.
+
+
+Three additional tests pending: concurrent close while write blocks clears credential and disallows late success, expiry during write denies display, actual Keystore-backed V2 store stale export rejection plus authenticated preview/full-ring restore into separate pristine namespace. Total 107 instrumentation expected in later milestone.
