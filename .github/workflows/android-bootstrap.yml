@@ -44,8 +44,7 @@ jobs:
           echo "$RUNNER_TEMP/gradle-9.7.0/bin" >> "$GITHUB_PATH"
       - name: Prepare host cryptographic interoperability tools
         run: |
-          sudo apt-get update
-          sudo apt-get install --no-install-recommends -y libssl-dev jose gcc pkg-config gawk acl
+          bash .github/scripts/install-host-tools.sh
           openssl version -a
           dpkg-query -W libssl-dev jose
           bash tang-core/native/build-host.sh
