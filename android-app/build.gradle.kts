@@ -1,3 +1,8 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -82,4 +87,56 @@ val buildExperimentalNative by tasks.registering(Exec::class) {
 
 tasks.matching { it.name == "preDebugBuild" }.configureEach {
     dependsOn(buildExperimentalNative, ":transport-netty:extractNettyNotices")
+}
+
+
+// Preliminary release runtime inventory. Resolve actual artifacts, not just
+// declared dependencies. No repository URL, credential, local path or key in
+// the output. The production source-set promotion is a separate review gate.
+val releaseRuntime = configurations.named("releaseRuntimeClasspath")
+val releaseInventory = layout.buildDirectory.file("reports/tangkey/release-runtime-inventory.json")
+tasks.register("collectReleaseRuntimeInventory") {
+    outputs.file(releaseInventory)
+    outputs.upToDateWhen { false }
+    doLast {
+        fun sha256(file: java.io.File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { stream ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        val resolved = releaseRuntime.get().incoming.artifacts.artifacts
+        check(resolved.isNotEmpty()) { "No resolved release artifacts" }
+        val entries = resolved.map { artifact ->
+            val identity = when (val component = artifact.id.componentIdentifier) {
+                is ModuleComponentIdentifier -> mapOf("kind" to "maven",
+                    "group" to component.group, "name" to component.module, "version" to component.version)
+                is ProjectComponentIdentifier -> mapOf("kind" to "project", "name" to component.projectPath)
+                else -> error("Unreviewed release dependency component type")
+            }
+            val file = artifact.file
+            check(file.isFile && file.length() > 0) { "Missing resolved artifact file" }
+            identity + mapOf("file" to file.name, "sha256" to sha256(file))
+        }.sortedWith(compareBy({ it["kind"] }, { it["group"] ?: "" },
+            { it["name"] }, { it["version"] ?: "" }, { it["file"] }, { it["sha256"] }))
+        check(entries.distinct().size == entries.size) { "Duplicate release artifact identity" }
+        val data = mapOf("format" to "tangkey-runtime-inventory-v1",
+            "scope" to "resolved release runtime classpath; not an APK SBOM",
+            "artifacts" to entries,
+            "nativeSourceCandidate" to mapOf(
+                "name" to "OpenSSL", "version" to "4.1.0", "license" to "Apache-2.0",
+                "source" to "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz",
+                "sourceSha256" to "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd",
+                "note" to "Pinned source candidate; verify actual compiled and packaged native code separately"))
+        val output = releaseInventory.get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(data)) + "\n", Charsets.UTF_8)
+        println("Release runtime artifacts inventoried: " + entries.size)
+    }
 }

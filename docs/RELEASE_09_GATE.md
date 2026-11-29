@@ -14,3 +14,7 @@ Prepared during 0.8 full CI; no release variant promotion or signing authorized 
 ## Exit evidence
 
 Trace every SRS FR/SR to exact reviewed code and test evidence; classify verified, fail, not run or justified nonapplicability. Require no unresolved high/critical findings within the defined threat model, exact successful CI on the candidate tree, applicable physical cases and verified release packaging. Do not reduce safety gates to meet iteration targets. The next coherent qualification is the 0.9 candidate, not a standalone documentation PR.
+
+
+## Preliminary release runtime inventory (2026-11-29)
+Add explicit Gradle collectReleaseRuntimeInventory task, resolved release artifacts with component identity, file SHA-256, deterministic order, no paths/secrets; pinned OpenSSL source candidate separately labelled, not a full SBOM or verified native inclusion. Unknown component types/missing artifacts fail. Current release placeholder unchanged. Gradle is unavailable in local runtime; task execution and synthetic manifest tests remain pending, no extra qualification launched. Integrate after release source promotion, actual APK audit and dependency verification. Main frozen 0.8 postmerge CI unaffected.
