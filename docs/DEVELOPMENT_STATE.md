@@ -13,9 +13,9 @@ Preserve newer develop archive IO (seven tests). #26 corrections: Wi-Fi TCP watc
 No real recovery/disk binding/production release. Native error remains FAILED even on observed revocation; actual syscall and root cause of old EINVAL unverified. Callback and platform reads not atomic and may lag; actual hardware closure and alternate ingress unverified. Foreground refresh is bounded cadence not instant/hard deadline. Detection is last observation, not authentication; cannot add changed/unverified network, no automatic trust or logging. Separate archive/credential; no provider durability, power-loss or rollback guarantee. No destructive retirement.
 
 ## Next actions
-1. Freeze corrected #28 milestone with archive IO and #26 improvements; require full exact-tree CI. Group next APK physical tests with exact buttons, prerequisites and expected statuses, especially Wi-Fi loss/old port and automatic location refresh/detected profile/allowlist, plus remaining #26 results if available. Alternate interface test deferred absent controlled route.
+1. Frozen #28 head dd34f7a0157dbf4a47814ceb6b63873d6256b01b tree 57bd5514fb0a0aa93f2859812dea1f270c49ef66; run 46276694745 in_progress, full exact-tree CI required. Prepared detailed protocol PHYSICAL_QUALIFICATION_28.md on develop, no execution claimed. Group next APK physical tests with exact buttons, prerequisites and expected statuses, especially Wi-Fi loss/old port and automatic location refresh/detected profile/allowlist, plus remaining #26 results if available. Alternate interface test deferred absent controlled route.
 2. Continue independent backup workflow and explicit confirmation/credential lifecycle, dashboard. No actual service until ingress evidence.
 3. Maintain issue #21; protected main and no per-commit CI.
 
 ## Maintainer action
-No new test request until corrected qualified APK. Existing unreported #26 results may be supplied together. No routine merge approval needed.
+No new test request until corrected qualified APK. Detailed grouped physical protocol prepared in PHYSICAL_QUALIFICATION_28.md. Existing unreported #26 results may be supplied together. No routine merge approval needed.
