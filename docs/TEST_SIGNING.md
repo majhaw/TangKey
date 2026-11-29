@@ -15,3 +15,6 @@ The installed #28 APK has a different ephemeral signer; no legitimate in-place t
 References: https://developer.android.com/tools/apksigner ; https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments .
 
 Full qualification on protected main (including a manual run) now emits the exact full-tree marker after all required checks, so it can be used as signing provenance. The signing workflow has read-only pull-request access to verify a merged PR source. Both changes require qualification; no signing secrets provisioned.
+
+
+#29 passed full CI and was merged into main. Source qualification run 46284161734, artifact 15320091016 (expires 2026-12-02T16:37:10Z). Provision the restricted environment and key before dispatch; use a fresh full main run if the original artifact expires or merged PR metadata is rejected. The test signing job itself has not executed. Do not mistake the ephemeral CI artifact for stable distribution.
