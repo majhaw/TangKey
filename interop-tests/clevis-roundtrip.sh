@@ -31,12 +31,15 @@ online)
     wrong="$(printf '{"url":"%s","thp":"%s"}' "$url" "$(printf 'Z%.0s' {1..43})")"
     if timeout 15 clevis encrypt tang "$wrong" < "$work/plain" > "$work/wrong" 2>/dev/null; then
         echo "Untrusted signing key was accepted" >&2; exit 1
+    else
+        status=$?
+        test "$status" -eq 1
     fi
     echo 'Debian 13 Clevis pinned enrollment, decryption and wrong-thumbprint rejection passed'
 
     # A regular sparse file, not a block device. Low KDF cost is for CI only.
     truncate -s 32M "$volume"
-    test -f "$volume" && test ! -L "$volume" && test ! -b "$volume"
+    [[ -f "$volume" && ! -L "$volume" && ! -b "$volume" ]]
     od -An -v -tx1 -N32 /dev/urandom | tr -d ' \n' > "$fallback"
     test "$(wc -c < "$fallback")" -eq 64
     cryptsetup luksFormat --type luks2 --batch-mode --key-slot 0 \
@@ -54,7 +57,7 @@ online)
     ;;
 offline)
     # The host has stopped the test server. A timeout is not a valid negative result.
-    test -f "$volume" && test ! -L "$volume" && test ! -b "$volume"
+    [[ -f "$volume" && ! -L "$volume" && ! -b "$volume" ]]
     test -s "$fallback"
     if curl -fsS --max-time 3 "$url/adv" >/dev/null 2>&1; then
         echo 'Test server unexpectedly available' >&2; exit 1
