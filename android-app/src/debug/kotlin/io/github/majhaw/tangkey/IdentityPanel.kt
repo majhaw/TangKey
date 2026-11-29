@@ -5,6 +5,10 @@ import androidx.activity.ComponentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -131,11 +135,15 @@ internal fun IdentityPanel() {
             onDismissRequest = { resetExpected = null; resetAcknowledged = false },
             title = { Text("Delete experimental identity?") },
             text = {
-                androidx.compose.foundation.layout.Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text("This permanently removes the local active and all retained private keys. An old archive is not deleted. No new identity will be created automatically. Any disk relying on these keys may become inaccessible. Only use with disposable debug identities.")
                     Text("Active signing: ${expected.identity.signingKid}")
                     Text("Active exchange: ${expected.identity.exchangeKid}")
                     Text("Retained generations to delete: ${expected.retained.size}")
+                    expected.retained.forEachIndexed { index, generation ->
+                        Text("Retained ${index + 1} signing: ${generation.signingKid}")
+                        Text("Retained ${index + 1} exchange: ${generation.exchangeKid}")
+                    }
                     Row {
                         Checkbox(checked = resetAcknowledged, onCheckedChange = { resetAcknowledged = it })
                         Text("I have a verified recoverable backup or do not need these experimental keys.")
@@ -159,7 +167,7 @@ internal fun IdentityPanel() {
         AlertDialog(
             onDismissRequest = { confirm = false },
             title = { Text("Create experimental identity?") },
-            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. No backup, rotation or recovery procedure is qualified. Do not use this identity with real disk encryption.") },
+            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Backup and restore remain experimental; rotation and live recovery are disabled. Do not use this identity with real disk encryption.") },
             confirmButton = {
                 TextButton(onClick = {
                     confirm = false

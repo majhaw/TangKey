@@ -102,6 +102,23 @@ class KeyringStoreTest {
         }
     }
 
+    @Test fun explicitResetAndRestoreRecoversEveryGeneration() {
+        val initial = source.initialize()
+        val rotated = source.rotate(true, initial)
+        val request = peer()
+        val identities = listOf(rotated.identity) + rotated.retained
+        val recovery = identities.map { requireNotNull(source.recover(it.exchangeKid, request)) }
+        source.exportBackup(true, rotated).use { backup ->
+            assertEquals(IdentityState.Uninitialized, source.resetExperimental(true, rotated))
+            assertEquals(IdentityState.Uninitialized, source.state())
+            val restored = source.restoreBackup(true, backup.envelope, backup.credential)
+            assertEquals(rotated.identity, restored.identity)
+            assertEquals(rotated.retained, restored.retained)
+            assertEquals(recovery, identities.map { source.recover(it.exchangeKid, request) })
+            assertEquals(restored, source.state())
+        }
+    }
+
     @Test fun tamperedV2RecordUnavailableAndNeverFallsBack() {
         val initial = source.initialize()
         val after = source.rotate(true, initial)
