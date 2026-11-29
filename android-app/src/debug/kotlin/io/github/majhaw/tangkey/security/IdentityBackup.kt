@@ -30,6 +30,17 @@ internal object IdentityBackup {
     const val ENVELOPE_SIZE = OVERHEAD + IdentityMaterial.SIZE
     const val MAX_ENVELOPE_SIZE = OVERHEAD + IdentityKeyring.MAX_SIZE
 
+    /** Structural check only; authenticity requires the independent credential. */
+    fun hasSupportedEnvelopeShape(envelope: ByteArray): Boolean {
+        if (envelope.size < MAGIC_V1.size || envelope.size > MAX_ENVELOPE_SIZE) return false
+        val header = envelope.copyOfRange(0, MAGIC_V1.size)
+        if (header.contentEquals(MAGIC_V1)) return envelope.size == ENVELOPE_SIZE
+        if (!header.contentEquals(MAGIC_V2)) return false
+        val size = envelope.size - OVERHEAD
+        return size in IdentityKeyring.MIN_SIZE..IdentityKeyring.MAX_SIZE &&
+            (size - IdentityKeyring.MIN_SIZE) % IdentityMaterial.SIZE == 0
+    }
+
     fun isKeyringEnvelope(envelope: ByteArray): Boolean =
         envelope.size >= MAGIC_V2.size && envelope.copyOfRange(0, MAGIC_V2.size).contentEquals(MAGIC_V2)
 

@@ -69,6 +69,13 @@ internal fun IdentityPanel() {
                 else "AES wrapping key: hardware backing not reported")
             SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
             SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
+            Text("Retained key generations: ${observed.retained.size}")
+            observed.retained.forEachIndexed { index, retained ->
+                Text("Retained generation ${index + 1} (not advertised by default)")
+                SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
+                SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
+            }
+            Text("Rotation, backup file handling and retirement are not yet enabled in this UI.")
         }
     }
     Button(enabled = !busy && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }

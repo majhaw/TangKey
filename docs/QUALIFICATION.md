@@ -77,3 +77,6 @@ Develop adds authenticated V2 repository migration and all-generation backup wit
 
 
 Both-engine reference fixture expanded to cover in-process rotation with retained old Clevis JWE/LUKS keyslot 1, new pinned enrollment/keyslot 2, fallback slot 0, offline failure of both Tang slots. No new run yet; these are additional scenario assertions, not counted as unit/instrumentation tests. Next full qualification required.
+
+
+Frozen #27 full qualification pending (185 application + 8 CI tests). New separate develop work adds seven archive IO tests, later expected 192 application (88 instrumented) + 8 CI tests. No new pass claimed; actual document provider behavior and credential UI pending.

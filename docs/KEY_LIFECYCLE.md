@@ -33,3 +33,7 @@ The existing single-file TKI v1 format remains readable and new initialization r
 
 ## Reference rotation fixture implemented
 Existing Debian 13 Clevis/LUKS2 checks now run an additional rotation phase for both HTTP engines with ephemeral in-memory keyring and a local FIFO control command. Old JWE/keyslot remains recoverable; new active thumbprint pins new JWE/keyslot; fallback passphrase remains usable and both Tang slots fail offline. Targeted old advertisement signature verification covered by JVM tests. No private files or HTTP admin endpoint. All new checks pending full CI.
+
+
+## Archive IO preparation
+Separate develop increment after freezing #27: encrypted archive IO supports bounded V1/V2 shapes and content:// provider documents only. Verify byte-for-byte after output close; failures are reported without retry or deletion. No credential or decrypted payload is passed. Real picker and credential transfer remain disabled until review; provider durability is not guaranteed by readback. Read-only retained public fingerprints can be displayed. Seven tests pending.

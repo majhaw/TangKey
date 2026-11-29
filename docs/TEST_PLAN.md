@@ -54,3 +54,6 @@ Six pending V2 Android repository tests: V1 read unchanged and explicit migratio
 
 
 Reference rotation gate now implemented in existing disposable fixture: original pinned JWE/LUKS1, local stdin rotation without restarting, old recovery continuity, new pinned JWE/LUKS2, fallback slot0 and offline rejection of slots1/2. Run for JDK and Netty. Host control FIFO carries only the literal rotation command, never keys. No block device, external network listener or real disk. Pending CI.
+
+
+Archive IO tests (seven pending, separate develop increment): supported V1/V2 lengths, invalid sizes/versions, close on success and failure, invalid input no provider open, exact readback and close, mismatch/trailing bytes fail without retry, provider exceptions/non-progress. Fake streams do not qualify SAF provider atomicity/durability or archive authentication; restore still requires credential and validated keyring.
