@@ -2,6 +2,9 @@
 package io.github.majhaw.tangkey
 
 import android.os.Build
+import android.content.Intent
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -20,6 +23,8 @@ import kotlinx.coroutines.withContext
 /** User-initiated local diagnostics only. No keys, permissions or LAN listener. */
 @Composable
 internal fun VariantDiagnostics() {
+    val context = LocalContext.current
+    val serviceState by LoopbackQualificationService.state.collectAsState()
     val scope = rememberCoroutineScope()
     var running by remember { mutableStateOf(false) }
     var report by remember { mutableStateOf<String?>(null) }
@@ -53,6 +58,20 @@ internal fun VariantDiagnostics() {
     report?.let { value ->
         SelectionContainer { Text(value) }
     }
+    Text("Foreground service test", style = MaterialTheme.typography.titleLarge)
+    Text("Local dummy server only. No real keys or recovery.")
+    Text(when (val state = serviceState) {
+        is LoopbackQualificationService.State.LISTENING -> "Listening on 127.0.0.1:${state.port}"
+        else -> state.toString()
+    })
+    Button(enabled = serviceState == LoopbackQualificationService.State.STOPPED, onClick = {
+        try {
+            context.startForegroundService(Intent(context, LoopbackQualificationService::class.java).setAction(LoopbackQualificationService.ACTION_START))
+        } catch (_: Exception) { report = "Foreground service could not start." }
+    }) { Text("Start local service test") }
+    Button(enabled = serviceState != LoopbackQualificationService.State.STOPPED, onClick = {
+        context.stopService(Intent(context, LoopbackQualificationService::class.java))
+    }) { Text("Stop local service") }
 }
 
 internal fun probeReport(

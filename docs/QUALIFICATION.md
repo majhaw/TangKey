@@ -26,3 +26,6 @@ All listed combined qualification runs included reference Debian 13 Clevis pinne
 
 ## Remaining gates
 Wi-Fi bind-only physical test, actual inbound isolation and negative tests across interfaces, native socket ownership, revocation/closure, API 31/33/34/37 permission and service qualification, Keystore/reboot/Doze, physical Raspberry Pi/LUKS boot, dependency vulnerability/SBOM and production signing/acceptance. Keep release and real LAN recovery disabled.
+
+## Additional physical evidence — 2026-11-29
+Owner-reported PR #20 diagnostic: BOUND_NOT_LISTENING, stage 0, errno 0. Device and local private IPv4 binding and kernel readback succeeded; socket closed without listening. No incoming traffic or interface isolation was tested. Evidence is the owner's text report, not independently reproduced. No private device or network identifiers retained. PR #22 continuity gate completed successfully on run 46257830428; PR #19 synchronized pre-continuity run 46257572019 succeeded. Fresh combined CI is required after integrating continuity.

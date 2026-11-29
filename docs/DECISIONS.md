@@ -15,3 +15,5 @@ Each entry records scope, rationale, status and unresolved consequences. Append 
 | D-009 | Durable handoff after every development cycle | Maintainer requested this on 2026-11-29. Versioned snapshots in main/PRs, live issue #21 independent of CI; mandatory CI checks for snapshot change. French conversation, English repo; no Work proposals. No private device screenshots or identifiers. |
 
 Do not change security requirements silently; document and escalate material product/security tradeoffs to the maintainer.
+
+D-005 follow-up (2026-11-29): positive owner Wi-Fi bind-only diagnostic supports continuing native interface-bound dummy-listener qualification. It does not authorize LAN recovery or remove the negative ingress and revocation gates.
