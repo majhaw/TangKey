@@ -28,6 +28,13 @@ android {
     }
     sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/jniLibs").get().asFile)
     sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
+    sourceSets["debug"].assets.srcDir(project(":transport-netty").layout.buildDirectory.dir("generated/netty-notices/assets").get().asFile)
+    packaging {
+        resources {
+            merges += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/io.netty.versions.properties")
+            excludes += "META-INF/INDEX.LIST"
+        }
+    }
     buildFeatures {
         compose = true
     }
@@ -47,6 +54,7 @@ dependencies {
     debugImplementation(project(":tang-core"))
     debugImplementation(project(":tang-server"))
     debugImplementation(project(":security"))
+    debugImplementation(project(":transport-netty"))
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
@@ -73,5 +81,5 @@ val buildExperimentalNative by tasks.registering(Exec::class) {
 }
 
 tasks.matching { it.name == "preDebugBuild" }.configureEach {
-    dependsOn(buildExperimentalNative)
+    dependsOn(buildExperimentalNative, ":transport-netty:extractNettyNotices")
 }

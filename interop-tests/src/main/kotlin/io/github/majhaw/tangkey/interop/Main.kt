@@ -8,6 +8,7 @@ import io.github.majhaw.tangkey.core.Es512
 import io.github.majhaw.tangkey.core.OpenSslEcmrCandidate
 import io.github.majhaw.tangkey.core.PublicJwk
 import io.github.majhaw.tangkey.server.*
+import io.github.majhaw.tangkey.transport.NettyLoopbackServer
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.security.interfaces.ECPrivateKey
@@ -21,7 +22,8 @@ import java.util.concurrent.TimeUnit
  * Local disposable interoperability fixture, not an Android HTTP engine.
  * Only ephemeral keys and a loopback bind. Never deploy this server.
  */
-fun main() {
+fun main(args: Array<String>) {
+    require(args.isEmpty() || args.contentEquals(arrayOf("--netty")))
     val loopback = InetAddress.getByName("127.0.0.1")
     val signing = Es512.generateSigningKey()
     val exchange = Es512.generateSigningKey()
@@ -49,6 +51,16 @@ fun main() {
         override fun isCurrent(peer: InetAddress, permit: Long) = peer.isLoopbackAddress && permit == 1L
     }
     val protocol = TangProtocol(keys, policy)
+    if (args.contentEquals(arrayOf("--netty"))) {
+        val candidate = NettyLoopbackServer.start(protocol, TangProtocol.DEFAULT_PORT)
+        Runtime.getRuntime().addShutdownHook(Thread { candidate.close() })
+        println("HTTP_ENGINE=netty")
+        println("SIGNING_KID=$signingKid")
+        println("EXCHANGE_KID=$exchangeKid")
+        System.out.flush()
+        CountDownLatch(1).await()
+        return
+    }
     val pool = ThreadPoolExecutor(2, 4, 15, TimeUnit.SECONDS, ArrayBlockingQueue(16))
     val server = HttpServer.create(InetSocketAddress(loopback, TangProtocol.DEFAULT_PORT), 16)
     server.executor = pool
