@@ -98,6 +98,7 @@ class BoundTangDispatcherTest {
         ingress = false
         assertFalse(ready())
         ingress = true
+        assertFalse(ready())
         policy.networkChanged()
         assertFalse(ready())
         assertNull(d.openSession(local, peer) { true })

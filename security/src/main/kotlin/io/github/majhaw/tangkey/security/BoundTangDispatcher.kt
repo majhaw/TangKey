@@ -27,9 +27,13 @@ class BoundTangDispatcher(
         peer: InetAddress,
         ingressCurrent: () -> Boolean = { false }
     ): Session? {
+        val revoked = AtomicBoolean()
         val current = {
-            try { ingressCurrent() && policy.connectionCurrent(binding, local, peer) }
-            catch (_: Exception) { false }
+            val valid = !revoked.get() && try {
+                ingressCurrent() && policy.connectionCurrent(binding, local, peer)
+            } catch (_: Exception) { false }
+            if (!valid) revoked.set(true)
+            valid && !revoked.get()
         }
         if (!current()) return null
         val bound = policy.connectionPolicy(binding, local, peer)
