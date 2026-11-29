@@ -92,3 +92,6 @@ Independent develop backup workflow increment (eight instrumented tests pending)
 
 
 Three further backup workflow tests pending: close while provider blocks, expiry during write, actual V2 repository snapshot rejection and full-ring authenticated preview/restore. Total eleven tests beyond frozen #28, 211 app (107 instrumented) + 8 CI tests expected. No new execution claimed.
+
+
+#28 full run 46276694745 passed exact tree 57bd5514fb0a0aa93f2859812dea1f270c49ef66, 200 application (23 core, 96 instrumentation) + 8 CI tests, 8m23s. Logs verify both reference engines' rotation and offline scenarios. Merged 2394ff0ca0c9b13279be4241cebb48f1626c525a; artifact 15317165218 expires 2026-12-02T15:16:39Z. Physical corrections not yet confirmed. Eleven newer backup workflow tests remain unqualified (later expected 211 app + 8 CI).

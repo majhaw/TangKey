@@ -25,7 +25,7 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Qualify isolated four-generation keyring and retained recovery / targeted advertisement (#27 CI).
 - [x] Qualify authenticated V1-to-V2 keyring rotation and all-generation backup/restore (#27 CI; interruption/hardware pending).
 - [x] Qualify reference Clevis/LUKS2 rotation continuity for both engines (#27 CI).
-- [ ] Qualify encrypted archive IO boundary and retained fingerprint display (independent develop, seven tests pending).
+- [x] Qualify encrypted archive IO boundary and retained fingerprint display (#28 automated tests; actual provider pending).
 - [ ] Implement explicit rotation/export UI and retirement gates after qualification.
 - [ ] Implement production service, notifications, optional biometric approval, encrypted export/import UI and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
@@ -37,6 +37,7 @@ No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and
 - [ ] Investigate physical #26 stage 7 EINVAL on both Wi-Fi loss scenarios, retain failure evidence and verify closure/revocation.
 - [ ] Improve foreground readiness status refresh, display Android API level and verified current AP identity locally; explicit trust selection, never automatic enrollment. Clarify hardware-backing indication.
 
-- [ ] Qualify callback-assisted TCP revocation, precise native operations, foreground readiness refresh, verified Wi-Fi detection/draft addition and clearer API/Keystore display (implemented, eight tests pending).
+- [x] Qualify callback-assisted TCP revocation, precise native operations and Wi-Fi draft action boundary (#28 automated tests).
+- [ ] Confirm #28 physical corrections and readiness/closure via PHYSICAL_QUALIFICATION_28.md.
 
 - [ ] Qualify backup workflow/action boundary (eight tests pending): verified archive, independent credential confirmation, public preview and explicit pristine restore. Secure actual UI and document picker still pending.
