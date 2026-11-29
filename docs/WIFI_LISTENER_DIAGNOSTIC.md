@@ -5,3 +5,8 @@ Debug-only, explicitly started from the resumed Activity. One native worker owns
 Physical test: use the qualified debug APK, connect phone and Pi to the same private Wi-Fi, keep app visible, start Wi-Fi TCP test. Read displayed local endpoint privately; from Pi execute `nc -vz -w 3 PHONE_IP PORT` (replace placeholders). Expect ACCEPTED_BOUND and stage 0 errno 0. Repeat using an alternative independently routed interface if available; ensure the alternate path actually reaches the target address, do not assume failed routing proves isolation. A negative result requires controlled route evidence; do not enable LAN recovery if unavailable. Also test idle timeout and Stop/background/network change, verify connections to the old port fail and status reflects outcome. Do not publish addresses or identifiers. One attempt per diagnostic; no keys.
 
 API29 instrumentation tests cover no candidate, simulated ready/success, observed revocation, cancellation/timeout, concurrent exclusion and native malformed/cancelled inputs. They do not exercise actual Wi-Fi ingress or timing; physical verification remains mandatory. Positive bind-only owner evidence on API36 does not establish listener behavior.
+
+
+## Physical result — 2026-11-29
+
+Owner-reported physical #25 TCP diagnostic (2026-11-29): ACCEPTED_BOUND, stage 0, errno 0. Positive connection acceptance, on-link peer validation, accepted-child device and local endpoint readback, and native close return values succeeded according to the diagnostic. No independent reproduction or external closure timing, timeout, cancellation, alternate-interface rejection, or actual Tang recovery evidence. No personal network/device identifiers retained.

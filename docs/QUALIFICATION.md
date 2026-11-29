@@ -43,3 +43,6 @@ PR #25 initial run 46261917381 failed one of 35 instrumentation tests: cancellat
 Next develop increment adds six identity-panel action-boundary tests (expected 41 instrumentation total); no run yet, no test success claimed. Frozen #25 run 46262979902 remains separate. Physical/UI/reboot tests still required.
 
 PR #25 corrected run 46262979902 passed 131 application tests (35 instrumented) and 8 CI policy tests; merged 3152820cc60ae26c1f29f71b99090a6669e83f53. Physical APK artifact 15310903985, expiry 2026-12-02T12:43:23Z. No actual Wi-Fi ingress claim. Develop adds eight settings tests to the six pending identity tests (49 instrumented expected); no new CI launched.
+
+
+Owner-reported physical #25 TCP diagnostic (2026-11-29): ACCEPTED_BOUND, stage 0, errno 0. Positive connection acceptance, on-link peer validation, accepted-child device and local endpoint readback, and native close return values succeeded according to the diagnostic. No independent reproduction or external closure timing, timeout, cancellation, alternate-interface rejection, or actual Tang recovery evidence. No personal network/device identifiers retained.

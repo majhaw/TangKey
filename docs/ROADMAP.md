@@ -11,7 +11,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Integrate experimental foreground service loopback test (#19, 120 tests passed; recent Android permission/lifecycle gates still open).
 - [x] CI optimization #23 merged; docs-only and exact-tree docs reuse validated live (8s / 34s). Full functional reuse confirmed in 15s.
 - [x] Qualify Wi-Fi device/address bind-only diagnostic (#20 merged, 125 tests and positive physical result).
-- [ ] Qualify physical bounded Wi-Fi TCP handshake (#25 merged after 139 tests; physical ingress/closure pending), then production ingress ownership/revocation and real protocol integration.
+- [x] Positive physical bounded Wi-Fi TCP handshake (#25 merged after 139 tests; owner reports ACCEPTED_BOUND stage 0 errno 0).
+- [ ] Qualify timeout/cancellation, external closure and controlled alternate-interface rejection; then production ingress ownership/revocation and real protocol integration.
 - [ ] Qualify debug identity status/provisioning panel and public thumbprints (implemented on develop; six action-boundary tests pending).
 - [ ] Qualify local server settings panel (port, trusted Wi-Fi profiles and optional IPv4 allowlist; eight tests pending).
 - [ ] Implement production service, permissions, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
