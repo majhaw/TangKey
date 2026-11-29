@@ -1,0 +1,120 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import io.github.majhaw.tangkey.security.ServerSettings
+import io.github.majhaw.tangkey.security.SettingsDraft
+import io.github.majhaw.tangkey.security.SettingsPanelActions
+import io.github.majhaw.tangkey.security.SettingsState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Persistent preferences only; never starts a listener or authorizes recovery. */
+@Composable
+internal fun SettingsPanel() {
+    val app = LocalContext.current.applicationContext
+    val actions = remember(app) { SettingsPanelActions.forContext(app) }
+    val scope = rememberCoroutineScope()
+    var observed by remember { mutableStateOf<SettingsState?>(null) }
+    var draft by remember { mutableStateOf(SettingsDraft.from(ServerSettings())) }
+    var busy by remember { mutableStateOf(true) }
+    var confirm by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    fun adopt(state: SettingsState) {
+        observed = state
+        draft = SettingsDraft.from((state as? SettingsState.Ready)?.settings ?: ServerSettings())
+    }
+    LaunchedEffect(actions) {
+        try { adopt(withContext(Dispatchers.IO) { actions.refresh() }) }
+        finally { busy = false }
+    }
+    fun refresh() {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                adopt(withContext(Dispatchers.IO) { actions.refresh() })
+                message = null
+            } finally { busy = false }
+        }
+    }
+    fun save() {
+        val expected = observed ?: return
+        val value = draft
+        if (busy || expected == SettingsState.Unavailable) return
+        busy = true
+        scope.launch {
+            try {
+                val (result, latest) = withContext(Dispatchers.IO) {
+                    val result = actions.save(expected, value)
+                    result to if (result == SettingsPanelActions.Outcome.SAVED) actions.refresh() else null
+                }
+                message = when (result) {
+                    SettingsPanelActions.Outcome.SAVED -> "Preferences saved. Recovery remains disabled."
+                    SettingsPanelActions.Outcome.INVALID -> "Invalid settings. No preferences saved."
+                    SettingsPanelActions.Outcome.UNAVAILABLE_OR_CHANGED -> "Settings changed or unavailable. Refresh before editing again."
+                }
+                if (latest != null) adopt(latest)
+                else if (result == SettingsPanelActions.Outcome.UNAVAILABLE_OR_CHANGED) observed = SettingsState.Unavailable
+            } finally { busy = false }
+        }
+    }
+
+    Text("Experimental server settings", style = MaterialTheme.typography.titleLarge)
+    Text("Preferences only. Saving does not start a server or enable recovery.")
+    Text(when (observed) {
+        null -> "Checking settings..."
+        SettingsState.Missing -> "No saved settings. Showing defaults."
+        SettingsState.Unavailable -> "Settings unavailable or changed. Refresh; no automatic reset."
+        is SettingsState.Ready -> "Saved preferences loaded."
+    })
+    val editable = !busy && !confirm && (observed == SettingsState.Missing || observed is SettingsState.Ready)
+    if (observed == SettingsState.Missing || observed is SettingsState.Ready) {
+        OutlinedTextField(draft.port, { if (it.length <= 5) draft = draft.copy(port = it) },
+            enabled = editable, label = { Text("TCP port (1024–65535)") }, singleLine = true)
+        Text("Trusted Wi-Fi profiles: one BSSID, a space, then exact SSID per line. Empty denies all profiles.")
+        OutlinedTextField(draft.profiles, { if (it.length <= 4096) draft = draft.copy(profiles = it) },
+            enabled = editable, label = { Text("Trusted Wi-Fi profiles") }, minLines = 2, maxLines = 6)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = draft.restrictClients, enabled = editable, onCheckedChange = {
+                draft = draft.copy(restrictClients = it, clients = if (it) draft.clients else "")
+            })
+            Text("Restrict client IPv4 addresses")
+        }
+        if (draft.restrictClients) {
+            Text("One private IPv4 address per line. Empty denies all clients.")
+            OutlinedTextField(draft.clients, { if (it.length <= 1024) draft = draft.copy(clients = it) },
+                enabled = editable, label = { Text("Allowed client IPv4 addresses") }, minLines = 2, maxLines = 6)
+        } else {
+            Text("No additional client filter; trusted network checks still required.")
+        }
+        Button(enabled = editable, onClick = { confirm = true }) { Text("Save settings") }
+    }
+    Button(enabled = !busy && !confirm, onClick = { refresh() }) { Text("Refresh settings (discard edits)") }
+    message?.let { Text(it) }
+    if (confirm) {
+        AlertDialog(onDismissRequest = { confirm = false },
+            title = { Text("Save server preferences?") },
+            text = { Text("Network profiles and client IPs are not cryptographic identity. Changing the port can invalidate existing Clevis URLs. Recovery remains disabled.") },
+            confirmButton = { TextButton(onClick = { confirm = false; save() }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+    }
+}

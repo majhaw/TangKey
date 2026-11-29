@@ -299,7 +299,13 @@ Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerN
         goto cleanup;
     }
 cleanup:
-    if (child >= 0 && close(child) != 0 && result == 0) result = failure(10, errno);
-    if (fd >= 0 && close(fd) != 0 && result == 0) result = failure(10, errno);
+    /* Always attempt both closes. Never hide a cleanup error behind
+     * a nominal cancellation or timeout. Do not retry close(). */
+    {
+        int close_error = 0;
+        if (child >= 0 && close(child) != 0) close_error = errno;
+        if (fd >= 0 && close(fd) != 0 && close_error == 0) close_error = errno;
+        if (close_error != 0) result = failure(10, close_error);
+    }
     return result;
 }

@@ -48,6 +48,23 @@ internal class AndroidSettingsStore(context: Context, namespace: String = "prima
         } catch (_: Exception) { false }
     }
 
+    /** Compare the complete persisted snapshot under the same process-wide lock.
+     * No stale editor can overwrite a changed trust policy or unavailable record.
+     */
+    fun saveIfCurrent(expected: SettingsState, settings: ServerSettings): Boolean = synchronized(lock) {
+        try {
+            val current = load()
+            val matches = when (expected) {
+                SettingsState.Missing -> current == SettingsState.Missing
+                SettingsState.Unavailable -> false
+                is SettingsState.Ready -> current is SettingsState.Ready &&
+                    ServerSettingsCodec.encode(expected.settings)
+                        .contentEquals(ServerSettingsCodec.encode(current.settings))
+            }
+            matches && save(settings)
+        } catch (_: Exception) { false }
+    }
+
     private fun readBounded(): ByteArray = file.openRead().use { input ->
         val buffer = ByteArray(ServerSettingsCodec.MAX_BYTES + 1)
         var size = 0

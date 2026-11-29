@@ -5,3 +5,19 @@ Debug-only, explicitly started from the resumed Activity. One native worker owns
 Physical test: use the qualified debug APK, connect phone and Pi to the same private Wi-Fi, keep app visible, start Wi-Fi TCP test. Read displayed local endpoint privately; from Pi execute `nc -vz -w 3 PHONE_IP PORT` (replace placeholders). Expect ACCEPTED_BOUND and stage 0 errno 0. Repeat using an alternative independently routed interface if available; ensure the alternate path actually reaches the target address, do not assume failed routing proves isolation. A negative result requires controlled route evidence; do not enable LAN recovery if unavailable. Also test idle timeout and Stop/background/network change, verify connections to the old port fail and status reflects outcome. Do not publish addresses or identifiers. One attempt per diagnostic; no keys.
 
 API29 instrumentation tests cover no candidate, simulated ready/success, observed revocation, cancellation/timeout, concurrent exclusion and native malformed/cancelled inputs. They do not exercise actual Wi-Fi ingress or timing; physical verification remains mandatory. Positive bind-only owner evidence on API36 does not establish listener behavior.
+
+
+## Physical result — 2026-11-29
+
+Owner-reported physical #25 TCP diagnostic (2026-11-29): ACCEPTED_BOUND, stage 0, errno 0. Positive connection acceptance, on-link peer validation, accepted-child device and local endpoint readback, and native close return values succeeded according to the diagnostic. No independent reproduction or external closure timing, timeout, cancellation, alternate-interface rejection, or actual Tang recovery evidence. No personal network/device identifiers retained.
+
+
+Owner-reported physical #25 idle listener test (2026-11-29): TIMEOUT, stage 0, errno 0, following the no-client test procedure. Expected idle expiry status observed. Exact elapsed time and independent post-expiry port closure were not measured/reported; explicit Stop, background/network-change cancellation and alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
+
+
+Owner-reported physical #25 explicit Stop test (2026-11-29): CANCELLED_OR_CHANGED, stage 0, errno 0, following the manual stop procedure. Expected cancellation status observed. External verification of old port closure, cancellation latency, background and network-change cancellation, and controlled alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
+
+
+Grouped physical #25 campaign (owner report, 2026-11-29): tests 1–5, 7–8 OK: external port closure after Stop, timeout and accepted connection; cancellation on background and screen lock; no eligible Wi-Fi before start; successful Wi-Fi reconnection. Every Wi-Fi-off case transitions to mobile 5G, not total network loss. Test 6 Wi-Fi-to-5G with active listener returned FAILED (stage/errno not reported); expected CANCELLED_OR_CHANGED. Root cause and old-port closure in this transition unverified. Test 9 returned NO_ELIGIBLE_WIFI on 5G: correct fail-closed startup refusal but no proof of simultaneous-interface isolation or controlled alternate ingress route. Seven conforming, one anomaly, one inconclusive. No real recovery or personal identifiers.
+
+Next diagnostic distinguishes failure origin and observed revocation; preserves native errors even if transition observed and reports close failure rather than nominal timeout/cancellation. Not a proven fix of the reported anomaly. Next APK: report sanitized status/stage/errno/origin/revocation and check old port after Wi-Fi restoration. For isolation, keep Wi-Fi listener active and establish a controlled alternate route to its bound address; 5G-only refusal is not equivalent. Batch remaining tests; no public exposure required.

@@ -39,3 +39,24 @@ PR #24 docs-only [46260611231](https://github.com/majhaw/TangKey/actions/runs/46
 PR #20 final run 46260832106 succeeded with 125 application tests plus 8 CI policy tests; merged 361c2bf12bf91c47edceacf3fbd51c697ea88708. New debug handshake diagnostic expects six additional Android tests; CI and physical positive/negative ingress pending. See WIFI_LISTENER_DIAGNOSTIC.md.
 
 PR #25 initial run 46261917381 failed one of 35 instrumentation tests: cancellationAndTimeout compared Status to Result. Compilation succeeded; corrected assertion to compare result.status on develop, fresh milestone CI required. No waived tests. Physical ingress remains unqualified.
+
+Next develop increment adds six identity-panel action-boundary tests (expected 41 instrumentation total); no run yet, no test success claimed. Frozen #25 run 46262979902 remains separate. Physical/UI/reboot tests still required.
+
+PR #25 corrected run 46262979902 passed 131 application tests (35 instrumented) and 8 CI policy tests; merged 3152820cc60ae26c1f29f71b99090a6669e83f53. Physical APK artifact 15310903985, expiry 2026-12-02T12:43:23Z. No actual Wi-Fi ingress claim. Develop adds eight settings tests to the six pending identity tests (49 instrumented expected); no new CI launched.
+
+
+Owner-reported physical #25 TCP diagnostic (2026-11-29): ACCEPTED_BOUND, stage 0, errno 0. Positive connection acceptance, on-link peer validation, accepted-child device and local endpoint readback, and native close return values succeeded according to the diagnostic. No independent reproduction or external closure timing, timeout, cancellation, alternate-interface rejection, or actual Tang recovery evidence. No personal network/device identifiers retained.
+
+
+Owner-reported physical #25 idle listener test (2026-11-29): TIMEOUT, stage 0, errno 0, following the no-client test procedure. Expected idle expiry status observed. Exact elapsed time and independent post-expiry port closure were not measured/reported; explicit Stop, background/network-change cancellation and alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
+
+
+Owner-reported physical #25 explicit Stop test (2026-11-29): CANCELLED_OR_CHANGED, stage 0, errno 0, following the manual stop procedure. Expected cancellation status observed. External verification of old port closure, cancellation latency, background and network-change cancellation, and controlled alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
+
+
+Grouped physical #25 campaign (owner report, 2026-11-29): tests 1–5, 7–8 OK: external port closure after Stop, timeout and accepted connection; cancellation on background and screen lock; no eligible Wi-Fi before start; successful Wi-Fi reconnection. Every Wi-Fi-off case transitions to mobile 5G, not total network loss. Test 6 Wi-Fi-to-5G with active listener returned FAILED (stage/errno not reported); expected CANCELLED_OR_CHANGED. Root cause and old-port closure in this transition unverified. Test 9 returned NO_ELIGIBLE_WIFI on 5G: correct fail-closed startup refusal but no proof of simultaneous-interface isolation or controlled alternate ingress route. Seven conforming, one anomaly, one inconclusive. No real recovery or personal identifiers.
+
+Diagnostic hardening adds five tests, pending next full CI. Expected 54 instrumented / 150 application / 8 CI policy tests. No new qualification claimed.
+
+
+Develop adds eight readiness tests for missing prerequisites/settings/identity, empty profiles, unknown/untrusted network, empty/off-link client restrictions and successful preflight with disabled policy. Expected 62 instrumented / 158 app / 8 CI policy tests; full milestone CI pending. Physical permission, monitor callback and UI behavior remain unverified.

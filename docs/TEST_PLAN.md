@@ -24,3 +24,15 @@ Recovery policy qualification adds sixteen JVM tests for default deny and restar
 The Android network observation gate adds ten deterministic JVM tests covering incomplete and blocked snapshots, API-dependent identity evidence, identical callback epochs, changed handles/interfaces/addresses/SSID, failed live reads, stale callbacks, concurrent callback invalidation, close and temporary-grant revocation. These do not emulate Android Wi-Fi hardware or grant runtime permissions. API 29/31/37 physical-device callback, permission, dual Wi-Fi, VPN, roaming and foreground/background lifecycle verification remains mandatory.
 
 The API 29 emulator also executes three network-monitor smoke tests: no authorization before start, start denied without a location grant, and terminal close. These tests deliberately leave runtime location permission ungranted and do not simulate a trusted physical Wi-Fi link.
+
+
+Identity-panel action-boundary tests (six, pending next milestone CI): refresh and unconfirmed action do not initialize, unavailable state prevents provisioning, confirmed initialization preserves public identity on repeated attempts, native linkage/read failure denies provisioning, initialization failure does not retry or repair. Tests use simulated store actions and disposable generated identity material; actual confirmation UI, lifecycle changes and physical Keystore remain manual qualification gates.
+
+
+Settings panel qualification (eight new instrumentation tests pending): canonical SSID/client round trip, null vs empty allowlist, invalid ports, invalid profiles, DNS/public/IPv6/duplicate client rejection, unavailable/read failure no write, failed write no retry, and actual isolated AtomicFile store compare-and-save refusing stale snapshots. UI confirmation and physical permission/service activation remain separate gates.
+
+
+Five pending regression cases: Wi-Fi loss after ready, native failure during revocation preserves error, stable native failure, listener exception during Wi-Fi loss, initial snapshot exception. Native close-error paths not forced on real hardware. Group physical transition/closure and controlled alternate-route checks with next APK.
+
+
+Readiness tests (eight pending) cover each missing permission, missing/unavailable settings, empty profiles, missing/unavailable identity, no verified or untrusted Wi-Fi, empty/off-link client set, successful preflight retaining disabled authorization, and unrestricted client filtering with trusted-network requirement. The physical campaign must verify explicit permission grants/denials, location setting, trusted/untrusted Wi-Fi, cancellation and disabled mode; no automatic grant in CI.

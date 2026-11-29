@@ -11,10 +11,22 @@ internal class WifiListenerDiagnostic(
     private val listen: (ByteArray, ByteArray, Int, IngressCapabilityProbe.ListenerCallbacks) -> Int
 ) {
     enum class Status { ACCEPTED_BOUND, TIMEOUT, CANCELLED_OR_CHANGED, NO_ELIGIBLE_WIFI, BUSY, FAILED }
-    data class Result(val status: Status, val stage: Int = 0, val errno: Int = 0)
+    enum class FailureOrigin { INITIAL_SNAPSHOT, LISTENER_EXCEPTION, NATIVE, LINKAGE }
+    data class Result(
+        val status: Status,
+        val stage: Int = 0,
+        val errno: Int = 0,
+        val failureOrigin: FailureOrigin? = null,
+        val revocationObserved: Boolean = false
+    )
 
     fun run(cancelled: AtomicBoolean, ready: (String, Int) -> Unit): Result {
         if (!active.compareAndSet(false, true)) return Result(Status.BUSY)
+        var origin = FailureOrigin.INITIAL_SNAPSHOT
+        var recheck: (() -> Boolean)? = null
+        fun observedRevocation(): Boolean =
+            cancelled.get() || try { recheck?.invoke() == false } catch (_: Exception) { false }
+            catch (_: LinkageError) { false }
         try {
             if (cancelled.get()) return Result(Status.CANCELLED_OR_CHANGED)
             val before = snapshot() ?: return Result(Status.NO_ELIGIBLE_WIFI)
@@ -22,7 +34,7 @@ internal class WifiListenerDiagnostic(
                 override fun current(): Boolean {
                     if (cancelled.get()) return false
                     // Latch all observed uncertainty; never resume a revoked probe.
-                    if (try { snapshot() != before } catch (_: Exception) { true }) {
+                    if (try { snapshot() != before } catch (_: Exception) { true } catch (_: LinkageError) { true }) {
                         cancelled.set(true)
                         return false
                     }
@@ -35,19 +47,25 @@ internal class WifiListenerDiagnostic(
                     return current()
                 }
             }
+            recheck = callbacks::current
+            origin = FailureOrigin.LISTENER_EXCEPTION
             if (!callbacks.current()) return Result(Status.CANCELLED_OR_CHANGED)
             val code = listen(before.device.toByteArray(Charsets.US_ASCII),
                 before.subnet.localAddress.address, before.subnet.prefixLength, callbacks)
+            val revoked = !callbacks.current()
+            // Revocation does not prove successful closure: preserve native errors.
             return when {
-                !callbacks.current() || code == 12000 -> Result(Status.CANCELLED_OR_CHANGED)
+                code != 0 && code != 11000 && code != 12000 ->
+                    Result(Status.FAILED, code / 1000, code % 1000, FailureOrigin.NATIVE, revoked)
+                revoked || code == 12000 -> Result(Status.CANCELLED_OR_CHANGED)
                 code == 0 -> Result(Status.ACCEPTED_BOUND)
-                code == 11000 -> Result(Status.TIMEOUT)
-                else -> Result(Status.FAILED, code / 1000, code % 1000)
+                else -> Result(Status.TIMEOUT)
             }
         } catch (_: Exception) {
-            return Result(Status.FAILED)
+            return Result(Status.FAILED, failureOrigin = origin, revocationObserved = observedRevocation())
         } catch (_: LinkageError) {
-            return Result(Status.FAILED)
+            return Result(Status.FAILED, failureOrigin = FailureOrigin.LINKAGE,
+                revocationObserved = observedRevocation())
         } finally {
             active.set(false)
         }

@@ -1,21 +1,23 @@
 # Development state
 
 ## Snapshot
-2026-11-29. Permanent develop branch adopted at maintainer request. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21). Active source and docs on develop; main contains qualified milestones.
+2026-11-29. Direct development on develop; grouped physical campaigns only. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21).
 
 ## Verified baseline
-main 361c2bf12bf91c47edceacf3fbd51c697ea88708, tree 2af27cafc129ac80c85565358fdcb2e77be50fc4. PR #20 full run 46260832106 passed 125 application + 8 CI policy tests; post-merge run 46261574268 confirmed exact full-tree reuse in 15s. Physical Wi-Fi bind-only positive; no recovery.
+main 3152820cc60ae26c1f29f71b99090a6669e83f53, exact tree 75c9bcb0d03fa477140fc86b5513311e236411ea. #25 run 46262979902 passed 131 application + 8 CI tests, 35 instrumented; post-merge 46263801502 success. Physical owner reports positive loopback, bind, handshake, idle timeout and Stop.
 
 ## Open work
-Develop created from PR #25 head ee0c096b493829d7c495900903ddfe0706f2f161, preserving its full implementation and history. Run 46261917381 built successfully but 35 instrumentation tests included one failed assertion in cancellationAndTimeout: compared enum to Result rather than result.status. Corrected assertion in this development commit; no test removed or bypassed. Existing PR #25 will serve as first frozen milestone for qualified physical-test APK. Fresh full CI pending; expected 131 application + 8 CI policy tests.
+Grouped physical #25 campaign (owner report, 2026-11-29): tests 1–5, 7–8 OK: external port closure after Stop, timeout and accepted connection; cancellation on background and screen lock; no eligible Wi-Fi before start; successful Wi-Fi reconnection. Every Wi-Fi-off case transitions to mobile 5G, not total network loss. Test 6 Wi-Fi-to-5G with active listener returned FAILED (stage/errno not reported); expected CANCELLED_OR_CHANGED. Root cause and old-port closure in this transition unverified. Test 9 returned NO_ELIGIBLE_WIFI on 5G: correct fail-closed startup refusal but no proof of simultaneous-interface isolation or controlled alternate ingress route. Seven conforming, one anomaly, one inconclusive. No real recovery or personal identifiers.
+
+Develop includes debug identity/settings panels (14 new instrumented tests) and Wi-Fi failure evidence improvements: failure origin and observed revocation, preserve native errors even on revocation, report close errors on cancellation/timeout instead of masking them. Five new regression tests. Develop now also includes explicit permission UI and read-only network readiness preflight, applying settings only to a disposable disabled policy, eight new tests. Expected 158 app (62 instrumented) + 8 CI tests next milestone. Not compiled or qualified. Physical FAILED root cause unknown; not a proven fix.
 
 ## Decisions and risks
-Direct commits on develop do not trigger routine builds; only milestone snapshot PRs to main, manual/weekly checks and existing main policy. No open PR directly from develop. Maintain full security qualification, main protection, documentation and issue #21. Listener has observed cancellation, not atomic network revocation; physical ingress/closure unqualified; no real keys or recovery.
+5G-only refusal is not alternate-interface isolation. Never suppress errors to force passing cancellation. Total connectivity loss, exact cancellation latency and controlled alternate ingress unverified. No real recovery or disk binding. Settings CAS process-local. Group physical tests into next qualified APK campaign, no per-test requests or commits.
 
 ## Next actions
-1. Verify PR #25 exact corrected snapshot CI; merge if fully qualified/current base. Check post-merge reuse and reconcile develop with main without force, preserving newer commits.
-2. Provide qualified debug APK for physical Wi-Fi handshake, idle timeout, Stop/background/network-change closure and controlled negative ingress tests. Do not infer isolation from bind-only.
-3. Continue direct commits on develop; batch coherent milestones and document changes each cycle. Maintain issue #21 with both branch SHAs.
+1. Permission/readiness UI and disabled-mode integration implemented. Freeze one coherent milestone (identity/settings/readiness and diagnostic hardening) for full CI.
+2. Next APK grouped tests: active Wi-Fi-to-5G transition with status/stage/errno/origin/revocation and external old-port check after Wi-Fi restoration; if feasible total connectivity loss and controlled simultaneous-interface route test; identity/settings UI and persistence, permission denial/grant, trusted/untrusted Wi-Fi readiness.
+3. Production descriptor ownership/revocation gated by evidence. Keep recovery disabled; update issue #21 per cycle.
 
 ## Maintainer action
-No routine merge approval needed. Physical test when qualified APK is available.
+No immediate repeated tests required. Next physical campaign with qualified APK. If controlled alternate route unavailable, mark inconclusive.

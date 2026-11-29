@@ -28,7 +28,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** User-initiated local diagnostics only. No real keys or recovery. */
+/** Debug-only local identity panel and diagnostics. No network recovery. */
 @Composable
 internal fun VariantDiagnostics() {
     val context = LocalContext.current
@@ -52,6 +52,9 @@ internal fun VariantDiagnostics() {
         }
     }
 
+    IdentityPanel()
+    SettingsPanel()
+    NetworkReadinessPanel()
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
     Text("Experimental diagnostics only. No LAN recovery is enabled.")
     Button(enabled = !running, onClick = {
@@ -107,7 +110,15 @@ internal fun VariantDiagnostics() {
                             endpoint.value = "$ip:$port"
                         }
                     }
-                    report = "Wi-Fi TCP status: ${result.status}\nStage: ${result.stage}; errno: ${result.errno}\nLAN recovery: disabled"
+                    report = buildString {
+                        appendLine("Wi-Fi TCP status: ${result.status}")
+                        appendLine("Stage: ${result.stage}; errno: ${result.errno}")
+                        if (result.status == WifiListenerDiagnostic.Status.FAILED) {
+                            appendLine("Failure origin: ${result.failureOrigin ?: "UNKNOWN"}")
+                            appendLine("Revocation observed: ${result.revocationObserved}")
+                        }
+                        append("LAN recovery: disabled")
+                    }
                 } catch (_: Exception) {
                     report = "Wi-Fi TCP diagnostic failed."
                 } catch (_: LinkageError) {
