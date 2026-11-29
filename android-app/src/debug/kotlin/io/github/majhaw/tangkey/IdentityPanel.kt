@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey
 
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -25,41 +31,70 @@ import kotlinx.coroutines.withContext
 /** Experimental local identity management. No network or recovery activation. */
 @Composable
 internal fun IdentityPanel() {
-    val app = LocalContext.current.applicationContext
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val activity = context as? ComponentActivity
     val actions = remember(app) { IdentityPanelActions.forContext(app) }
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<IdentityState?>(null) }
-    var busy by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var refreshPending by remember { mutableStateOf(true) }
     var confirm by remember { mutableStateOf(false) }
+    var resetExpected by remember { mutableStateOf<IdentityState.Ready?>(null) }
+    var resetAcknowledged by remember { mutableStateOf(false) }
 
-    LaunchedEffect(actions) {
-        try {
-            state = withContext(Dispatchers.IO) { actions.refresh() }
-        } finally {
-            busy = false
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    refreshPending = true
+                    if (!busy) state = null
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    confirm = false
+                    resetExpected = null
+                    resetAcknowledged = false
+                }
+                else -> Unit
+            }
         }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
     }
 
-    fun run(provision: Boolean) {
+    fun run(provision: Boolean = false, reset: IdentityState.Ready? = null) {
         if (busy) return
         busy = true
         state = null
         scope.launch {
             try {
                 state = withContext(Dispatchers.IO) {
-                    if (provision) actions.provision(confirmed = true) else actions.refresh()
+                    when {
+                        reset != null -> actions.resetExperimental(true, reset)
+                        provision -> actions.provision(confirmed = true)
+                        else -> actions.refresh()
+                    }
                 }
-                DebugActivityJournal.identity(provision, state)
+                if (reset == null) DebugActivityJournal.identity(provision, state)
             } finally {
                 busy = false
             }
         }
     }
 
+    // Queue a refresh if an operation is already running. Never let an older
+    // foreground read override an explicit mutation; all UI actions serialize.
+    LaunchedEffect(refreshPending, busy) {
+        if (refreshPending && !busy) {
+            refreshPending = false
+            run()
+        }
+    }
+
     Text("Experimental identity", style = MaterialTheme.typography.titleLarge)
     Text("Local debug keys only. Network recovery is disabled. Do not bind a real disk to this identity.")
     when (val observed = state) {
-        null -> Text(if (busy) "Checking identity..." else "Identity not checked.")
+        null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
         IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
         IdentityState.Unavailable -> Text("Identity unavailable. Existing keys will not be replaced. Do not clear app data to repair an identity.",
             color = MaterialTheme.colorScheme.error)
@@ -80,9 +115,45 @@ internal fun IdentityPanel() {
             Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation and retirement are not enabled.")
         }
     }
-    Button(enabled = !busy && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
-    Button(enabled = !busy && !confirm && state == IdentityState.Uninitialized,
+    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null, onClick = { run(false) }) { Text("Refresh identity status") }
+    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && state == IdentityState.Uninitialized,
         onClick = { confirm = true }) { Text("Initialize experimental identity") }
+
+    val ready = state as? IdentityState.Ready
+    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && ready != null,
+        onClick = {
+            resetAcknowledged = false
+            resetExpected = ready
+        }) { Text("Reset experimental identity") }
+
+    resetExpected?.let { expected ->
+        AlertDialog(
+            onDismissRequest = { resetExpected = null; resetAcknowledged = false },
+            title = { Text("Delete experimental identity?") },
+            text = {
+                androidx.compose.foundation.layout.Column {
+                    Text("This permanently removes the local active and all retained private keys. An old archive is not deleted. No new identity will be created automatically. Any disk relying on these keys may become inaccessible. Only use with disposable debug identities.")
+                    Text("Active signing: ${expected.identity.signingKid}")
+                    Text("Active exchange: ${expected.identity.exchangeKid}")
+                    Text("Retained generations to delete: ${expected.retained.size}")
+                    Row {
+                        Checkbox(checked = resetAcknowledged, onCheckedChange = { resetAcknowledged = it })
+                        Text("I have a verified recoverable backup or do not need these experimental keys.")
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = resetAcknowledged && !busy && !refreshPending, onClick = {
+                    resetExpected = null
+                    resetAcknowledged = false
+                    run(reset = expected)
+                }) { Text("Delete identity permanently") }
+            },
+            dismissButton = {
+                TextButton(onClick = { resetExpected = null; resetAcknowledged = false }) { Text("Cancel") }
+            }
+        )
+    }
 
     if (confirm) {
         AlertDialog(

@@ -110,6 +110,38 @@ class IdentityStoreTest {
         }
     }
 
+    @Test fun confirmedResetReturnsPristineAndAllowsNewIdentity() {
+        val ready = store.initialize()
+        assertEquals(IdentityState.Uninitialized, store.resetExperimental(true, ready))
+        assertFalse(directory.exists())
+        assertFalse(keyStore().containsAlias(alias))
+        assertEquals(IdentityState.Uninitialized, store.state())
+        assertNotEquals(ready.identity, store.initialize().identity)
+    }
+
+    @Test fun unconfirmedOrStaleResetDoesNotDelete() {
+        val old = store.initialize()
+        assertThrows(IllegalStateException::class.java) { store.resetExperimental(false, old) }
+        val rotated = store.rotate(true, old)
+        assertThrows(IdentityUnavailableException::class.java) { store.resetExperimental(true, old) }
+        assertEquals(rotated, store.state())
+        assertTrue(keyStore().containsAlias(alias))
+    }
+
+    @Test fun resetRejectsDamagedIdentityAndUnknownFile() {
+        val ready = store.initialize()
+        val unknown = File(directory, "unexpected")
+        unknown.writeText("preserve")
+        assertThrows(IdentityUnavailableException::class.java) { store.resetExperimental(true, ready) }
+        assertEquals(ready, store.state())
+        assertTrue(unknown.exists())
+        assertTrue(unknown.delete())
+        assertTrue(record.delete())
+        assertThrows(IdentityUnavailableException::class.java) { store.resetExperimental(true, ready) }
+        assertTrue(keyStore().containsAlias(alias))
+        assertEquals(IdentityState.Unavailable, store.state())
+    }
+
     @Test fun signingAndRecoveryUsePersistedIdentity() {
         val public = store.initialize().identity
         val adv = requireNotNull(store.advertisement(public.signingKid))

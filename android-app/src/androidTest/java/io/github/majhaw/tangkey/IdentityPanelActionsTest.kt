@@ -58,6 +58,39 @@ class IdentityPanelActionsTest {
         assertEquals(0, attempts)
     }
 
+    @Test fun resetRequiresConfirmationAndCurrentReadySnapshot() {
+        val payload = IdentityMaterial.generate()
+        val ready = try { IdentityState.Ready(IdentityMaterial.metadata(payload), false) }
+            finally { payload.fill(0) }
+        var current: IdentityState = ready
+        var deletions = 0
+        val actions = IdentityPanelActions({ current }, { error("no initialization") }, {
+            deletions++
+            current = IdentityState.Uninitialized
+            current
+        })
+        assertEquals(ready, actions.resetExperimental(false, ready))
+        current = IdentityState.Unavailable
+        assertEquals(IdentityState.Unavailable, actions.resetExperimental(true, ready))
+        assertEquals(0, deletions)
+        current = ready
+        assertEquals(IdentityState.Uninitialized, actions.resetExperimental(true, ready))
+        assertEquals(1, deletions)
+    }
+
+    @Test fun failedResetDoesNotRetryOrInitialize() {
+        val payload = IdentityMaterial.generate()
+        val ready = try { IdentityState.Ready(IdentityMaterial.metadata(payload), false) }
+            finally { payload.fill(0) }
+        var attempts = 0
+        val actions = IdentityPanelActions({ ready }, { error("no initialization") }, {
+            attempts++
+            error("simulated deletion failure")
+        })
+        assertEquals(IdentityState.Unavailable, actions.resetExperimental(true, ready))
+        assertEquals(1, attempts)
+    }
+
     @Test fun failedInitializationDoesNotRetryOrRepair() {
         var attempts = 0
         val actions = IdentityPanelActions({ IdentityState.Uninitialized }, {
