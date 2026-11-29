@@ -25,5 +25,9 @@ internal object IngressCapabilityProbe {
         )
     }
 
+    internal fun probeWifiBind(device: ByteArray, ipv4: ByteArray): Int =
+        probeWifiBindNative(device, ipv4)
+
+    private external fun probeWifiBindNative(device: ByteArray, ipv4: ByteArray): Int
     private external fun probeLoopbackNative(): Int
 }

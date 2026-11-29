@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import io.github.majhaw.tangkey.security.IngressCapabilityProbe
+import io.github.majhaw.tangkey.security.WifiBindDiagnostic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -55,6 +56,21 @@ internal fun VariantDiagnostics() {
     }) {
         Text(if (running) "Running local test..." else "Run local interface test")
     }
+    Text("Wi-Fi bind test (no listener)")
+    Button(enabled = !running, onClick = {
+        running = true
+        report = null
+        scope.launch {
+            try {
+                report = withContext(Dispatchers.IO) {
+                    val result = try { WifiBindDiagnostic.forContext(context).run() }
+                    catch (_: Exception) { WifiBindDiagnostic.Result(WifiBindDiagnostic.Status.FAILED) }
+                    catch (_: LinkageError) { WifiBindDiagnostic.Result(WifiBindDiagnostic.Status.FAILED) }
+                    "Wi-Fi bind status: ${result.status}\nStage: ${result.stage}; errno: ${result.errno}\nLAN recovery: disabled (no listening socket)"
+                }
+            } finally { running = false }
+        }
+    }) { Text("Run Wi-Fi bind test") }
     report?.let { value ->
         SelectionContainer { Text(value) }
     }

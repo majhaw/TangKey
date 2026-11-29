@@ -99,3 +99,61 @@ cleanup:
     if (listener >= 0) close(listener);
     return result;
 }
+
+/* No listen, connect, accept or traffic. Check native endpoint and option readback. */
+JNIEXPORT jint JNICALL
+Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiBindNative(
+    JNIEnv *env, jobject self, jbyteArray device, jbyteArray ipv4)
+{
+    (void)self;
+    char name[IFNAMSIZ] = {0}, actual[IFNAMSIZ] = {0};
+    unsigned char ip[4] = {0};
+    struct sockaddr_in address = {0}, bound = {0};
+    if (!device || !ipv4) return failure(9, EINVAL);
+    jsize size = (*env)->GetArrayLength(env, device);
+    if (size < 1 || size >= IFNAMSIZ || (*env)->GetArrayLength(env, ipv4) != 4)
+        return failure(9, EINVAL);
+    (*env)->GetByteArrayRegion(env, device, 0, size, (jbyte *)name);
+    if ((*env)->ExceptionCheck(env)) return failure(9, EINVAL);
+    (*env)->GetByteArrayRegion(env, ipv4, 0, 4, (jbyte *)ip);
+    if ((*env)->ExceptionCheck(env)) return failure(9, EINVAL);
+    for (jsize i = 0; i < size; ++i) {
+        char c = name[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
+            return failure(9, EINVAL);
+    }
+    if (strcmp(name, "lo") == 0 || strcmp(name, ".") == 0 ||
+        strcmp(name, "..") == 0 ||
+        !(ip[0] == 10 || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ||
+          (ip[0] == 192 && ip[1] == 168)))
+        return failure(9, EINVAL);
+    address.sin_family = AF_INET;
+    memcpy(&address.sin_addr.s_addr, ip, 4);
+    int fd = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+    if (fd < 0) return failure(STAGE_LISTENER, errno);
+    int result = 0;
+    if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, name, (socklen_t)(size + 1)) != 0) {
+        result = failure(STAGE_SET_DEVICE, errno); goto cleanup;
+    }
+    if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0) {
+        result = failure(STAGE_BIND, errno); goto cleanup;
+    }
+    socklen_t length = sizeof(bound);
+    if (getsockname(fd, (struct sockaddr *)&bound, &length) != 0) {
+        result = failure(STAGE_BIND, errno); goto cleanup;
+    }
+    if (length != (socklen_t)sizeof(bound) || bound.sin_family != AF_INET ||
+        bound.sin_addr.s_addr != address.sin_addr.s_addr || bound.sin_port == 0) {
+        result = failure(STAGE_BIND, EIO); goto cleanup;
+    }
+    length = sizeof(actual);
+    if (getsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, actual, &length) != 0) {
+        result = failure(STAGE_READ_DEVICE, errno); goto cleanup;
+    }
+    if (length != (socklen_t)(size + 1) || memcmp(actual, name, (size_t)(size + 1)) != 0)
+        result = STAGE_READ_DEVICE * 1000;
+cleanup:
+    if (close(fd) != 0 && result == 0) result = failure(10, errno);
+    return result;
+}

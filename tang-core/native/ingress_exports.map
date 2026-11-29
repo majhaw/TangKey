@@ -1,5 +1,6 @@
 {
     global:
         Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative;
+        Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiBindNative;
     local: *;
 };
