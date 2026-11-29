@@ -32,3 +32,5 @@ PR #23 [run 46259697976](https://github.com/majhaw/TangKey/actions/runs/46259697
 - Full functional reuse and warm cache timing still pending. No further standalone measurement PRs; record results in the next functional PR and live checkpoint.
 
 Maintainer prioritizes development throughput: batch coherent changes, avoid redundant manual checks and standalone administrative updates; maintain essential CI and security requirements.
+
+Full functional #20 PR run 46260832106 passed in 7m44s; post-merge run 46261574268 completed in 15s (no new build expected; verify reuse log). No further standalone measurement PRs.

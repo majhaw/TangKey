@@ -44,7 +44,7 @@ internal class WifiBindDiagnostic(
             }
         }
 
-        private fun readCandidate(manager: ConnectivityManager): Candidate? {
+        internal fun readCandidate(manager: ConnectivityManager): Candidate? {
             if (manager.boundNetworkForProcess != null) return null
             val active = manager.activeNetwork ?: return null
             val caps = manager.getNetworkCapabilities(active) ?: return null
