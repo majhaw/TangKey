@@ -64,6 +64,19 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   awk '{print $NF}' "$work/exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_(multiplyNative|versionNative)$' > "$work/unexpected-$abi.txt" || true
   test ! -s "$work/unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$lib"
+  probe="$stage/jniLibs/$abi/libtangkey_ingress_probe.so"
+  "$toolchain/$cc" -std=c17 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+    -fstack-protector-strong -D_FORTIFY_SOURCE=2 -shared \
+    "$repo/tang-core/native/ingress_probe.c" \
+    -Wl,--version-script="$repo/tang-core/native/ingress_exports.map" \
+    -Wl,-z,relro,-z,now,-z,max-page-size=16384,--no-undefined \
+    -Wl,-soname,libtangkey_ingress_probe.so -o "$probe"
+  "$toolchain/llvm-readelf" -lW "$probe" | gawk '$1=="LOAD" {n++; if (strtonum($NF)<16384) bad=1} END {exit (n==0 || bad)}'
+  "$toolchain/llvm-nm" -D --defined-only "$probe" > "$work/probe-exports-$abi.txt"
+  grep -q 'Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative$' "$work/probe-exports-$abi.txt"
+  awk '{print $NF}' "$work/probe-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative$' > "$work/probe-unexpected-$abi.txt" || true
+  test ! -s "$work/probe-unexpected-$abi.txt"
+  "$toolchain/llvm-strip" --strip-unneeded "$probe"
   cp "$src/LICENSE.txt" "$stage/assets/licenses/OpenSSL-LICENSE.txt"
   echo "Verified native ABI: $abi"
   rm -rf "$src"
