@@ -19,8 +19,13 @@ class IdentityPanelActionsTest {
     }
 
     @Test fun unavailableIdentityIsNeverReplaced() {
-        val actions = IdentityPanelActions({ IdentityState.Unavailable }, { error("must not replace") })
+        var attempts = 0
+        val actions = IdentityPanelActions({ IdentityState.Unavailable }, {
+            attempts++
+            error("must not replace")
+        })
         assertEquals(IdentityState.Unavailable, actions.provision(true))
+        assertEquals(0, attempts)
     }
 
     @Test fun confirmedProvisionOnceAndPublicIdentityPreserved() {
@@ -43,9 +48,14 @@ class IdentityPanelActionsTest {
     }
 
     @Test fun readFailureDeniesProvision() {
-        val actions = IdentityPanelActions({ throw UnsatisfiedLinkError("test") }, { error("must not initialize") })
+        var attempts = 0
+        val actions = IdentityPanelActions({ throw UnsatisfiedLinkError("test") }, {
+            attempts++
+            error("must not initialize")
+        })
         assertEquals(IdentityState.Unavailable, actions.refresh())
         assertEquals(IdentityState.Unavailable, actions.provision(true))
+        assertEquals(0, attempts)
     }
 
     @Test fun failedInitializationDoesNotRetryOrRepair() {
