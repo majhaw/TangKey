@@ -1,0 +1,7 @@
+# Experimental persistent server preferences
+
+The versioned ServerSettings record stores only the requested TCP port, exact trusted Wi-Fi profiles and optional private IPv4 client allowlist. A null allowlist and an empty allowlist remain distinct. Bounds are 32 profiles, 64 client addresses and 4096 bytes. Canonical encoding and SHA-256 detect malformed or accidentally corrupted records; this unkeyed digest is not cryptographic authentication or rollback protection. The Android app sandbox is the storage trust boundary.
+
+AndroidSettingsStore uses AtomicFile in credential-protected no-backup storage, serializes access in one process and reads bounded records. Missing settings do not initialize storage. A corrupted or unavailable record cannot be silently overwritten. Explicit recovery/reset UX remains a future milestone. Settings contain no key material, active mode, authorization grant or network epoch; loading settings never activates a listener. Applying them revokes the current policy and leaves it disabled. The caller must explicitly select a mode afterwards. No UI, boot restart or listener is connected in this milestone.
+
+Seven JVM tests cover codec, validation and default-disabled behavior; four API 29 instrumented tests cover missing records, explicit persistence, replacement, corruption and Direct Boot exclusion. Physical-device/process-death validation and final backup-manifest review remain open.
