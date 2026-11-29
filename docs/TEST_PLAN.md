@@ -36,3 +36,6 @@ Five pending regression cases: Wi-Fi loss after ready, native failure during rev
 
 
 Readiness tests (eight pending) cover each missing permission, missing/unavailable settings, empty profiles, missing/unavailable identity, no verified or untrusted Wi-Fi, empty/off-link client set, successful preflight retaining disabled authorization, and unrestricted client filtering with trusted-network requirement. The physical campaign must verify explicit permission grants/denials, location setting, trusted/untrusted Wi-Fi, cancellation and disabled mode; no automatic grant in CI.
+
+
+Activity journal qualification (six new instrumentation tests pending on develop): new/clear, newest-first relative time, bounded eviction, previous immutable snapshot, concurrent writes with bounded capacity, new instance starts empty. UI clear and process death remain physical checks. No persistent audit claim.

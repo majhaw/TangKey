@@ -18,6 +18,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
+import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.ServerSettings
 import io.github.majhaw.tangkey.security.SettingsDraft
 import io.github.majhaw.tangkey.security.SettingsPanelActions
@@ -67,6 +68,7 @@ internal fun SettingsPanel() {
                     val result = actions.save(expected, value)
                     result to if (result == SettingsPanelActions.Outcome.SAVED) actions.refresh() else null
                 }
+                DebugActivityJournal.settings(result)
                 message = when (result) {
                     SettingsPanelActions.Outcome.SAVED -> "Preferences saved. Recovery remains disabled."
                     SettingsPanelActions.Outcome.INVALID -> "Invalid settings. No preferences saved."

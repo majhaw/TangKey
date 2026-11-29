@@ -22,6 +22,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.NetworkPrerequisites
 import io.github.majhaw.tangkey.security.NetworkReadiness
 import io.github.majhaw.tangkey.security.Readiness
@@ -100,7 +101,10 @@ internal fun NetworkReadinessPanel() {
         job = scope.launch {
             try {
                 val checked = withContext(Dispatchers.IO) { NetworkReadiness.inspect(app) }
-                if (resumed) result = checked
+                if (resumed) {
+                    result = checked
+                    DebugActivityJournal.readiness(checked)
+                }
             } finally {
                 busy = false
                 prerequisites = NetworkPrerequisites.read(app)

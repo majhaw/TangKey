@@ -60,3 +60,6 @@ Diagnostic hardening adds five tests, pending next full CI. Expected 54 instrume
 
 
 Develop adds eight readiness tests for missing prerequisites/settings/identity, empty profiles, unknown/untrusted network, empty/off-link client restrictions and successful preflight with disabled policy. Expected 62 instrumented / 158 app / 8 CI policy tests; full milestone CI pending. Physical permission, monitor callback and UI behavior remain unverified.
+
+
+Frozen #26 qualifies 158 application (62 instrumentation) and 8 CI policy tests, pending. Separate develop activity history adds six instrumented tests, expected 164 application (68 instrumentation) + 8 CI tests on later milestone. No new pass claimed.

@@ -67,3 +67,7 @@ The debug-only editor loads settings off the UI thread, distinguishes missing/un
 
 ## Experimental foreground readiness preflight
 The debug UI exposes explicit location and API 37 local-network requests and platform settings links; no automatic permission prompt or background location. A one-shot preflight checks permissions, persisted configuration, identity, corroborated default Wi-Fi and optional on-link client set. It loads settings off UI, creates a disposable monitor, applies configuration only in disabled mode, waits at most twenty 100ms delays for evidence and closes on completion/cancellation. Platform reads may block; results are last-observed snapshots and invalidated on Activity pause/resume or next check, not atomic authorization. No server or real key recovery is enabled. Android version-specific permission dialogs and hardware behavior need qualification.
+
+
+## Volatile diagnostic activity history
+Debug-only, process-local 64-entry bounded journal with immutable snapshots and synchronized writers/clear. Only predefined action and outcome enums and relative monotonic seconds; no raw messages, network identifiers, endpoints, fingerprints, keys, request or response contents. Records completed results observed by explicit UI actions, not every internal operation or cancelled coroutine. No storage, telemetry, persistent audit guarantee or authorization use. UI shows newest entries and can clear them. No production recovery integration.

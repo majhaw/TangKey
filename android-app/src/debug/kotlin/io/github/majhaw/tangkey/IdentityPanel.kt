@@ -15,6 +15,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
 import kotlinx.coroutines.Dispatchers
@@ -48,6 +49,7 @@ internal fun IdentityPanel() {
                 state = withContext(Dispatchers.IO) {
                     if (provision) actions.provision(confirmed = true) else actions.refresh()
                 }
+                DebugActivityJournal.identity(provision, state)
             } finally {
                 busy = false
             }
