@@ -1,6 +1,6 @@
 # Verification plan
 
-Status: planned; no tests executed and no APK built at this stage.
+Status: incremental qualification; the required build-debug CI records executed tests and reference package versions. See GitHub Actions for actual results.
 
 | Area | Required evidence |
 |---|---|
@@ -8,7 +8,7 @@ Status: planned; no tests executed and no APK built at this stage.
 | Core | Known-answer tests from reference JOSE, canonical thumbprints, ES512 signatures, ECMR round trips |
 | Invalid inputs | Wrong curve, out-of-range coordinates, invalid point, infinity, private field, malformed JSON, duplicate members and oversized payload rejection |
 | HTTP | Endpoint/method/error compatibility; body/header bounds, timeouts, concurrency and rate-limit tests |
-| Clevis | Official Clevis encrypt/decrypt and LUKS2 binding/unlocking using disposable test volumes on Debian 13 |
+| Clevis | Official Clevis encrypt/decrypt, pinned LUKS2 binding, recovered keyslot verification and offline fallback using a disposable regular file on Debian 13; actual device-mapper activation and physical boot remain separate gates |
 | Key storage | Encryption, nonce handling, tamper rejection, interrupted persistence, missing keys, migration exclusions, identity persistence |
 | Policy | Disabled/automatic/temporary/biometric behavior; policy races, network changes, permission loss, expiry |
 | Android | Merged manifest review, instrumentation, foreground service, reboot, locked screen, Doze, Wi-Fi reconnection |

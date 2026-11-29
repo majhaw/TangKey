@@ -12,7 +12,8 @@ echo "Debian reference image: $base"
 docker build --build-arg "BASE=$base" --tag tangkey-clevis-interop:local interop-tests
 work="$(mktemp -d)"
 pid=
-trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; cat "$work/server.log" 2>/dev/null || true; rm -rf "$work"' EXIT
+client=
+trap 'if [[ -n "$client" ]]; then docker rm -f "$client" >/dev/null 2>&1 || true; fi; if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; cat "$work/server.log" 2>/dev/null || true; rm -rf "$work"' EXIT
 export JAVA_OPTS="--enable-native-access=ALL-UNNAMED -Djava.library.path=$repo/tang-core/build/native -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5 -Dsun.net.httpserver.maxReqHeaders=32 -Dsun.net.httpserver.maxReqHeaderSize=8192 -Djdk.httpserver.maxConnections=16"
 interop-tests/build/install/interop-tests/bin/interop-tests > "$work/server.log" 2>&1 &
 pid=$!
@@ -24,6 +25,13 @@ done
 signing="$(sed -n 's/^SIGNING_KID=//p' "$work/server.log")"
 exchange="$(sed -n 's/^EXCHANGE_KID=//p' "$work/server.log")"
 [[ "$signing" =~ ^[A-Za-z0-9_-]{43}$ && "$exchange" =~ ^[A-Za-z0-9_-]{43}$ ]]
-# The isolated CI runner is the only host; no mounts, no added capabilities.
-timeout 120 docker run --rm --network host --cap-drop ALL --security-opt no-new-privileges \
-    -e "SIGNING_KID=$signing" -e "EXCHANGE_KID=$exchange" tangkey-clevis-interop:local
+# The isolated CI runner is the only host; no mounts, no devices, no added capabilities.
+# The same disposable container retains the test image across both phases.
+client="$(docker run -d --rm --network host --cap-drop ALL --security-opt no-new-privileges \
+    -e "SIGNING_KID=$signing" -e "EXCHANGE_KID=$exchange" --entrypoint /bin/sleep tangkey-clevis-interop:local infinity)"
+timeout 180 docker exec "$client" /bin/bash /usr/local/bin/clevis-roundtrip online
+# Stop the actual server, not merely the client or its network route.
+kill "$pid"
+wait "$pid" || true
+pid=
+timeout 60 docker exec "$client" /bin/bash /usr/local/bin/clevis-roundtrip offline
