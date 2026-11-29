@@ -87,15 +87,28 @@ jobs:
               (root / "qualified.apk").write_bytes(apk)
           PY
           printf 'run=%s\ntree=%s\nsource_artifact=%s\n' "$RUN_ID" "$tree" "$artifact" > "$RUNNER_TEMP/source.txt"
+      - name: Set up Java 25 LTS
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
       - name: Prepare Android verification tools
         shell: bash
         run: |
           set -euo pipefail
-          sdkmanager "build-tools;37.0.0" >/dev/null
-          tools="$ANDROID_HOME/build-tools/37.0.0"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK_MANAGER" || { echo "::error::Android SDK command-line tools not found at $SDK_MANAGER"; exit 1; }
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "build-tools;37.0.0"
+          tools="$SDK_ROOT/build-tools/37.0.0"
+          for tool in apksigner aapt zipalign; do
+            test -x "$tools/$tool" || { echo "::error::Missing build tool $tool"; exit 1; }
+          done
           "$tools/apksigner" verify --verbose "$RUNNER_TEMP/qualified.apk"
-          "$tools/aapt" dump badging "$RUNNER_TEMP/qualified.apk" | grep -F "package: name='io.github.majhaw.tangkey.debug'"
-          "$tools/aapt" dump badging "$RUNNER_TEMP/qualified.apk" | grep -Fx 'application-debuggable'
+          "$tools/aapt" dump badging "$RUNNER_TEMP/qualified.apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='io.github.majhaw.tangkey.debug'" "$RUNNER_TEMP/badging.txt"
+          grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging.txt"
       - name: Sign with dedicated nonproduction key and verify certificate
         env:
           TEST_KEYSTORE_B64: ${{ secrets.TEST_KEYSTORE_B64 }}
