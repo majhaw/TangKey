@@ -49,3 +49,6 @@ Owner-reported physical #25 TCP diagnostic (2026-11-29): ACCEPTED_BOUND, stage 0
 
 
 Owner-reported physical #25 idle listener test (2026-11-29): TIMEOUT, stage 0, errno 0, following the no-client test procedure. Expected idle expiry status observed. Exact elapsed time and independent post-expiry port closure were not measured/reported; explicit Stop, background/network-change cancellation and alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
+
+
+Owner-reported physical #25 explicit Stop test (2026-11-29): CANCELLED_OR_CHANGED, stage 0, errno 0, following the manual stop procedure. Expected cancellation status observed. External verification of old port closure, cancellation latency, background and network-change cancellation, and controlled alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
