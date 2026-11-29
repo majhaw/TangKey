@@ -35,9 +35,12 @@ internal class AndroidNetworkMonitor(context: Context) : AutoCloseable {
 
     @Synchronized fun start(): Boolean {
         if (closed) return false
+        if (safe { permissions() } != true) {
+            if (callback != null) close()
+            return false
+        }
         if (callback != null) return true
-        if (safe { permissions() } != true) return false
-        val cb = if (modern) ModernCallback(this) else LegacyCallback(this)
+        val cb = if (Build.VERSION.SDK_INT >= 31) ModernCallback(this) else LegacyCallback(this)
         return try {
             connectivity.registerDefaultNetworkCallback(cb)
             callback = cb

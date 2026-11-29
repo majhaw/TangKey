@@ -3,6 +3,6 @@ package io.github.majhaw.tangkey.security
 
 import android.os.SystemClock
 
-/** Suspend-aware clock adapter only; no live Wi-Fi probe or listener is connected yet. */
+/** Suspend-aware clock adapter; the caller supplies a corroborated network probe. */
 internal fun androidRecoveryPolicy(probe: () -> WifiLink?): RecoveryAuthorization =
     RecoveryAuthorization(SystemClock::elapsedRealtime, probe)
