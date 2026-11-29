@@ -27,7 +27,7 @@ class ServerSettings(
     fun trustConfiguration() = TrustConfiguration(profiles, allowedClients)
 
     /** Applying preferences always disables authorization and revokes existing grants. */
-    fun applyDisabled(policy: RecoveryAuthorization) {
+    fun applyDisabled(policy: RecoveryAuthorization) = synchronized(policy) {
         policy.stop()
         policy.configure(trustConfiguration())
     }
