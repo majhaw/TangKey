@@ -24,6 +24,8 @@ internal class LoopbackQualificationService : Service() {
     private val stopped = AtomicBoolean()
     private var server: NettyLoopbackServer? = null // accessed only by executor
     private var started = false // main thread only
+    private var ownsState = false
+    private val failed = AtomicBoolean()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -33,15 +35,20 @@ internal class LoopbackQualificationService : Service() {
             return START_NOT_STICKY
         }
         if (started) return START_NOT_STICKY
+        if (!mutableState.compareAndSet(State.STOPPED, State.STARTING)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        ownsState = true
         started = true
         try {
             startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
         } catch (_: Exception) {
+            failed.set(true)
             mutableState.value = State.FAILED
             stopSelf()
             return START_NOT_STICKY
         }
-        mutableState.value = State.STARTING
         executor.execute {
             if (stopped.get()) return@execute
             try {
@@ -52,10 +59,13 @@ internal class LoopbackQualificationService : Service() {
                 val opened = NettyLoopbackServer.start(protocol)
                 server = opened
                 if (!stopped.get()) {
-                    mutableState.value = State.LISTENING(opened.localAddress.port)
+                    mutableState.compareAndSet(State.STARTING, State.LISTENING(opened.localAddress.port))
                 }
             } catch (_: Exception) {
-                if (!stopped.get()) mutableState.value = State.FAILED
+                if (!stopped.get()) {
+                    failed.set(true)
+                    mutableState.compareAndSet(State.STARTING, State.FAILED)
+                }
                 stopSelf()
             }
         }
@@ -65,13 +75,13 @@ internal class LoopbackQualificationService : Service() {
     override fun onDestroy() {
         stopped.set(true)
         // Serialized close follows any in-flight start. No main-thread socket wait.
-        mutableState.value = State.STOPPING
+        if (ownsState) mutableState.value = State.STOPPING
         executor.execute {
             try {
                 server?.close()
-                mutableState.value = State.STOPPED
+                if (ownsState) mutableState.value = if (failed.get()) State.FAILED else State.STOPPED
             } catch (_: Exception) {
-                mutableState.value = State.FAILED
+                if (ownsState) mutableState.value = State.FAILED
             } finally {
                 server = null
             }
@@ -82,7 +92,7 @@ internal class LoopbackQualificationService : Service() {
     }
 
     private fun notification(): Notification {
-        val manager = getSystemService(NotificationManager::class.java)
+        val manager = requireNotNull(getSystemService(NotificationManager::class.java))
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Local service test", NotificationManager.IMPORTANCE_LOW))
         val stop = PendingIntent.getService(this, 0, Intent(this, LoopbackQualificationService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
