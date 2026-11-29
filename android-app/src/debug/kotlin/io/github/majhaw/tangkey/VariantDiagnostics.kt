@@ -53,6 +53,7 @@ internal fun VariantDiagnostics() {
     }
 
     IdentityPanel()
+    SettingsPanel()
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
     Text("Experimental diagnostics only. No LAN recovery is enabled.")
     Button(enabled = !running, onClick = {

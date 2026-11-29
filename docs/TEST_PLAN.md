@@ -27,3 +27,6 @@ The API 29 emulator also executes three network-monitor smoke tests: no authoriz
 
 
 Identity-panel action-boundary tests (six, pending next milestone CI): refresh and unconfirmed action do not initialize, unavailable state prevents provisioning, confirmed initialization preserves public identity on repeated attempts, native linkage/read failure denies provisioning, initialization failure does not retry or repair. Tests use simulated store actions and disposable generated identity material; actual confirmation UI, lifecycle changes and physical Keystore remain manual qualification gates.
+
+
+Settings panel qualification (eight new instrumentation tests pending): canonical SSID/client round trip, null vs empty allowlist, invalid ports, invalid profiles, DNS/public/IPv6/duplicate client rejection, unavailable/read failure no write, failed write no retry, and actual isolated AtomicFile store compare-and-save refusing stale snapshots. UI confirmation and physical permission/service activation remain separate gates.

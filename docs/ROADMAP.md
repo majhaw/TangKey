@@ -11,8 +11,9 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Integrate experimental foreground service loopback test (#19, 120 tests passed; recent Android permission/lifecycle gates still open).
 - [x] CI optimization #23 merged; docs-only and exact-tree docs reuse validated live (8s / 34s). Full functional reuse confirmed in 15s.
 - [x] Qualify Wi-Fi device/address bind-only diagnostic (#20 merged, 125 tests and positive physical result).
-- [ ] Qualify bounded debug Wi-Fi TCP handshake diagnostic (implementation on develop; initial instrumentation assertion corrected; milestone CI and physical tests pending), then production ingress ownership/revocation and real protocol integration.
+- [ ] Qualify physical bounded Wi-Fi TCP handshake (#25 merged after 139 tests; physical ingress/closure pending), then production ingress ownership/revocation and real protocol integration.
 - [ ] Qualify debug identity status/provisioning panel and public thumbprints (implemented on develop; six action-boundary tests pending).
+- [ ] Qualify local server settings panel (port, trusted Wi-Fi profiles and optional IPv4 allowlist; eight tests pending).
 - [ ] Implement production service, permissions, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
 - [ ] Validate physical Android and Raspberry Pi 5 / Trixie, actual LUKS boot and fallback.

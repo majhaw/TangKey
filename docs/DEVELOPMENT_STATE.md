@@ -1,21 +1,21 @@
 # Development state
 
 ## Snapshot
-2026-11-29. Direct development on develop. Frozen Wi-Fi milestone #25 remains unchanged while the next identity UI increment is developed. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21).
+2026-11-29. Direct development on develop; Wi-Fi milestone #25 merged. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21).
 
 ## Verified baseline
-main 361c2bf12bf91c47edceacf3fbd51c697ea88708; #20 125 application + 8 CI tests; positive physical Wi-Fi bind-only. Frozen #25 head 9666d1fd6e6dc3fa9af6e555dc468e0e63683cf0, corrected assertion after initial failed CI; run 46262979902 pending at authoring. No real LAN recovery.
+main 3152820cc60ae26c1f29f71b99090a6669e83f53, exact qualified tree 75c9bcb0d03fa477140fc86b5513311e236411ea. #25 run 46262979902 passed 131 application + 8 CI policy tests (35 instrumented), 9m09s, full Clevis/LUKS2 checks. Debug artifact 15310903985 expires 2026-12-02T12:43:23Z. Physical loopback and bind-only positive, TCP ingress/closure not yet tested. This develop commit reconciles main while preserving the identity panel.
 
 ## Open work
-Develop adds an experimental identity panel (FR-201/202/203/204/601 subset): read-only status, explicit confirmation and current-state recheck before initialization, public signing/exchange SHA-256 thumbprints, reported hardware backing for AES wrapping only. No automatic provisioning, repair, reset, rotation/export or protocol activation. Six new instrumentation tests for the action boundary; next full develop milestone expects 137 app tests (41 instrumentation) and 8 CI tests. No build triggered on develop.
+Develop includes experimental identity panel and local settings editor (port, exact trusted profiles, optional private IPv4 client allowlist). Explicit save confirmation; compare persisted canonical snapshot under store lock, reject stale/unavailable record. No DNS, no automatic reset or network activation. Six identity and eight settings action tests added since #25, next milestone expects 145 app tests (49 instrumentation) + 8 CI policy tests. No build yet for these increments.
 
 ## Decisions and risks
-Identity is debug-only and must not be used for actual disk binding. Store rechecks durable evidence; unavailable identity cannot be overwritten. Status is a last-read local observation, not authorization. UI and physical Keystore, process death/reboot, backup/export/rotation, production ingress and permissions unqualified. Frozen #25 is independent of this work; preserve newer develop commits when merging/reconciling.
+Debug-only preferences and identity; no real disk binding/recovery. Settings snapshot CAS is process-local, not rollback protection; save confirmation warns about Clevis URL changes, network labels are not authentication. No permissions UI yet; foreground/network revocation remains unqualified. Do not disclose personal network identifiers in public issue. No per-commit CI on develop.
 
 ## Next actions
-1. Verify #25 exact CI, merge if successful; reconcile develop non-destructively with new main preserving identity panel changes. Provide qualified debug APK for physical Wi-Fi handshake/closure/negative ingress.
-2. Continue next develop increment (local settings UI / explicit runtime permissions and network readiness), then qualify a coherent milestone; no per-commit build.
-3. Keep current docs on develop and live checkpoint issue #21 each cycle; no real recovery or release.
+1. Owner performs physical #25 handshake/timeout/stop/network change and negative ingress tests (docs/WIFI_LISTENER_DIAGNOSTIC.md); record sanitized results.
+2. Implement explicit network permission/readiness UI and integrate local configuration only in disabled mode; qualify coherent identity/settings/readiness milestone.
+3. Continue production descriptor ownership/revocation only with appropriate ingress evidence. Update issue #21 every cycle.
 
 ## Maintainer action
-Physical test after qualified #25 APK. No routine merge approval needed.
+Qualified #25 APK available: https://github.com/majhaw/TangKey/actions/runs/46262979902/artifacts/15310903985 . Test from Pi using displayed endpoint and nc -vz -w 3 PHONE_IP PORT; report status/stage/errno only. No routine merge approval needed.

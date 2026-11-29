@@ -41,3 +41,5 @@ PR #20 final run 46260832106 succeeded with 125 application tests plus 8 CI poli
 PR #25 initial run 46261917381 failed one of 35 instrumentation tests: cancellationAndTimeout compared Status to Result. Compilation succeeded; corrected assertion to compare result.status on develop, fresh milestone CI required. No waived tests. Physical ingress remains unqualified.
 
 Next develop increment adds six identity-panel action-boundary tests (expected 41 instrumentation total); no run yet, no test success claimed. Frozen #25 run 46262979902 remains separate. Physical/UI/reboot tests still required.
+
+PR #25 corrected run 46262979902 passed 131 application tests (35 instrumented) and 8 CI policy tests; merged 3152820cc60ae26c1f29f71b99090a6669e83f53. Physical APK artifact 15310903985, expiry 2026-12-02T12:43:23Z. No actual Wi-Fi ingress claim. Develop adds eight settings tests to the six pending identity tests (49 instrumented expected); no new CI launched.

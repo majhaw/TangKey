@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey.security
+
+import android.content.Context
+import java.net.Inet4Address
+import java.net.InetAddress
+
+/** Debug-only editor. Input is bounded, exact, and never resolves DNS. */
+internal data class SettingsDraft(
+    val port: String,
+    val profiles: String,
+    val restrictClients: Boolean,
+    val clients: String
+) {
+    fun parse(): ServerSettings {
+        require(port.matches(Regex("[0-9]{1,5}")))
+        require(profiles.length <= 4096 && clients.length <= 1024)
+        val trusted = linkedSetOf<WifiProfile>()
+        for (line in if (profiles.isEmpty()) emptyList() else profiles.split('\n')) {
+            require(line.length >= 19 && line[17] == ' ')
+            require(trusted.add(WifiProfile.of(line.substring(18), line.substring(0, 17))))
+            require(trusted.size <= 32)
+        }
+        val allowed = if (!restrictClients) {
+            require(clients.isEmpty())
+            null
+        } else linkedSetOf<Inet4Address>().also { set ->
+            for (line in if (clients.isEmpty()) emptyList() else clients.split('\n')) {
+                val parts = line.split('.')
+                require(parts.size == 4 && parts.all { it.matches(Regex("0|[1-9][0-9]{0,2}")) })
+                val numbers = parts.map { it.toInt() }
+                require(numbers.all { it in 0..255 })
+                val address = InetAddress.getByAddress(numbers.map { it.toByte() }.toByteArray()) as Inet4Address
+                require(address.isSiteLocalAddress && set.add(address))
+                require(set.size <= 64)
+            }
+        }
+        return ServerSettings(port.toInt(), trusted, allowed)
+    }
+
+    companion object {
+        fun from(settings: ServerSettings) = SettingsDraft(
+            settings.port.toString(),
+            settings.profiles.sortedWith(compareBy(WifiProfile::bssid, WifiProfile::ssid))
+                .joinToString("\n") { "${it.bssid} ${it.ssid}" },
+            settings.allowedClients != null,
+            settings.allowedClients.orEmpty().map { requireNotNull(it.hostAddress) }.sorted().joinToString("\n")
+        )
+    }
+}
+
+internal class SettingsPanelActions(
+    private val read: () -> SettingsState,
+    private val write: (SettingsState, ServerSettings) -> Boolean
+) {
+    enum class Outcome { SAVED, INVALID, UNAVAILABLE_OR_CHANGED }
+    fun refresh(): SettingsState = try { read() } catch (_: Exception) { SettingsState.Unavailable }
+
+    fun save(expected: SettingsState, draft: SettingsDraft): Outcome {
+        if (expected == SettingsState.Unavailable) return Outcome.UNAVAILABLE_OR_CHANGED
+        val settings = try { draft.parse() } catch (_: IllegalArgumentException) { return Outcome.INVALID }
+        return try {
+            if (write(expected, settings)) Outcome.SAVED else Outcome.UNAVAILABLE_OR_CHANGED
+        } catch (_: Exception) { Outcome.UNAVAILABLE_OR_CHANGED }
+    }
+
+    companion object {
+        fun forContext(context: Context): SettingsPanelActions {
+            val app = context.applicationContext
+            return SettingsPanelActions(
+                { AndroidSettingsStore(app).load() },
+                { expected, settings -> AndroidSettingsStore(app).saveIfCurrent(expected, settings) }
+            )
+        }
+    }
+}
