@@ -33,3 +33,5 @@ Owner-reported PR #20 diagnostic: BOUND_NOT_LISTENING, stage 0, errno 0. Device 
 PR #19 final synchronized run [46258575755](https://github.com/majhaw/TangKey/actions/runs/46258575755) passed 120 tests and continuity gate; merged ce87dcf93b90ed189cb834c67f0366b6a4dc40d4. CI optimization baseline durations and pending measurements in CI_OPTIMIZATION.md. No optimized performance claims until measured.
 
 PR #23 [run 46259697976](https://github.com/majhaw/TangKey/actions/runs/46259697976): 120 application tests, 8 CI policy tests, both HTTP-engine Clevis/LUKS2 regressions and APK checks successful; mode full and exact tree ab1106f98368ed457e6b21239554a48f209c6eb8. Merged 2220d239cfe221c63bd0f14ec583ab7be8e65301. See CI_OPTIMIZATION.md for measured timing; selective modes pending live evidence.
+
+PR #24 docs-only [46260611231](https://github.com/majhaw/TangKey/actions/runs/46260611231) succeeded in 8s; post-merge [46260650236](https://github.com/majhaw/TangKey/actions/runs/46260650236) reused exact docs tree in 34s. No fresh application tests claimed. #23 post-merge run cancelled by newer push; full PR qualification passed. #20 synchronized qualification pending.

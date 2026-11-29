@@ -29,3 +29,5 @@
 ## CI efficiency
 
 - Follow docs/CI_OPTIMIZATION.md. Preserve required build-debug, strict base synchronization, full code/security qualification and fail-closed fallback. Prefer one dependent functional PR at a time. No native or test-output caches without separate integrity review. Record actual run durations and mode, distinguish reused proof from a fresh full test run; never report skipped tests as newly executed.
+
+- Maintainer priority (2026-11-29): maximize functional development throughput. Group coherent code and documentation changes before pushing; avoid standalone administrative PRs and repeated manual polling or duplicate log retrieval. Read stable guidance once per session (re-read only when changed); perform a single live state check at resume and one targeted verification before each merge. Use the CI result and exact-tree marker as evidence; inspect detailed logs when failures, anomalies or new qualification evidence require it. Keep the live checkpoint concise and update once per cycle, not after every intermediate action. Preserve mandatory CI, security gates and explicit production release approval.

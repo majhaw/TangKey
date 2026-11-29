@@ -24,3 +24,11 @@ References: https://docs.github.com/en/actions/reference/workflows-and-actions/e
 ## First full qualification after optimization
 
 PR #23 [run 46259697976](https://github.com/majhaw/TangKey/actions/runs/46259697976) succeeded in mode full on tree ab1106f98368ed457e6b21239554a48f209c6eb8. Actual wall interval 8m54s (11:56:30Z to 12:05:24Z); 8 CI policy tests plus 120 application tests executed. GitHub jobs metadata exposes the successful exact-tree marker. Gradle dependency cache saved; warm-cache effect not measured yet. PR #23 merged at 2220d239cfe221c63bd0f14ec583ab7be8e65301. This initial run is not evidence of a full-build speedup. Docs-only and post-merge reuse timings remain to be observed.
+
+## Live selective qualification results
+
+- PR #24 run [46260611231](https://github.com/majhaw/TangKey/actions/runs/46260611231): docs mode, 8 seconds (12:07:20Z–12:07:28Z), continuity and 8 policy tests passed, all costly steps skipped, exact tree 6b071697321b8aa54b1ae580fa3d8b03f8f931be.
+- Main run [46260650236](https://github.com/majhaw/TangKey/actions/runs/46260650236): reuse mode, 34 seconds (12:07:47Z–12:08:21Z), same tree; log explicitly cites PR run 46260611231 (docs). No new application tests claimed. Previous docs post-merge baseline 468s; observed reduction 434s (92.7%). The prior #23 post-merge run 46260521592 was cancelled by concurrency on newer main; #23's full PR evidence remains valid.
+- Full functional reuse and warm cache timing still pending. No further standalone measurement PRs; record results in the next functional PR and live checkpoint.
+
+Maintainer prioritizes development throughput: batch coherent changes, avoid redundant manual checks and standalone administrative updates; maintain essential CI and security requirements.

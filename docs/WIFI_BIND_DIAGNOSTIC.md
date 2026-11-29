@@ -1,0 +1,7 @@
+# Wi-Fi bind-only capability qualification
+
+A successful physical loopback probe supports investigating native interface binding on that device; it does not prove Wi-Fi ingress isolation. This debug-only step is intentionally bind-only. On explicit user action, read active default network capabilities and link properties, reject VPN, process binding, ambiguous IPv4 and non-private subnets, and require an on-link route. Bind an ephemeral TCP socket to the indicated device with SO_BINDTODEVICE and to the private local IPv4 address. Verify kernel-reported device and endpoint; close before returning. Native validation rejects invalid arguments. No listen, connect, accept, send or receive; no keys, trusted SSID/BSSID, or recovery permission. The result exposes no IP, interface name or handle. Re-read the network snapshot after the operation; discard results if changed. Snapshots are not atomic and are not authorization evidence.
+
+Five Android tests cover missing network, simulated success, changed network, refusal and real native invalid-input rejection. Real Wi-Fi binding remains a physical test. BOUND_NOT_LISTENING qualifies only bind and readback, not ingress isolation. Next: time-bounded dummy listener, cross-device positive/negative ingress tests, descriptor ownership, revocation and protocol integration. No root, hidden Java APIs or recovery activation.
+
+References: https://developer.android.com/reference/android/net/ConnectivityManager ; https://man7.org/linux/man-pages/man7/socket.7.html .

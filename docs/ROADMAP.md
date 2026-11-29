@@ -9,8 +9,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Implement experimental Android Keystore identity storage, fail-closed network authorization, session binding, lifecycle and persistent settings.
 - [x] Qualify native loopback device binding diagnostic and debug reporting; physical loopback positive on API 36 arm64, API 29 emulator unavailable.
 - [x] Integrate experimental foreground service loopback test (#19, 120 tests passed; recent Android permission/lifecycle gates still open).
-- [ ] CI optimization #23 merged after full qualification (128 total tests); verify docs-only and exact-tree reuse live and measure gains.
-- [ ] Qualify actual Wi-Fi device/address binding without listen (#20, 125 tests passed; physical bind-only positive; synchronize after CI evidence PR).
+- [x] CI optimization #23 merged; docs-only and exact-tree docs reuse validated live (8s / 34s). Full functional reuse still to observe.
+- [ ] Qualify actual Wi-Fi device/address binding without listen (#20, 125 tests passed; physical bind-only positive; synchronized; full CI pending).
 - [ ] Qualify bounded dummy LAN listener, positive/negative interface ingress, descriptor ownership, network revocation and closure, then integrate actual protocol and identity.
 - [ ] Implement production service, permissions, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
