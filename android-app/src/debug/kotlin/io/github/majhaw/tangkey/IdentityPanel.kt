@@ -65,8 +65,10 @@ internal fun IdentityPanel() {
             color = MaterialTheme.colorScheme.error)
         is IdentityState.Ready -> {
             Text("Identity available (last local check).")
+            Text("Android Keystore protection", style = MaterialTheme.typography.titleMedium)
             Text(if (observed.hardwareBacked) "AES wrapping key: hardware-backed"
                 else "AES wrapping key: hardware backing not reported")
+            Text("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
             SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
             SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
             Text("Retained key generations: ${observed.retained.size}")

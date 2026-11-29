@@ -19,6 +19,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import io.github.majhaw.tangkey.security.DebugActivityJournal
+import io.github.majhaw.tangkey.security.CurrentWifiProfile
+import io.github.majhaw.tangkey.security.WifiProfile
 import io.github.majhaw.tangkey.security.ServerSettings
 import io.github.majhaw.tangkey.security.SettingsDraft
 import io.github.majhaw.tangkey.security.SettingsPanelActions
@@ -38,9 +40,13 @@ internal fun SettingsPanel() {
     var busy by remember { mutableStateOf(true) }
     var confirm by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var detected by remember { mutableStateOf<WifiProfile?>(null) }
+    var detectionMessage by remember { mutableStateOf<String?>(null) }
 
     fun adopt(state: SettingsState) {
         observed = state
+        detected = null
+        detectionMessage = null
         draft = SettingsDraft.from((state as? SettingsState.Ready)?.settings ?: ServerSettings())
     }
     LaunchedEffect(actions) {
@@ -92,6 +98,41 @@ internal fun SettingsPanel() {
     if (observed == SettingsState.Missing || observed is SettingsState.Ready) {
         OutlinedTextField(draft.port, { if (it.length <= 5) draft = draft.copy(port = it) },
             enabled = editable, label = { Text("TCP port (1024–65535)") }, singleLine = true)
+        Text("Current Wi-Fi access point", style = MaterialTheme.typography.titleMedium)
+        Button(enabled = editable, onClick = {
+            busy = true
+            detected = null
+            detectionMessage = null
+            scope.launch {
+                try {
+                    detected = withContext(Dispatchers.IO) { CurrentWifiProfile.detect(app) }
+                    detectionMessage = if (detected == null)
+                        "No verified Wi-Fi. Check permissions and location services." else
+                        "Last verified observation. Network labels are not cryptographic identity."
+                } finally { busy = false }
+            }
+        }) { Text("Detect current Wi-Fi") }
+        detected?.let { profile ->
+            Text("SSID: ${profile.ssid}")
+            Text("BSSID: ${profile.bssid}")
+            Button(enabled = editable, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val fresh = withContext(Dispatchers.IO) { CurrentWifiProfile.detect(app) }
+                        val next = draft.addDetectedProfile(profile, fresh)
+                        if (next == null) {
+                            detected = null
+                            detectionMessage = "Network changed, unavailable, or draft invalid. Check settings and detect again."
+                        } else {
+                            draft = next
+                            detectionMessage = "Profile in draft only. Use Save settings and confirm."
+                        }
+                    } finally { busy = false }
+                }
+            }) { Text("Add current Wi-Fi to trusted profiles") }
+        }
+        detectionMessage?.let { Text(it) }
         Text("Trusted Wi-Fi profiles: one BSSID, a space, then exact SSID per line. Empty denies all profiles.")
         OutlinedTextField(draft.profiles, { if (it.length <= 4096) draft = draft.copy(profiles = it) },
             enabled = editable, label = { Text("Trusted Wi-Fi profiles") }, minLines = 2, maxLines = 6)

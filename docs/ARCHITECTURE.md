@@ -89,3 +89,6 @@ The same initialized marker and nonexportable AES Keystore alias remain; V1 encr
 
 
 Encrypted archive IO boundary on develop: bounded version/length shape checks, content:// only, snapshot ciphertext, write with explicit truncation mode and verify exact readback after close. Never receives a credential or decrypted keyring; no authentication or provider durability guarantee, no auto retry or cleanup. Existing identity panel shows retained public thumbprints without enabling actions. Physical provider and credential transfer qualification pending.
+
+
+#26 corrective increment: listener owns default-network callback for diagnostic lifetime and unregisters in finally; callback latches loss/default switch/blocked/ineligible capability without synchronous network reads, Wi-Fi state independently gates live candidate. Split native failures into poll/accept4/peer/poll-events stages, preserve native errors. Foreground permission/location status refresh while resumed every 500ms off UI, invalidate changed result. Explicit AP detection through existing corroborated monitor with bounded wait, fresh-match check before adding to editable draft, no save until confirmation. Display release/API and wrapping-key explanation; no automatic trust or server activation.

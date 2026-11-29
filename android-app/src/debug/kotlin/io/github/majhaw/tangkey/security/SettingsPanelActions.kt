@@ -38,6 +38,21 @@ internal data class SettingsDraft(
         return ServerSettings(port.toInt(), trusted, allowed)
     }
 
+    /** Add only the explicitly displayed profile if a fresh observation agrees.
+     * Returns a draft only; caller must still confirm Save settings.
+     */
+    fun addDetectedProfile(displayed: WifiProfile, fresh: WifiProfile?): SettingsDraft? {
+        if (fresh != displayed) return null
+        return try {
+            val settings = parse()
+            if (displayed in settings.profiles) return this
+            val line = "${displayed.bssid} ${displayed.ssid}"
+            val next = copy(profiles = if (profiles.isEmpty()) line else "$profiles\n$line")
+            next.parse()
+            next
+        } catch (_: IllegalArgumentException) { null }
+    }
+
     companion object {
         fun from(settings: ServerSettings) = SettingsDraft(
             settings.port.toString(),
