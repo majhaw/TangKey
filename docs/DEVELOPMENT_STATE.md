@@ -1,21 +1,23 @@
 # Development state
 
 ## Snapshot
-2026-11-29. Direct development on develop; Wi-Fi milestone #25 merged. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21).
+2026-11-29. Direct development on develop; grouped physical campaigns only. Read [live checkpoint issue #21](https://github.com/majhaw/TangKey/issues/21).
 
 ## Verified baseline
-main 3152820cc60ae26c1f29f71b99090a6669e83f53, exact qualified tree 75c9bcb0d03fa477140fc86b5513311e236411ea. #25 run 46262979902 passed 131 application + 8 CI policy tests (35 instrumented), 9m09s, full Clevis/LUKS2 checks. Debug artifact 15310903985 expires 2026-12-02T12:43:23Z. Physical loopback, bind-only and positive TCP handshake owner-reported successful; idle TIMEOUT stage 0 errno 0 also owner-reported successful; manual Stop CANCELLED_OR_CHANGED stage 0 errno 0 also owner-reported successful; independent closure, background/network-change cancellation and alternate-interface rejection pending. This develop commit reconciles main while preserving the identity panel.
+main 3152820cc60ae26c1f29f71b99090a6669e83f53, exact tree 75c9bcb0d03fa477140fc86b5513311e236411ea. #25 run 46262979902 passed 131 application + 8 CI tests, 35 instrumented; post-merge 46263801502 success. Physical owner reports positive loopback, bind, handshake, idle timeout and Stop.
 
 ## Open work
-Develop includes experimental identity panel and local settings editor (port, exact trusted profiles, optional private IPv4 client allowlist). Explicit save confirmation; compare persisted canonical snapshot under store lock, reject stale/unavailable record. No DNS, no automatic reset or network activation. Six identity and eight settings action tests added since #25, next milestone expects 145 app tests (49 instrumentation) + 8 CI policy tests. No build yet for these increments.
+Grouped physical #25 campaign (owner report, 2026-11-29): tests 1–5, 7–8 OK: external port closure after Stop, timeout and accepted connection; cancellation on background and screen lock; no eligible Wi-Fi before start; successful Wi-Fi reconnection. Every Wi-Fi-off case transitions to mobile 5G, not total network loss. Test 6 Wi-Fi-to-5G with active listener returned FAILED (stage/errno not reported); expected CANCELLED_OR_CHANGED. Root cause and old-port closure in this transition unverified. Test 9 returned NO_ELIGIBLE_WIFI on 5G: correct fail-closed startup refusal but no proof of simultaneous-interface isolation or controlled alternate ingress route. Seven conforming, one anomaly, one inconclusive. No real recovery or personal identifiers.
+
+Develop includes debug identity/settings panels (14 new instrumented tests) and Wi-Fi failure evidence improvements: failure origin and observed revocation, preserve native errors even on revocation, report close errors on cancellation/timeout instead of masking them. Five new regression tests. Expected 150 app (54 instrumented) + 8 CI tests next milestone. Not compiled or qualified. Physical FAILED root cause unknown; not a proven fix.
 
 ## Decisions and risks
-Debug-only preferences and identity; no real disk binding/recovery. Settings snapshot CAS is process-local, not rollback protection; save confirmation warns about Clevis URL changes, network labels are not authentication. No permissions UI yet; foreground/network revocation remains unqualified. Do not disclose personal network identifiers in public issue. No per-commit CI on develop.
+5G-only refusal is not alternate-interface isolation. Never suppress errors to force passing cancellation. Total connectivity loss, exact cancellation latency and controlled alternate ingress unverified. No real recovery or disk binding. Settings CAS process-local. Group physical tests into next qualified APK campaign, no per-test requests or commits.
 
 ## Next actions
-1. Positive physical #25 handshake reported ACCEPTED_BOUND, stage 0, errno 0. Idle timeout reported TIMEOUT, stage 0, errno 0. Explicit Stop reported CANCELLED_OR_CHANGED, stage 0, errno 0. Remaining background/network change, external closure and negative ingress tests (docs/WIFI_LISTENER_DIAGNOSTIC.md); record sanitized results.
-2. Implement explicit network permission/readiness UI and integrate local configuration only in disabled mode; qualify coherent identity/settings/readiness milestone.
-3. Continue production descriptor ownership/revocation only with appropriate ingress evidence. Update issue #21 every cycle.
+1. Continue direct develop implementation: permissions/readiness UI and disabled-mode local config integration. Review and freeze one coherent next milestone for full CI.
+2. Next APK grouped tests: active Wi-Fi-to-5G transition with status/stage/errno/origin/revocation and external old-port check after Wi-Fi restoration; if feasible total connectivity loss and controlled simultaneous-interface route test; identity/settings UI and persistence.
+3. Production descriptor ownership/revocation gated by evidence. Keep recovery disabled; update issue #21 per cycle.
 
 ## Maintainer action
-Qualified #25 APK available: https://github.com/majhaw/TangKey/actions/runs/46262979902/artifacts/15310903985 . Positive handshake, idle timeout and explicit Stop complete. Verify old port refuses connections after Stop, then test background/network change; controlled alternate-interface rejection only with route evidence. Report status/stage/errno only. No routine merge approval needed.
+No immediate repeated tests required. Next physical campaign with qualified APK. If controlled alternate route unavailable, mark inconclusive.

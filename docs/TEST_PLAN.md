@@ -30,3 +30,6 @@ Identity-panel action-boundary tests (six, pending next milestone CI): refresh a
 
 
 Settings panel qualification (eight new instrumentation tests pending): canonical SSID/client round trip, null vs empty allowlist, invalid ports, invalid profiles, DNS/public/IPv6/duplicate client rejection, unavailable/read failure no write, failed write no retry, and actual isolated AtomicFile store compare-and-save refusing stale snapshots. UI confirmation and physical permission/service activation remain separate gates.
+
+
+Five pending regression cases: Wi-Fi loss after ready, native failure during revocation preserves error, stable native failure, listener exception during Wi-Fi loss, initial snapshot exception. Native close-error paths not forced on real hardware. Group physical transition/closure and controlled alternate-route checks with next APK.

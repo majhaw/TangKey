@@ -14,7 +14,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [x] Positive physical bounded Wi-Fi TCP handshake (#25 merged after 139 tests; owner reports ACCEPTED_BOUND stage 0 errno 0).
 - [x] Observe physical idle timeout (#25 owner reports TIMEOUT stage 0 errno 0; exact duration and external closure not independently measured).
 - [x] Observe physical manual Stop cancellation (#25 owner reports CANCELLED_OR_CHANGED stage 0 errno 0; external closure and latency not independently measured).
-- [ ] Qualify background/network-change cancellation, external closure and controlled alternate-interface rejection; then production ingress ownership/revocation and real protocol integration.
+- [x] Grouped #25 physical campaign: external closure after Stop/timeout/accept, background/lock cancellation, refusal without Wi-Fi and successful reconnection.
+- [ ] Investigate active Wi-Fi-to-5G transition FAILED (five new tests pending). Total loss and controlled alternate-interface isolation unverified; then production ingress ownership/revocation and real protocol integration.
 - [ ] Qualify debug identity status/provisioning panel and public thumbprints (implemented on develop; six action-boundary tests pending).
 - [ ] Qualify local server settings panel (port, trusted Wi-Fi profiles and optional IPv4 allowlist; eight tests pending).
 - [ ] Implement production service, permissions, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.

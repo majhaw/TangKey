@@ -109,7 +109,15 @@ internal fun VariantDiagnostics() {
                             endpoint.value = "$ip:$port"
                         }
                     }
-                    report = "Wi-Fi TCP status: ${result.status}\nStage: ${result.stage}; errno: ${result.errno}\nLAN recovery: disabled"
+                    report = buildString {
+                        appendLine("Wi-Fi TCP status: ${result.status}")
+                        appendLine("Stage: ${result.stage}; errno: ${result.errno}")
+                        if (result.status == WifiListenerDiagnostic.Status.FAILED) {
+                            appendLine("Failure origin: ${result.failureOrigin ?: "UNKNOWN"}")
+                            appendLine("Revocation observed: ${result.revocationObserved}")
+                        }
+                        append("LAN recovery: disabled")
+                    }
                 } catch (_: Exception) {
                     report = "Wi-Fi TCP diagnostic failed."
                 } catch (_: LinkageError) {

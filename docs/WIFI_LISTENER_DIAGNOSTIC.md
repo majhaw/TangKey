@@ -16,3 +16,8 @@ Owner-reported physical #25 idle listener test (2026-11-29): TIMEOUT, stage 0, e
 
 
 Owner-reported physical #25 explicit Stop test (2026-11-29): CANCELLED_OR_CHANGED, stage 0, errno 0, following the manual stop procedure. Expected cancellation status observed. External verification of old port closure, cancellation latency, background and network-change cancellation, and controlled alternate-interface rejection remain pending. No Tang recovery or personal network identifiers.
+
+
+Grouped physical #25 campaign (owner report, 2026-11-29): tests 1–5, 7–8 OK: external port closure after Stop, timeout and accepted connection; cancellation on background and screen lock; no eligible Wi-Fi before start; successful Wi-Fi reconnection. Every Wi-Fi-off case transitions to mobile 5G, not total network loss. Test 6 Wi-Fi-to-5G with active listener returned FAILED (stage/errno not reported); expected CANCELLED_OR_CHANGED. Root cause and old-port closure in this transition unverified. Test 9 returned NO_ELIGIBLE_WIFI on 5G: correct fail-closed startup refusal but no proof of simultaneous-interface isolation or controlled alternate ingress route. Seven conforming, one anomaly, one inconclusive. No real recovery or personal identifiers.
+
+Next diagnostic distinguishes failure origin and observed revocation; preserves native errors even if transition observed and reports close failure rather than nominal timeout/cancellation. Not a proven fix of the reported anomaly. Next APK: report sanitized status/stage/errno/origin/revocation and check old port after Wi-Fi restoration. For isolation, keep Wi-Fi listener active and establish a controlled alternate route to its bound address; 5G-only refusal is not equivalent. Batch remaining tests; no public exposure required.
