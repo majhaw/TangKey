@@ -11,10 +11,12 @@ android {
         }
     }
     buildToolsVersion = "37.0.0"
+    ndkVersion = "30.0.16248370"
     defaultConfig {
         applicationId = "io.github.majhaw.tangkey"
         minSdk = 29
         targetSdk = 37
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 1
         versionName = "0.1.0-alpha"
     }
@@ -24,6 +26,8 @@ android {
             versionNameSuffix = "-debug"
         }
     }
+    sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/jniLibs").get().asFile)
+    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
     buildFeatures {
         compose = true
     }
@@ -40,6 +44,9 @@ kotlin {
 }
 
 dependencies {
+    debugImplementation(project(":tang-core"))
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
@@ -51,4 +58,18 @@ dependencies {
 
 tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnitPlatform()
+}
+
+// Native sources are built only for the experimental debug variant.
+val buildExperimentalNative by tasks.registering(Exec::class) {
+    workingDir(rootProject.projectDir)
+    commandLine("bash", "tang-core/native/build-android.sh")
+    inputs.files(rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"))
+    outputs.dir(layout.buildDirectory.dir("generated/tangkey-native"))
+    // Do not reuse outputs after a toolchain change; the script verifies the source digest.
+    outputs.upToDateWhen { false }
+}
+
+tasks.matching { it.name == "preDebugBuild" }.configureEach {
+    dependsOn(buildExperimentalNative)
 }

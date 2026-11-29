@@ -82,3 +82,11 @@ cleanup:
     }
     return ret;
 }
+
+JNIEXPORT jstring JNICALL
+Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_versionNative(
+    JNIEnv *env, jobject self)
+{
+    (void)self;
+    return (*env)->NewStringUTF(env, OpenSSL_version(OPENSSL_VERSION));
+}

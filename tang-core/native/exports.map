@@ -1,0 +1,6 @@
+{
+    global:
+        Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_multiplyNative;
+        Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_versionNative;
+    local: *;
+};

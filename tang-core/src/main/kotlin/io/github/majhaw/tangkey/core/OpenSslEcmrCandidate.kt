@@ -2,7 +2,7 @@
 package io.github.majhaw.tangkey.core
 
 /**
- * Host qualification only. No native library is shipped in the Android APK.
+ * Experimental host and Android debug qualification only. Not a production provider.
  * Caller owns and must clear the private scalar buffer. No Java fallback.
  */
 object OpenSslEcmrCandidate {
@@ -15,5 +15,8 @@ object OpenSslEcmrCandidate {
         return PublicJwk.fromUncompressed(multiplyNative(privateScalar, request.uncompressed()))
     }
 
+    fun providerVersion(): String = versionNative()
+
+    private external fun versionNative(): String
     private external fun multiplyNative(scalar: ByteArray, point: ByteArray): ByteArray
 }
