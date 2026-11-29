@@ -41,3 +41,5 @@ No root, paid services or unqualified LAN recovery. See DEVELOPMENT_STATE.md and
 - [ ] Confirm #28 physical corrections and readiness/closure via PHYSICAL_QUALIFICATION_28.md.
 
 - [ ] Qualify backup workflow/action boundary (eight tests pending): verified archive, independent credential confirmation, public preview and explicit pristine restore. Secure actual UI and document picker still pending.
+
+- [ ] Qualify debug secure export screen (four additional action tests pending), then implement authenticated restore UI and grouped physical provider/lifecycle campaign.

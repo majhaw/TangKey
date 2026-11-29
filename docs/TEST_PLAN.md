@@ -71,3 +71,6 @@ Backup workflow tests (eight pending): canonical credential codec, no display be
 
 
 Three additional tests pending: concurrent close while write blocks clears credential and disallows late success, expiry during write denies display, actual Keystore-backed V2 store stale export rejection plus authenticated preview/full-ring restore into separate pristine namespace. Total 107 instrumentation expected in later milestone.
+
+
+Secure export increment: four instrumented action tests cover bounded single-use keypad, erase/clear, stale worker rejection and attached-session cancellation. Physical checks still required: picker cancellation and return, exact snapshot, verified output, wrong/correct re-entry, screen lock/background/configuration change, expiry and blocked provider cancellation; verify no secret in recents, autofill, IME, clipboard or saved state. No UI instrumentation or CI execution claimed yet.
