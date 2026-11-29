@@ -85,21 +85,21 @@ internal class AndroidIdentityStore(
     }
 
     /** Explicit provisioning, always V1; interrupted attempts leave evidence. */
-    fun initialize(): IdentityState.Ready = synchronized(lock) {
+    fun initialize(): IdentityState.Ready = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         safe {
             check(unlocked() && empty())
             reserve()
             val payload = IdentityMaterial.generate()
             try { persistReserved(payload, false) } finally { payload.fill(0) }
         }
-    }
+    } }
 
     /** Repository-only experiment. No UI or live service may call this yet.
      * Exact expected public snapshot prevents a stale operator from rotating.
      * Existing wrapping key and marker are retained; all generations are written
      * as one authenticated record. Never delete a generation to make room.
      */
-    fun rotate(confirmed: Boolean, expected: IdentityState.Ready): IdentityState.Ready = synchronized(lock) {
+    fun rotate(confirmed: Boolean, expected: IdentityState.Ready): IdentityState.Ready = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         check(confirmed)
         safe {
             withRecord { payload, ring, key ->
@@ -115,7 +115,7 @@ internal class AndroidIdentityStore(
                 } finally { prior.fill(0) }
             }
         }
-    }
+    } }
 
     /**
      * Future rotation action boundary; not connected to the UI or server.
@@ -126,7 +126,7 @@ internal class AndroidIdentityStore(
      */
     fun rotateWithVerifiedBackup(confirmed: Boolean, recoveryAcknowledged: Boolean,
                                  expected: IdentityState.Ready, envelope: ByteArray,
-                                 credential: ByteArray): IdentityState.Ready = synchronized(lock) {
+                                 credential: ByteArray): IdentityState.Ready = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         check(confirmed && recoveryAcknowledged)
         safe {
             check(unlocked())
@@ -144,7 +144,7 @@ internal class AndroidIdentityStore(
                 rotate(true, expected)
             } finally { backup.fill(0) }
         }
-    }
+    } }
 
     /**
      * Explicit debug-only deletion of the entire reviewed, readable identity.
@@ -153,7 +153,7 @@ internal class AndroidIdentityStore(
      * leaves evidence and denies provisioning. No recursive deletion of unknown files.
      */
     fun resetExperimental(confirmed: Boolean, expected: IdentityState.Ready): IdentityState =
-        synchronized(lock) {
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
             check(confirmed)
             safe {
                 check(unlocked())
@@ -173,7 +173,7 @@ internal class AndroidIdentityStore(
                 check(empty())
                 IdentityState.Uninitialized
             }
-        }
+        } }
 
     /** Export all generations, never a lossy active-only backup. */
     fun exportBackup(confirmed: Boolean): EncryptedIdentityBackup =
@@ -194,7 +194,7 @@ internal class AndroidIdentityStore(
 
     /** Authenticate and validate before reserving a completely pristine store. */
     fun restoreBackup(confirmed: Boolean, envelope: ByteArray, credential: ByteArray): IdentityState.Ready =
-        synchronized(lock) {
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
             check(confirmed)
             safe {
                 check(unlocked() && empty())
@@ -206,7 +206,7 @@ internal class AndroidIdentityStore(
                     persistReserved(payload, ring)
                 } finally { payload.fill(0) }
             }
-        }
+        } }
 
     private fun reserve() {
         check(unlocked() && empty())

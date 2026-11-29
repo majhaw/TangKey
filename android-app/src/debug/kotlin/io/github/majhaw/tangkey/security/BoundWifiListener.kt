@@ -26,7 +26,8 @@ internal class BoundWifiListener private constructor(
     private val binding: RecoveryBinding,
     override val localPort: Int,
     keys: TangKeyOperations,
-    budget: RecoveryBudget
+    budget: RecoveryBudget,
+    private val serviceCurrent: () -> Boolean
 ) : ManagedRecoveryListener {
     override val localAddress: Inet4Address get() = binding.localAddress
     private val dispatcher = BoundTangDispatcher(policy, binding, keys, budget)
@@ -61,7 +62,7 @@ internal class BoundWifiListener private constructor(
     }
 
     private fun current(): Boolean {
-        if (cancelled.get()) return false
+        if (cancelled.get() || !serviceCurrent()) return false
         val valid = try { policy.bindingCurrent(binding) }
             catch (_: Exception) { false }
             catch (_: LinkageError) { false }
@@ -170,6 +171,8 @@ internal class BoundWifiListener private constructor(
     }, "TangKey-bound-io").apply { isDaemon = true }
 
     /** True only while the exact native listener is alive and not revoked. */
+    override fun healthy(): Boolean = isListening()
+
     fun isListening(): Boolean = listening.get() && !cancelled.get() && io.isAlive
 
     override fun close() {
@@ -186,10 +189,11 @@ internal class BoundWifiListener private constructor(
             ThreadPoolExecutor.AbortPolicy())
 
         fun open(policy: RecoveryAuthorization, binding: RecoveryBinding, port: Int,
-                 keys: TangKeyOperations, budget: RecoveryBudget): BoundWifiListener {
+                 keys: TangKeyOperations, budget: RecoveryBudget,
+                 serviceCurrent: () -> Boolean): BoundWifiListener {
             require(port in 1024..65535 && binding.interfaceName != null)
             check(policy.bindingCurrent(binding))
-            val listener = BoundWifiListener(policy, binding, port, keys, budget)
+            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent)
             check(owner.compareAndSet(null, listener)) { "Native listener already owned or closure uncertain" }
             try {
                 listener.io.start()

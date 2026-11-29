@@ -13,7 +13,7 @@ sealed interface SettingsState {
 }
 
 /** Credential-protected, no-backup preferences. Never activates a policy on read. */
-internal class AndroidSettingsStore(context: Context, namespace: String = "primary") {
+internal class AndroidSettingsStore(context: Context, private val namespace: String = "primary") {
     init { require(namespace.matches(Regex("[a-z0-9-]{1,64}"))) }
     private val app = context.applicationContext.also {
         require(!context.isDeviceProtectedStorage && !it.isDeviceProtectedStorage)
@@ -32,7 +32,7 @@ internal class AndroidSettingsStore(context: Context, namespace: String = "prima
     }
 
     /** An unavailable record is not silently replaced; explicit reset is a separate UI operation. */
-    fun save(settings: ServerSettings): Boolean = synchronized(lock) {
+    fun save(settings: ServerSettings): Boolean = try { RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         try {
             if (!unlocked() || load() == SettingsState.Unavailable) return@synchronized false
             val bytes = ServerSettingsCodec.encode(settings)
@@ -46,12 +46,12 @@ internal class AndroidSettingsStore(context: Context, namespace: String = "prima
             }
             readBounded().contentEquals(bytes)
         } catch (_: Exception) { false }
-    }
+    } } } catch (_: Exception) { false }
 
     /** Compare the complete persisted snapshot under the same process-wide lock.
      * No stale editor can overwrite a changed trust policy or unavailable record.
      */
-    fun saveIfCurrent(expected: SettingsState, settings: ServerSettings): Boolean = synchronized(lock) {
+    fun saveIfCurrent(expected: SettingsState, settings: ServerSettings): Boolean = try { RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         try {
             val current = load()
             val matches = when (expected) {
@@ -63,7 +63,7 @@ internal class AndroidSettingsStore(context: Context, namespace: String = "prima
             }
             matches && save(settings)
         } catch (_: Exception) { false }
-    }
+    } } } catch (_: Exception) { false }
 
     private fun readBounded(): ByteArray = file.openRead().use { input ->
         val buffer = ByteArray(ServerSettingsCodec.MAX_BYTES + 1)
