@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import android.os.Build
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import io.github.majhaw.tangkey.security.IngressCapabilityProbe
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** User-initiated local diagnostics only. No keys, permissions or LAN listener. */
+@Composable
+internal fun VariantDiagnostics() {
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var report by remember { mutableStateOf<String?>(null) }
+
+    Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
+    Text("Experimental loopback test only. No LAN recovery is enabled.")
+    Button(enabled = !running, onClick = {
+        running = true
+        report = null
+        scope.launch {
+            try {
+                report = withContext(Dispatchers.IO) {
+                    val result = try {
+                        IngressCapabilityProbe.probeLoopback()
+                    } catch (_: Exception) {
+                        null
+                    } catch (_: LinkageError) {
+                        null
+                    }
+                    probeReport(result, Build.VERSION.SDK_INT,
+                        Build.SUPPORTED_ABIS.joinToString(","),
+                        System.getProperty("os.version") ?: "unknown")
+                }
+            } finally {
+                running = false
+            }
+        }
+    }) {
+        Text(if (running) "Running local test..." else "Run local interface test")
+    }
+    report?.let { value ->
+        SelectionContainer { Text(value) }
+    }
+}
+
+internal fun probeReport(
+    result: IngressCapabilityProbe.Result?, sdk: Int, abis: String, kernel: String
+): String = buildString {
+    appendLine("Android API: $sdk")
+    appendLine("Supported ABIs: $abis")
+    appendLine("Kernel: $kernel")
+    if (result == null) {
+        appendLine("Status: FAILED (diagnostic could not run)")
+    } else {
+        appendLine("Status: ${result.status}")
+        appendLine("Stage: ${result.stage}; errno: ${result.errno}")
+    }
+    append("LAN recovery: disabled (diagnostic only)")
+}
