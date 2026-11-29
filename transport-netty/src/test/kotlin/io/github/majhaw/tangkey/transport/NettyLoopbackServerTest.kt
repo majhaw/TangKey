@@ -6,6 +6,9 @@ import io.github.majhaw.tangkey.server.TangKeyOperations
 import io.github.majhaw.tangkey.server.TangProtocol
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
@@ -87,6 +90,57 @@ class NettyLoopbackServerTest {
             status(request(server, "GET /" + "x".repeat(300) + " HTTP/1.1\r\nHost: localhost\r\n\r\n"), 400)
             status(request(server, "GET /adv HTTP/1.1\r\nHost: localhost\r\nX-Long: " + "x".repeat(8300) + "\r\n\r\n"), 400)
             assertEquals(0, calls.get())
+        }
+    }
+
+    @Test fun saturatedWorkersRejectWithoutBlockingIoLoop() {
+        val entered = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val slow = TangProtocol(object : TangKeyOperations {
+            override fun advertisement(signingKid: String?): String {
+                entered.countDown()
+                check(release.await(4, TimeUnit.SECONDS))
+                return "{}"
+            }
+            override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? = null
+        })
+        val clients = Executors.newFixedThreadPool(2)
+        try {
+            NettyLoopbackServer.start(slow).use { server ->
+                val first = clients.submit<String> { request(server, get) }
+                val second = clients.submit<String> { request(server, get) }
+                try {
+                    assertTrue(entered.await(2, TimeUnit.SECONDS))
+                    status(request(server, get), 503)
+                } finally { release.countDown() }
+                status(first.get(5, TimeUnit.SECONDS), 200)
+                status(second.get(5, TimeUnit.SECONDS), 200)
+            }
+        } finally { clients.shutdownNow() }
+    }
+
+    @Test fun deadlineClosesSocketWhileBackendIsBlocked() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val slow = TangProtocol(object : TangKeyOperations {
+            override fun advertisement(signingKid: String?): String {
+                entered.countDown()
+                check(release.await(12, TimeUnit.SECONDS))
+                return "{}"
+            }
+            override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? = null
+        })
+        NettyLoopbackServer.start(slow).use { server ->
+            try {
+                Socket().use { socket ->
+                    socket.connect(server.localAddress, 2000)
+                    socket.soTimeout = 8000
+                    socket.getOutputStream().write(get.toByteArray(Charsets.US_ASCII))
+                    socket.getOutputStream().flush()
+                    assertTrue(entered.await(2, TimeUnit.SECONDS))
+                    assertEquals(-1, socket.getInputStream().read())
+                }
+            } finally { release.countDown() }
         }
     }
 

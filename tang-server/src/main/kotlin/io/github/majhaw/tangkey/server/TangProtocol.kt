@@ -65,8 +65,8 @@ class RecoveryBudget(
 
 /**
  * Transport-neutral Tang HTTP semantics. Default policy denies all recoveries.
- * The synchronous emit callback must commit the response immediately; do not
- * queue a successful recovery response for later transmission.
+ * Synchronous dispatch emits immediately. Asynchronous transports must use
+ * dispatchGuarded and recheck its delivery guard just before writing.
  */
 class TangProtocol(
     private val keys: TangKeyOperations,
@@ -76,7 +76,19 @@ class TangProtocol(
     private val kidPattern = Regex("[A-Za-z0-9_-]{43}")
     private val recoveryType = Regex("application/jwk\\+json(?:\\s*;\\s*charset\\s*=\\s*utf-8)?", RegexOption.IGNORE_CASE)
 
-    fun dispatch(request: TangRequest, emit: (TangResponse) -> Unit) {
+    fun dispatch(request: TangRequest, emit: (TangResponse) -> Unit) =
+        dispatchGuarded(request) { response, current ->
+            if (current()) emit(response) else emit(TangResponse(403))
+        }
+
+    /**
+     * The delivery guard for a successful recovery captures the original policy
+     * permit. A transport crossing execution contexts MUST invoke the guard
+     * immediately before writing; false means discard the response entirely.
+     * The guard is not a credential and must not be serialized or cached.
+     */
+    fun dispatchGuarded(request: TangRequest, deliver: (TangResponse, () -> Boolean) -> Unit) {
+        val emit: (TangResponse) -> Unit = { response -> deliver(response) { true } }
         val path = request.rawPath
         if (path.length > 128 || '?' in path || '#' in path || '%' in path) {
             emit(TangResponse(400)); return
@@ -124,7 +136,7 @@ class TangProtocol(
             val body = recovered.exchangeJson().toByteArray(Charsets.UTF_8)
             // Revocation after crypto must discard the result, never disclose it.
             if (!current(request.peer, permit)) { emit(TangResponse(403)); return }
-            emit(TangResponse(200, "application/jwk+json", body))
+            deliver(TangResponse(200, "application/jwk+json", body)) { current(request.peer, permit) }
         } finally {
             budget.release()
         }
