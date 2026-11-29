@@ -48,10 +48,10 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   )
   lib="$stage/jniLibs/$abi/libtangkey_ecmr.so"
   "$toolchain/$cc" -std=c17 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
-    -fstack-protector-strong -D_FORTIFY_SOURCE=2 -shared \
+ -fstack-protector-strong -D_FORTIFY_SOURCE=2 -shared \
     -I"$src/include" "$repo/tang-core/native/ecmr_jni.c" "$src/libcrypto.a" \
     -Wl,--exclude-libs,ALL -Wl,--version-script="$repo/tang-core/native/exports.map" \
-    -Wl,-z,relro,-z,now,-z,max-page-size=16384,--no-undefined \
+ -Wl,-z,relro,-z,now,-z,max-page-size=16384,--no-undefined \
     -Wl,-soname,libtangkey_ecmr.so -ldl -lm -o "$lib"
   "$toolchain/llvm-readelf" -lW "$lib" | gawk '$1=="LOAD" {n++; if (strtonum($NF)<16384) bad=1} END {exit (n==0 || bad)}'
   "$toolchain/llvm-readelf" -dW "$lib" > "$work/dynamic-$abi.txt"
@@ -64,6 +64,35 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   awk '{print $NF}' "$work/exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_(multiplyNative|versionNative)$' > "$work/unexpected-$abi.txt" || true
   test ! -s "$work/unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$lib"
+  probe="$stage/jniLibs/$abi/libtangkey_ingress_probe.so"
+  "$toolchain/$cc" -std=c17 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+ -fstack-protector-strong -D_FORTIFY_SOURCE=2 -shared \
+ "$repo/tang-core/native/ingress_probe.c" \
+ -Wl,--version-script="$repo/tang-core/native/ingress_exports.map" \
+ -Wl,-z,relro,-z,now,-z,max-page-size=16384,--no-undefined \
+    -Wl,-soname,libtangkey_ingress_probe.so -o "$probe"
+  "$toolchain/llvm-readelf" -lW "$probe" | gawk '$1=="LOAD" {n++; if (strtonum($NF)<16384) bad=1} END {exit (n==0 || bad)}'
+  "$toolchain/llvm-nm" -D --defined-only "$probe" > "$work/probe-exports-$abi.txt"
+  grep -q 'Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative "$stage/assets/licenses/OpenSSL-LICENSE.txt"
+  echo "Verified native ABI: $abi"
+  rm -rf "$src"
+done
+printf '%s\n' 'OpenSSL 4.1.0 (Apache-2.0)' "Source: $base/openssl-4.1.0.tar.gz" 'SHA-256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd' 'TangKey source and build instructions: https://github.com/majhaw/TangKey' > "$stage/assets/licenses/OpenSSL-SOURCE.txt"
+rm -rf "$out"
+mkdir -p "$(dirname "$out")"
+mv "$stage" "$out"
+ "$work/probe-exports-$abi.txt"
+  awk '{print $NF}' "$work/probe-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeLoopbackNative "$stage/assets/licenses/OpenSSL-LICENSE.txt"
+  echo "Verified native ABI: $abi"
+  rm -rf "$src"
+done
+printf '%s\n' 'OpenSSL 4.1.0 (Apache-2.0)' "Source: $base/openssl-4.1.0.tar.gz" 'SHA-256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd' 'TangKey source and build instructions: https://github.com/majhaw/TangKey' > "$stage/assets/licenses/OpenSSL-SOURCE.txt"
+rm -rf "$out"
+mkdir -p "$(dirname "$out")"
+mv "$stage" "$out"
+ > "$work/probe-unexpected-$abi.txt" || true
+  test ! -s "$work/probe-unexpected-$abi.txt"
+  "$toolchain/llvm-strip" --strip-unneeded "$probe"
   cp "$src/LICENSE.txt" "$stage/assets/licenses/OpenSSL-LICENSE.txt"
   echo "Verified native ABI: $abi"
   rm -rf "$src"

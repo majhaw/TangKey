@@ -48,9 +48,11 @@ done
 "$adb" shell input keyevent 82 || true
 "$adb" install -r android-app/build/outputs/apk/debug/android-app-debug.apk
 "$adb" install -r android-app/build/outputs/apk/androidTest/debug/android-app-debug-androidTest.apk
-timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest \
+timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IngressCapabilityTest \
   io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tangkey-instrumentation.txt"
-grep -Eq '^OK \(8 tests\)' "$RUNNER_TEMP/tangkey-instrumentation.txt"
+grep -Eq '^OK \(9 tests\)' "$RUNNER_TEMP/tangkey-instrumentation.txt"
+"$adb" logcat -d -s TangKeyIngress:I '*:S' | tee "$RUNNER_TEMP/tangkey-ingress-probe.txt"
+grep -Eq 'status=(LOOPBACK_INHERITED|UNAVAILABLE) stage=[0-9]+ errno=[0-9]+' "$RUNNER_TEMP/tangkey-ingress-probe.txt"
 timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.IdentityStoreTest \
   io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tangkey-identity-tests.txt"
 grep -Eq '^OK \(9 tests\)' "$RUNNER_TEMP/tangkey-identity-tests.txt"

@@ -96,6 +96,10 @@ jobs:
           with zipfile.ZipFile('android-app/build/outputs/apk/debug/android-app-debug.apk') as apk:
               actual = {n for n in apk.namelist() if n.startswith('lib/') and n.endswith('/libtangkey_ecmr.so')}
               expected = {'lib/' + a + '/libtangkey_ecmr.so' for a in ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86')}
+              probe = {n for n in apk.namelist() if n.startswith('lib/') and n.endswith('/libtangkey_ingress_probe.so')}
+              expected_probe = {'lib/' + a + '/libtangkey_ingress_probe.so' for a in ('arm64-v8a', 'armeabi-v7a', 'x86_64', 'x86')}
+              if probe != expected_probe:
+                  raise SystemExit(f'Ingress probe library set mismatch: {probe}')
               if actual != expected:
                   raise SystemExit(f'Native library set mismatch: {actual}')
               for n in ('assets/licenses/OpenSSL-LICENSE.txt', 'assets/licenses/OpenSSL-SOURCE.txt'):
