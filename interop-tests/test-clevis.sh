@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-only
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+# Resolve the official distribution image to an immutable digest for this test.
+# Record digest and package versions; security updates intentionally follow Trixie.
+docker pull debian:13-slim
+base="$(docker image inspect --format '{{index .RepoDigests 0}}' debian:13-slim)"
+[[ "$base" =~ @sha256:[a-f0-9]{64}$ ]]
+echo "Debian reference image: $base"
+docker build --build-arg "BASE=$base" --tag tangkey-clevis-interop:local interop-tests
+work="$(mktemp -d)"
+pid=
+trap 'if [[ -n "$pid" ]]; then kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true; fi; cat "$work/server.log" 2>/dev/null || true; rm -rf "$work"' EXIT
+export JAVA_OPTS="--enable-native-access=ALL-UNNAMED -Djava.library.path=$repo/tang-core/build/native -Dsun.net.httpserver.maxReqTime=5 -Dsun.net.httpserver.maxRspTime=5 -Dsun.net.httpserver.maxReqHeaders=32 -Dsun.net.httpserver.maxReqHeaderSize=8192 -Djdk.httpserver.maxConnections=16"
+interop-tests/build/install/interop-tests/bin/interop-tests > "$work/server.log" 2>&1 &
+pid=$!
+for ((i=0;i<30;i++)); do
+    kill -0 "$pid" || exit 1
+    if grep -q '^EXCHANGE_KID=' "$work/server.log" && curl -fsS --max-time 2 http://127.0.0.1:9090/adv >/dev/null; then break; fi
+    sleep 1
+done
+signing="$(sed -n 's/^SIGNING_KID=//p' "$work/server.log")"
+exchange="$(sed -n 's/^EXCHANGE_KID=//p' "$work/server.log")"
+[[ "$signing" =~ ^[A-Za-z0-9_-]{43}$ && "$exchange" =~ ^[A-Za-z0-9_-]{43}$ ]]
+# The isolated CI runner is the only host; no mounts, no added capabilities.
+timeout 120 docker run --rm --network host --cap-drop ALL --security-opt no-new-privileges \
+    -e "SIGNING_KID=$signing" -e "EXCHANGE_KID=$exchange" tangkey-clevis-interop:local
