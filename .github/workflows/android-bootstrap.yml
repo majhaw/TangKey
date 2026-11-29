@@ -4,10 +4,14 @@ on:
     branches: [main, ci/android-bootstrap]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
+  actions: read
+  pull-requests: read
 
 concurrency:
   group: android-bootstrap-${{ github.ref }}
@@ -21,12 +25,32 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify development continuity
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash .github/scripts/check-development-continuity.sh "$BASE_SHA" "$HEAD_SHA"
+      - name: Test CI qualification policy
+        run: python3 .github/scripts/test_ci_qualification.py
+      - name: Plan qualification
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/ci_qualification.py
+      - name: Verify documentation changes
+        run: echo 'Changed Markdown validated during qualification planning.'
       - name: Set up Java 25 LTS
+        if: steps.plan.outputs.mode == 'full'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '25'
+          cache: gradle
       - name: Install Android SDK components
+        if: steps.plan.outputs.mode == 'full'
         run: |
           SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
@@ -36,6 +60,7 @@ jobs:
           grep -E "platforms;android-(36|37)|build-tools;(36|37)\." "$RUNNER_TEMP/android-sdk-packages.txt" || true
           "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1" "build-tools;37.0.0" "ndk;30.0.16248370" "platform-tools" "emulator" "system-images;android-29;google_apis;x86_64"
       - name: Download and verify Gradle
+        if: steps.plan.outputs.mode == 'full'
         shell: bash
         run: |
           curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' https://services.gradle.org/distributions/gradle-9.7.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
@@ -43,19 +68,23 @@ jobs:
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/gradle-9.7.0/bin" >> "$GITHUB_PATH"
       - name: Prepare host cryptographic interoperability tools
+        if: steps.plan.outputs.mode == 'full'
         run: |
           bash .github/scripts/install-host-tools.sh
           openssl version -a
           dpkg-query -W libssl-dev jose
           bash tang-core/native/build-host.sh
       - name: Verify HTTP protocol and Debian 13 Clevis interoperability
+        if: steps.plan.outputs.mode == 'full'
         run: |
-          gradle --no-daemon --stacktrace :tang-server:test :security:test :transport-netty:test :interop-tests:installDist
+          gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :interop-tests:installDist
           bash interop-tests/test-clevis.sh
           TANGKEY_HTTP_ENGINE=netty bash interop-tests/test-clevis.sh
       - name: Run unit tests, lint and debug build
-        run: gradle --no-daemon --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest
+        if: steps.plan.outputs.mode == 'full'
+        run: gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest
       - name: Verify that unit tests executed
+        if: steps.plan.outputs.mode == 'full'
         run: |
           python3 - <<'PY'
           import glob
@@ -88,6 +117,7 @@ jobs:
           print(f'Executed transport tests: {transport_count}')
           PY
       - name: Verify APK native libraries and alignment
+        if: steps.plan.outputs.mode == 'full'
         run: |
           APK=android-app/build/outputs/apk/debug/android-app-debug.apk
           "$ANDROID_HOME/build-tools/37.0.0/zipalign" -c -P 16 -v 4 "$APK"
@@ -123,8 +153,10 @@ jobs:
               print('All four ABI libraries and attribution verified')
           PY
       - name: Run Android API 29 instrumentation smoke tests
+        if: steps.plan.outputs.mode == 'full'
         run: bash tang-core/native/test-android.sh
       - name: Verify debug APK and checksum
+        if: steps.plan.outputs.mode == 'full'
         run: |
           mkdir -p artifacts
           cp android-app/build/outputs/apk/debug/android-app-debug.apk artifacts/TangKey-bootstrap-debug.apk
@@ -132,9 +164,13 @@ jobs:
           cd artifacts
           sha256sum TangKey-bootstrap-debug.apk > SHA256SUMS.txt
       - name: Upload debug APK
+        if: steps.plan.outputs.mode == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tangkey-bootstrap-debug
           path: artifacts/
           if-no-files-found: error
           retention-days: 3
+      - name: Qualified ${{ steps.plan.outputs.mode }} tree ${{ steps.plan.outputs.tree }}
+        if: github.event_name == 'pull_request' && (steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'docs')
+        run: echo 'Qualification completed for the checked-out tree.'
