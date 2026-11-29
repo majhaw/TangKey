@@ -63,3 +63,6 @@ Develop adds eight readiness tests for missing prerequisites/settings/identity, 
 
 
 Frozen #26 qualifies 158 application (62 instrumentation) and 8 CI policy tests, pending. Separate develop activity history adds six instrumented tests, expected 164 application (68 instrumentation) + 8 CI tests on later milestone. No new pass claimed.
+
+
+Develop encrypted backup/restore boundary adds seven instrumentation tests (pending); expected 171 app (75 instrumented) + 8 CI policy tests, including six earlier journal tests. No new execution claimed. Existing #26 snapshot unchanged. Physical file handling, interrupted restore, migration, key rotation and external credential recovery remain open.

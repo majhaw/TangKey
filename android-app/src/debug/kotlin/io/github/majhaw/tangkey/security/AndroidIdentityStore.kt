@@ -73,40 +73,71 @@ internal class AndroidIdentityStore(
         } catch (_: Exception) { IdentityState.Unavailable }
     }
 
-    /** Explicit, single-use provisioning. A failed attempt leaves evidence and requires recovery. */
+    /** Explicit, single-use provisioning. A failed attempt leaves durable evidence. */
     fun initialize(): IdentityState.Ready = synchronized(lock) {
         try {
             check(unlocked() && empty())
-            check(directory.mkdir())
-            write(marker, MAGIC)
-            check(read(marker, MAGIC.size).contentEquals(MAGIC))
-            val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
-            generator.init(KeyGenParameterSpec.Builder(alias,
-                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setKeySize(256)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .setRandomizedEncryptionRequired(true)
-                .setUserAuthenticationRequired(false)
-                .build())
-            val key = generator.generateKey()
-            hardwareBacked(key)
+            reserve()
             val payload = IdentityMaterial.generate()
-            try {
-                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-                cipher.init(Cipher.ENCRYPT_MODE, key)
-                cipher.updateAAD(MAGIC)
-                cipher.updateAAD(aad)
-                val iv = cipher.iv
-                check(iv.size == IV_SIZE)
-                val ciphertext = cipher.doFinal(payload)
-                check(ciphertext.size == IdentityMaterial.SIZE + TAG_SIZE)
-                write(record, MAGIC + iv + ciphertext)
-                val ready = state() as? IdentityState.Ready ?: throw IdentityUnavailableException()
-                check(ready.identity == IdentityMaterial.metadata(payload))
-                ready
-            } finally { payload.fill(0) }
+            try { persistReserved(payload) } finally { payload.fill(0) }
         } catch (_: Exception) { throw IdentityUnavailableException() }
+    }
+
+    /** Debug-only explicit export; no file or credential is persisted here. */
+    fun exportBackup(confirmed: Boolean): EncryptedIdentityBackup = synchronized(lock) {
+        check(confirmed)
+        safe { withPayload { payload, _ -> IdentityBackup.seal(payload) } }
+    }
+
+    /** Only a completely pristine store can be restored. Authenticate and validate
+     * before creating the marker or alias. Never overwrite or repair an identity.
+     */
+    fun restoreBackup(confirmed: Boolean, envelope: ByteArray, credential: ByteArray): IdentityState.Ready =
+        synchronized(lock) {
+            check(confirmed)
+            try {
+                check(unlocked() && empty())
+                val payload = IdentityBackup.open(envelope, credential)
+                try {
+                    reserve()
+                    persistReserved(payload)
+                } finally { payload.fill(0) }
+            } catch (_: Exception) { throw IdentityUnavailableException() }
+        }
+
+    private fun reserve() {
+        check(unlocked() && empty())
+        check(directory.mkdir())
+        write(marker, MAGIC)
+        check(read(marker, MAGIC.size).contentEquals(MAGIC))
+    }
+
+    private fun persistReserved(payload: ByteArray): IdentityState.Ready {
+        val expected = IdentityMaterial.metadata(payload)
+        check(unlocked() && !keyStore().containsAlias(alias))
+        val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
+        generator.init(KeyGenParameterSpec.Builder(alias,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            .setKeySize(256)
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setRandomizedEncryptionRequired(true)
+            .setUserAuthenticationRequired(false)
+            .build())
+        val key = generator.generateKey()
+        hardwareBacked(key)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(MAGIC)
+        cipher.updateAAD(aad)
+        val iv = cipher.iv
+        check(iv.size == IV_SIZE)
+        val ciphertext = cipher.doFinal(payload)
+        check(ciphertext.size == IdentityMaterial.SIZE + TAG_SIZE)
+        write(record, MAGIC + iv + ciphertext)
+        val ready = state() as? IdentityState.Ready ?: throw IdentityUnavailableException()
+        check(ready.identity == expected)
+        return ready
     }
 
     override fun advertisement(signingKid: String?): String? = synchronized(lock) {

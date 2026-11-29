@@ -39,3 +39,6 @@ Readiness tests (eight pending) cover each missing permission, missing/unavailab
 
 
 Activity journal qualification (six new instrumentation tests pending on develop): new/clear, newest-first relative time, bounded eviction, previous immutable snapshot, concurrent writes with bounded capacity, new instance starts empty. UI clear and process death remain physical checks. No persistent audit claim.
+
+
+Encrypted backup boundary tests (seven pending): authenticated round trip and independent random credentials, wrong credential and header/IV/ciphertext/tag tamper, malformed size and inconsistent identity, caller credential clearing, restored public identity and same recovery result under new Keystore, wrong credential leaves pristine target and initialized target unchanged, confirmation and unavailable store denial. No public file workflow or crash/reboot/rotation qualification yet.

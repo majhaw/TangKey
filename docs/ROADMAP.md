@@ -20,7 +20,8 @@ Status labels distinguish merged experimental components from production qualifi
 - [ ] Qualify local server settings panel (port, trusted Wi-Fi profiles and optional IPv4 allowlist; eight tests pending).
 - [ ] Qualify debug permissions and network readiness preflight (frozen #26, eight tests pending; no network activation).
 - [ ] Qualify volatile local activity history (implemented separately on develop, six tests pending).
-- [ ] Implement production service, notifications, optional biometric approval, key rotation, encrypted export/import and English UI.
+- [ ] Qualify encrypted single-identity backup/restore repository boundary (develop, seven tests pending); design explicit file/credential handling and versioned rotation before enabling UI.
+- [ ] Implement production service, notifications, optional biometric approval, key rotation, encrypted export/import UI and English UI.
 - [ ] Qualify security, dependency provenance, SBOM, release packaging and hardware behavior.
 - [ ] Validate physical Android and Raspberry Pi 5 / Trixie, actual LUKS boot and fallback.
 - [ ] Isolated production signing and release only after acceptance and explicit approval.
