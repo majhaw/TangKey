@@ -4,6 +4,8 @@ package io.github.majhaw.tangkey
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -31,13 +33,14 @@ class MainActivity : ComponentActivity() {
 private fun BootstrapScreen() {
     Scaffold { padding ->
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding).padding(24.dp),
+            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
             Text(stringResource(R.string.bootstrap_status))
             Text(stringResource(R.string.default_port, ServerDefaults.PORT))
             Text(stringResource(R.string.bootstrap_warning), color = MaterialTheme.colorScheme.error)
+            VariantDiagnostics()
         }
     }
 }
