@@ -15,3 +15,5 @@ dependencyResolutionManagement {
 rootProject.name = "TangKey"
 include(":android-app")
 include(":tang-core")
+include(":tang-server")
+include(":interop-tests")
