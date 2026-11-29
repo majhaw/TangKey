@@ -56,6 +56,7 @@ internal fun VariantDiagnostics() {
         }
     }
 
+    RecoveryServicePanel()
     IdentityPanel()
     Button(onClick = { context.startActivity(Intent(context, SecureBackupActivity::class.java)) }) {
         Text("Open secure identity backup")
@@ -63,7 +64,7 @@ internal fun VariantDiagnostics() {
     SettingsPanel()
     NetworkReadinessPanel()
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
-    Text("Experimental diagnostics only. No LAN recovery is enabled.")
+    Text("These diagnostics do not serve recovery requests. Use the separate recovery service controls.")
     Button(enabled = !running, onClick = {
         running = true
         report = null

@@ -132,5 +132,5 @@ internal fun NetworkReadinessPanel() {
     }) { Text(if (busy) "Checking..." else "Check server readiness") }
     result?.let { Text("Last preflight: ${it.name}") }
     message?.let { Text(it) }
-    Text("Recovery disabled. A successful preflight is not authorization or proof of ingress isolation.")
+    Text("This preflight never enables recovery or proves ingress isolation.")
 }

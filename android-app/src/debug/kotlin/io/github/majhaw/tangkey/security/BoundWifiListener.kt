@@ -184,6 +184,7 @@ internal class BoundWifiListener private constructor(
 
     companion object {
         private val owner = AtomicReference<BoundWifiListener?>(null)
+        fun ownerClear(): Boolean = owner.get() == null
         private val workers = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,
             SynchronousQueue<Runnable>(), { work -> Thread(work, "TangKey-bound-crypto").apply { isDaemon = true } },
             ThreadPoolExecutor.AbortPolicy())

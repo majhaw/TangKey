@@ -96,7 +96,7 @@ internal fun IdentityPanel() {
     }
 
     Text("Experimental identity", style = MaterialTheme.typography.titleLarge)
-    Text("Local debug keys only. Network recovery is disabled. Do not bind a real disk to this identity.")
+    Text("Local debug keys only. Stop recovery before changing identity. Do not bind a real disk to this identity.")
     when (val observed = state) {
         null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
         IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
@@ -116,7 +116,7 @@ internal fun IdentityPanel() {
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
                 SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
             }
-            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation and retirement are not enabled.")
+            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation is experimental; retirement is not yet enabled.")
         }
     }
     Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null, onClick = { run(false) }) { Text("Refresh identity status") }
