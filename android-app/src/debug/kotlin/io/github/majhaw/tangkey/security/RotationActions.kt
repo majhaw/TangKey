@@ -3,11 +3,25 @@ package io.github.majhaw.tangkey.security
 
 import android.content.Context
 
-/** Debug rotation action boundary; no UI, saved authorization or network activation. */
+/** Debug rotation action boundary; no saved authorization or network activation. */
 internal class RotationActions(
     private val read: () -> IdentityState,
     private val rotate: (IdentityState.Ready, ByteArray, ByteArray) -> IdentityState.Ready
 ) {
+    fun rotateReviewed(confirmed: Boolean, recoveryAcknowledged: Boolean,
+                       review: BackupRotationReview, envelope: ByteArray,
+                       input: CharArray): IdentityState.Ready? {
+        try {
+            if (!confirmed || !recoveryAcknowledged ||
+                !IdentityBackup.hasSupportedEnvelopeShape(envelope)) return null
+            val snapshot = envelope.copyOf()
+            if (!review.matches(snapshot)) return null
+            return rotateConfirmed(true, true, review.expected, snapshot, input)
+        } catch (_: Exception) { return null }
+        catch (_: LinkageError) { return null }
+        finally { input.fill('\u0000') }
+    }
+
     fun rotateConfirmed(confirmed: Boolean, recoveryAcknowledged: Boolean,
                         expected: IdentityState.Ready, envelope: ByteArray,
                         input: CharArray): IdentityState.Ready? {

@@ -174,6 +174,10 @@ class SecureBackupActivity : Activity() {
             startActivity(Intent(this, SecureRestoreActivity::class.java)
                 .putExtra(SecureRestoreActivity.VERIFY_ONLY, true))
         }
+        button("Rotate experimental identity") {
+            startActivity(Intent(this, SecureRestoreActivity::class.java)
+                .putExtra(SecureRestoreActivity.ROTATION_ONLY, true))
+        }
         button("Restore encrypted identity") { startActivity(Intent(this, SecureRestoreActivity::class.java)) }
         button("Close") { finish() }
     }

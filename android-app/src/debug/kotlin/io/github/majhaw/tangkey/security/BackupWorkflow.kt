@@ -139,8 +139,17 @@ internal class BackupRestorePreview internal constructor(
         MessageDigest.isEqual(digest, MessageDigest.getInstance("SHA-256").digest(envelope))
 }
 
+/** Public snapshot and archive digest for a reviewed rotation. Never a saved grant. */
+internal class BackupRotationReview internal constructor(
+    val expected: IdentityState.Ready,
+    private val digest: ByteArray
+) {
+    fun matches(envelope: ByteArray): Boolean =
+        MessageDigest.isEqual(digest, MessageDigest.getInstance("SHA-256").digest(envelope))
+}
+
 /**
- * Action boundary for future debug UI. No mutation on preview, no restore into
+ * Action boundary for debug UI. No mutation on preview, no restore into
  * initialized/unavailable store. Repository rechecks pristine state under lock.
  * Mutable credential input consumed and cleared; provider/JVM copies may remain.
  */
@@ -174,18 +183,27 @@ internal class BackupWorkflow(
      * Result is a point-in-time observation, not a rotation authorization,
      * independent recovery proof, or assertion of external storage durability.
      */
-    fun verifyCurrentBackup(envelope: ByteArray, input: CharArray): Boolean {
+    fun verifyCurrentBackup(envelope: ByteArray, input: CharArray): Boolean =
+        inspectCurrentBackup(envelope, input, forRotation = false) != null
+
+    fun reviewRotation(envelope: ByteArray, input: CharArray): BackupRotationReview? =
+        inspectCurrentBackup(envelope, input, forRotation = true)
+
+    private fun inspectCurrentBackup(envelope: ByteArray, input: CharArray,
+                                     forRotation: Boolean): BackupRotationReview? {
         try {
-            val expected = readState() as? IdentityState.Ready ?: return false
-            if (!IdentityBackup.hasSupportedEnvelopeShape(envelope)) return false
+            val expected = readState() as? IdentityState.Ready ?: return null
+            if (forRotation && expected.retained.size + 1 >= IdentityKeyring.MAX_GENERATIONS) return null
+            if (!IdentityBackup.hasSupportedEnvelopeShape(envelope)) return null
             val snapshot = envelope.copyOf()
             val credential = BackupCredential.decode(input)
             try {
-                return inspect(snapshot, credential) == listOf(expected.identity) + expected.retained &&
-                    readState() == expected
+                if (inspect(snapshot, credential) != listOf(expected.identity) + expected.retained ||
+                    readState() != expected) return null
+                return BackupRotationReview(expected, MessageDigest.getInstance("SHA-256").digest(snapshot))
             } finally { credential.fill(0) }
-        } catch (_: Exception) { return false }
-        catch (_: LinkageError) { return false }
+        } catch (_: Exception) { return null }
+        catch (_: LinkageError) { return null }
         finally { input.fill('\u0000') }
     }
 

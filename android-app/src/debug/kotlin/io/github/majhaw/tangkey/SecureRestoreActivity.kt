@@ -13,6 +13,7 @@ import android.view.View
 import android.view.WindowManager
 import android.view.contentcapture.ContentCaptureManager
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -54,10 +55,13 @@ class SecureRestoreActivity : Activity() {
     private var archive: Uri? = null
     private var keyFile: Uri? = null
     private var preview: BackupRestorePreview? = null
+    private var rotationReview: BackupRotationReview? = null
     private var field: EditText? = null
     // Intent is explicit and this Activity is nonexported. Verification mode
     // never invokes preview/restore or holds a mutation capability in UI state.
     private val verifyOnly by lazy { intent.getBooleanExtra(VERIFY_ONLY, false) }
+    private val rotationOnly by lazy { !verifyOnly && intent.getBooleanExtra(ROTATION_ONLY, false) }
+    private val rotation by lazy { RotationActions.forContext(applicationContext) }
     private val workflow by lazy { BackupWorkflow.forContext(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,7 +85,7 @@ class SecureRestoreActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or
                 MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
-            if (activityResumed) reset("Obscured touch rejected. Restore cancelled.")
+            if (activityResumed) reset("Obscured touch rejected. Operation cancelled.")
             return true
         }
         return super.dispatchTouchEvent(event)
@@ -102,6 +106,7 @@ class SecureRestoreActivity : Activity() {
             archive = null
             keyFile = null
             preview = null
+            rotationReview = null
         }
         body.removeAllViews()
         super.onPause()
@@ -122,12 +127,14 @@ class SecureRestoreActivity : Activity() {
         setPadding(0, 8, 0, 8)
         body.addView(this)
     }
-    private fun button(text: String, action: () -> Unit) {
-        body.addView(Button(this).apply {
+    private fun button(text: String, action: () -> Unit): Button {
+        val view = Button(this).apply {
             this.text = text
             filterTouchesWhenObscured = true
             setOnClickListener { if (activityResumed) action() }
-        })
+        }
+        body.addView(view)
+        return view
     }
     private fun reset(message: String? = null) {
         gate.cancel()
@@ -135,6 +142,7 @@ class SecureRestoreActivity : Activity() {
         archive = null
         keyFile = null
         preview = null
+        rotationReview = null
         pending = 0
         returned = false
         show(message)
@@ -162,6 +170,7 @@ class SecureRestoreActivity : Activity() {
             archive = uri
             keyFile = null
             preview = null
+            rotationReview = null
         } else keyFile = uri
         returned = true
         if (activityResumed) {
@@ -175,6 +184,9 @@ class SecureRestoreActivity : Activity() {
         if (verifyOnly) {
             line("Verify backup of current experimental identity")
             line("Read and authenticate the external archive and compare all public generations to the current identity. No keys or settings will be changed. This is not an independent restore or proof of durable storage.")
+        } else if (rotationOnly) {
+            line("Rotate experimental identity")
+            line("Create a new active generation and retain every old recovery key. Select a complete current backup. Only use disposable debug identities; no live recovery or retirement is enabled.")
         } else {
             line("Restore encrypted experimental identity")
             line("Only a pristine identity store can be restored. An archive and its recovery credential can clone the original identity. Keep them separately. No real disk use.")
@@ -185,6 +197,34 @@ class SecureRestoreActivity : Activity() {
         } else {
             line("Encrypted archive selected.")
             val observed = preview
+            val reviewed = rotationReview
+            val acknowledgement = if (rotationOnly && reviewed != null) {
+                line("Current backup authenticated. Review the exact generations that will be retained:")
+                (listOf(reviewed.expected.identity) + reviewed.expected.retained).forEachIndexed { index, identity ->
+                    line(if (index == 0) "Current active generation (will become retained)" else "Retained generation ${index}")
+                    line("Signing: ${identity.signingKid}\nExchange: ${identity.exchangeKid}")
+                }
+                line("A fresh credential is required for confirmation. After rotation, create and test a new complete backup.")
+                CheckBox(this).apply {
+                    text = "I have independently restored this complete backup and verified recovery; I retain a separate fallback if needed."
+                    isSaveEnabled = false
+                    filterTouchesWhenObscured = true
+                    body.addView(this)
+                }
+            } else null
+            val actionLabel = when {
+                verifyOnly -> "Verify current backup"
+                rotationOnly && reviewed == null -> "Authenticate backup for rotation"
+                rotationOnly -> "Rotate and retain all old keys"
+                observed == null -> "Authenticate and preview"
+                else -> "Confirm restore"
+            }
+            fun enableConfirmation(view: Button) {
+                acknowledgement?.let { check ->
+                    view.isEnabled = check.isChecked
+                    check.setOnCheckedChangeListener { _, checked -> view.isEnabled = checked }
+                }
+            }
             if (observed != null) {
                 line("Authenticated identity preview. Confirm only if all fingerprints are expected.")
                 observed.generations.forEachIndexed { index, identity ->
@@ -202,39 +242,46 @@ class SecureRestoreActivity : Activity() {
                     status.text = if (CredentialTransfer.pasteInto(input)) "" else "Invalid clipboard credential."
                 }
                 button("Import recovery credential file") { pick(PICK_KEY) }
-                button(if (verifyOnly) "Verify current backup"
-                    else if (observed == null) "Authenticate and preview" else "Confirm restore") {
+                enableConfirmation(button(actionLabel) {
+                    if (acknowledgement?.isChecked == false) return@button
                     val chars = CredentialTransfer.parse(input.text)
                     if (chars == null) status.text = "Enter exactly 64 lowercase hexadecimal characters."
-                    else { clearInput(); run(observed, chars, null) }
-                }
+                    else { clearInput(); run(observed, reviewed, acknowledgement?.isChecked == true, chars, null) }
+                })
             } else {
                 line("Recovery credential file selected. It will be read only when you authenticate or confirm.")
                 button("Use clipboard instead") { keyFile = null; show() }
                 button("Choose another credential file") { pick(PICK_KEY) }
-                button(if (verifyOnly) "Verify current backup"
-                    else if (observed == null) "Authenticate and preview" else "Confirm restore") {
-                    run(observed, null, keyFile)
-                }
+                enableConfirmation(button(actionLabel) {
+                    if (acknowledgement?.isChecked == false) return@button
+                    run(observed, reviewed, acknowledgement?.isChecked == true, null, keyFile)
+                })
             }
             button("Start again") { reset() }
         }
         button("Close") { finish() }
     }
 
-    private fun run(observed: BackupRestorePreview?, input: CharArray?, file: Uri?) {
+    private fun run(observed: BackupRestorePreview?, reviewed: BackupRotationReview?,
+                    acknowledged: Boolean, input: CharArray?, file: Uri?) {
         val uri = archive
         if (uri == null) { input?.fill('\u0000'); return }
         val token = gate.start(input)
         body.removeAllViews()
-        line(if (verifyOnly) "Verifying current backup..."
-            else if (observed == null) "Authenticating archive..." else "Restoring identity...")
-        if (observed == null) button("Cancel") { reset("Cancelled.") }
+        line(when {
+            verifyOnly -> "Verifying current backup..."
+            rotationOnly && reviewed != null -> "Rotating identity..."
+            observed != null -> "Restoring identity..."
+            else -> "Authenticating archive..."
+        })
+        if (observed == null && reviewed == null) button("Cancel") { reset("Cancelled.") }
         try { worker.execute {
             var chars: CharArray? = null
             var next: BackupRestorePreview? = null
             var restored = false
             var verified = false
+            var nextRotation: BackupRotationReview? = null
+            var rotated = false
             try {
                 if (gate.isCurrent(token)) {
                     val envelope = EncryptedArchiveIo.readDocument(contentResolver, uri)
@@ -244,7 +291,10 @@ class SecureRestoreActivity : Activity() {
                         val credential = chars
                         if (credential != null && gate.isCurrent(token)) {
                             if (verifyOnly) verified = workflow.verifyCurrentBackup(envelope, credential)
-                            else if (observed == null) next = workflow.preview(envelope, credential)
+                            else if (rotationOnly) {
+                                if (reviewed == null) nextRotation = workflow.reviewRotation(envelope, credential)
+                                else rotated = rotation.rotateReviewed(true, acknowledged, reviewed, envelope, credential) != null
+                            } else if (observed == null) next = workflow.preview(envelope, credential)
                             else restored = workflow.restoreConfirmed(true, observed, envelope, credential) != null
                         }
                     }
@@ -265,6 +315,21 @@ class SecureRestoreActivity : Activity() {
                             line("Backup authenticated and all generations match the current identity at verification time. No identity changed. Independent recovery is not established by this check. Clear the clipboard if used.")
                             button("Close") { finish() }
                         } else reset("Backup verification failed or identity changed. No keys changed.")
+                    } else if (rotationOnly) {
+                        when {
+                            rotated -> {
+                                archive = null; keyFile = null; rotationReview = null
+                                body.removeAllViews()
+                                line("Identity rotated. All old generations retained. Create and independently test a NEW complete backup. Clear the clipboard if used.")
+                                button("Close") { finish() }
+                            }
+                            nextRotation != null -> {
+                                rotationReview = nextRotation
+                                show()
+                            }
+                            reviewed != null -> reset("Rotation did not report success. Refresh identity status before another attempt. No automatic retry.")
+                            else -> show("Rotation review failed: backup mismatch, unavailable identity or capacity reached.")
+                        }
                     } else if (restored) {
                         archive = null; keyFile = null; preview = null
                         body.removeAllViews()
@@ -284,6 +349,7 @@ class SecureRestoreActivity : Activity() {
         }
     }
     companion object {
+        internal const val ROTATION_ONLY = "io.github.majhaw.tangkey.ROTATION_ONLY"
         internal const val VERIFY_ONLY = "io.github.majhaw.tangkey.VERIFY_BACKUP_ONLY"
         private const val PICK_ARCHIVE = 91
         private const val PICK_KEY = 92
