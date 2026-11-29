@@ -1,0 +1,22 @@
+# CI qualification optimization
+
+## Policy
+
+Retain the existing required build-debug job, strict up-to-date branch protection and complete qualification for every non-documentation or unclassified change. No workflow path filter can strand a required check. Only added/modified ordinary Markdown in the explicit root/docs allowlist is eligible for docs-only qualification; deleted, executable, symlink, unknown, license, build, test, native and CI files force full qualification. Documentation is not a build input in the current Gradle/native configuration; revisit the allowlist before introducing any such dependency. All PRs still run the continuity gate, policy self-tests and validate modified Markdown. No reduced JVM or Android-only security test profile yet: dependency boundaries need independent review first.
+
+For pushes to main, reuse qualification only for a single-parent commit associated with exactly one merged same-repository PR with the matching predecessor and an earlier successful run of this workflow on the exact PR head. Require the exact checked-out Git tree marker and every required successful step (full or docs). Do not reuse proof from forks, CI changes, a previous reuse run, stale (>7 days) evidence, missing data, or a nonmatching tree. API or parsing failure falls back to full qualification. No secrets or write privileges; read-only actions and pull request API permissions. The marker comes from the actual synthetic merge checkout. It is emitted only at the end of successful PR qualification. GitHub retains run/job metadata; no separate proof artifact or paid service needed. Review of PR code and CI trust boundary remains mandatory; this is not independent attestation against malicious maintainers or compromised runners.
+
+Weekly Monday 03:17 UTC scheduled and manual runs always qualify fully. Full builds retain all unit tests, interop, instrumentation, native rebuild, signature, attribution and APK checks. Gradle dependency cache uses the existing pinned setup-java action; GitHub isolates PR cache scope. Disable Gradle build-output cache explicitly, so tests execute; do not cache native binaries or test results. Gradle distribution and OpenSSL source verification unchanged. Cache of native outputs, dependency verification metadata and finer JVM/Android profiles are future candidates, not enabled. Continue with a single functional PR at a time when dependent; the live issue #21 does not trigger builds.
+
+## Measurements (2026-11-29 baseline)
+
+| Run | Scenario | Observed wall interval (run_started_at to updated_at) |
+|---|---|---|
+| 46256300178 | #19 full PR | 10m 34s |
+| 46256570497 | #20 full PR | 10m 40s |
+| 46258575755 | #19 synchronized full PR | 7m 46s |
+| 46258501286 | documentation #22 post-merge full | 7m 48s |
+
+These are measured GitHub run timestamps, not billable runner minutes. Optimized measurements pending: require a full workflow qualification, then a documentation-only PR, a matching post-merge reuse and a full functional PR. Record actual mode, duration, run IDs and any fallback; no claim of a speedup until measured.
+
+References: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows ; https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching ; https://docs.github.com/en/rest/actions/workflow-runs ; https://docs.github.com/en/rest/commits/commits .
