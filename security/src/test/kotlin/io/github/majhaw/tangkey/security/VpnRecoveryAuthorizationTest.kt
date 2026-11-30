@@ -129,4 +129,83 @@ class VpnRecoveryAuthorizationTest {
         first.stop()
         assertNull(policy().openBinding())
     }
+
+    @Test fun idleAutomaticListenerSurvivesTenVirtualMinutesWithoutHttpThenRevokes() {
+        val policy = make()
+        var opens = 0
+        var closes = 0
+        var healthChecks = 0
+        val lifecycle = ListenerLifecycle(policy) { binding, port ->
+            opens++
+            object : ManagedRecoveryListener {
+                override val localAddress = binding.localAddress
+                override val localPort = port
+                override fun healthy(): Boolean { healthChecks++; return true }
+                override fun close() { closes++ }
+            }
+        }
+        try {
+            assertEquals(ListenerState.LISTENING, lifecycle.start(9090))
+            val original = requireNotNull(policy.openBinding())
+            // Match the service's 250 ms reconciliation cadence with a fake
+            // monotonic clock. No HTTP session, request or cryptographic work.
+            repeat(2400) {
+                now += 250
+                gate.observe(evidence)
+                assertEquals(ListenerState.LISTENING, lifecycle.reconcile())
+                assertSame(original, policy.openBinding())
+            }
+            assertEquals(600_100L, now)
+            assertEquals(2400, healthChecks)
+            assertEquals(1, opens)
+            assertEquals(0, closes)
+            assertNull(policy.termination())
+
+            gate.invalidate()
+            gate.observe(evidence)
+            assertEquals(ListenerState.WAITING_FOR_AUTHORIZATION, lifecycle.reconcile())
+            assertEquals(TemporaryGrantEnd.NETWORK_CHANGED, policy.termination())
+            assertFalse(policy.bindingCurrent(original))
+            repeat(4) {
+                now += 250
+                assertEquals(ListenerState.WAITING_FOR_AUTHORIZATION, lifecycle.reconcile())
+            }
+            assertEquals(1, opens)
+            assertEquals(1, closes)
+        } finally { lifecycle.close() }
+    }
+
+    @Test fun idleTemporaryListenerClosesAtOriginalDeadlineWithoutHttp() {
+        val policy = make(RecoveryMode.TEMPORARY, 30_000)
+        var opens = 0
+        var closes = 0
+        val lifecycle = ListenerLifecycle(policy) { binding, port ->
+            opens++
+            object : ManagedRecoveryListener {
+                override val localAddress = binding.localAddress
+                override val localPort = port
+                override fun close() { closes++ }
+            }
+        }
+        try {
+            assertEquals(ListenerState.LISTENING, lifecycle.start(9090))
+            repeat(119) {
+                now += 250
+                gate.observe(evidence)
+                assertEquals(ListenerState.LISTENING, lifecycle.reconcile())
+                assertEquals(30_100L, policy.temporaryDeadlineMillis())
+            }
+            now += 250
+            assertEquals(30_100L, now)
+            assertEquals(ListenerState.WAITING_FOR_AUTHORIZATION, lifecycle.reconcile())
+            assertEquals(TemporaryGrantEnd.EXPIRED, policy.termination())
+            assertEquals(1, opens)
+            assertEquals(1, closes)
+            assertNull(policy.temporaryDeadlineMillis())
+            gate.observe(evidence)
+            assertEquals(ListenerState.WAITING_FOR_AUTHORIZATION, lifecycle.reconcile())
+            assertEquals(1, opens)
+            assertEquals(1, closes)
+        } finally { lifecycle.close() }
+    }
 }
