@@ -228,8 +228,8 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                 HorizontalDivider()
                 Text("3. Android permissions", style = MaterialTheme.typography.titleMedium)
                 Text(when (permissions) {
-                    true -> "Network prerequisites available at last check."
-                    false -> "Review location and local network access."
+                    true -> "Wi-Fi prerequisites available at last check."
+                    false -> "Review Wi-Fi location and local network access. VPN does not require Wi-Fi location."
                     null -> "Checking permissions…"
                 })
                 Text("Allow recovery notifications as well; the service checks them before starting.")
@@ -237,18 +237,19 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                 Text("4. Trusted network", style = MaterialTheme.typography.titleMedium)
                 Text(when (val value = settings) {
                     is SettingsState.Ready -> when {
-                        value.settings.profiles.isEmpty() -> "No trusted access point."
+                        value.settings.vpnProfile != null -> "VPN profile saved; confirm its current session on Home. Wi-Fi profiles: ${value.settings.profiles.size}."
+                        value.settings.profiles.isEmpty() -> "No trusted access point or VPN profile."
                         value.settings.allowedClients?.isEmpty() == true -> "Client filter denies every client."
                         else -> "Profiles saved; current network still needs verification."
                     }
-                    SettingsState.Missing -> "Save a trusted Wi-Fi profile and server settings."
+                    SettingsState.Missing -> "Save a trusted Wi-Fi profile or a VPN profile and server settings."
                     SettingsState.Unavailable -> "Settings unavailable. Review without replacing identity."
                     null -> "Checking settings…"
                 })
                 OutlinedButton(onClick = openSettings) { Text("Configure network") }
                 HorizontalDivider()
                 Text("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
-                Text("In Settings, use Check server readiness. Keep a separately tested fallback passphrase and use disposable test data only. Return to Home for an explicit recovery authorization.")
+                Text("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
                 TextButton(onClick = { refresh++ }) { Text("Refresh setup status") }
             }
         },

@@ -17,7 +17,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * No socket is opened here. Missing ingress evidence denies every request.
  */
 class BoundTangDispatcher(
-    private val policy: RecoveryAuthorization,
+    private val policy: ListenerAuthorization,
     private val binding: RecoveryBinding,
     private val keys: TangKeyOperations,
     private val budget: RecoveryBudget

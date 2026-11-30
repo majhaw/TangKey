@@ -53,4 +53,24 @@ class SettingsStoreTest {
             AndroidSettingsStore(context.createDeviceProtectedStorageContext(), namespace)
         }
     }
+
+    @Test fun vpnProfileMigrationPreservesWifiAndRejectsStaleEditor() {
+        val local = java.net.InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val peer = java.net.InetAddress.getByAddress(byteArrayOf(192.toByte(), 168.toByte(), 1, 20)) as java.net.Inet4Address
+        val wifi = ServerSettings(9091, setOf(profile), emptySet())
+        assertTrue(store.save(wifi))
+        val legacy = store.load()
+        val v1 = path.readBytes()
+        assertEquals(1, v1[3].toInt())
+        assertTrue(store.saveIfCurrent(legacy, ServerSettings(9091, setOf(profile), emptySet(), VpnProfile(local, setOf(peer)))))
+        val v2 = store.load() as SettingsState.Ready
+        assertEquals(2, path.readBytes()[3].toInt())
+        assertEquals(local, v2.settings.vpnProfile?.localAddress)
+        assertEquals(setOf(peer), v2.settings.vpnProfile?.clients)
+        assertEquals(wifi.profiles, v2.settings.profiles)
+        assertEquals(wifi.allowedClients, v2.settings.allowedClients)
+        assertFalse(store.saveIfCurrent(legacy, wifi))
+        assertTrue(store.saveIfCurrent(v2, wifi))
+        assertArrayEquals(v1, path.readBytes())
+    }
 }

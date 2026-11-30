@@ -119,4 +119,22 @@ class SettingsPanelActionsTest {
             java.io.File(file.path + ".new").delete()
         }
     }
+
+    @Test fun vpnDraftRoundTripPreservesWifiAndCannotImplicitlyAuthorize() {
+        val vpn = draft.copy(vpnLocal = "10.8.0.2", vpnClients = "192.168.1.20")
+        val restored = ServerSettingsCodec.decode(ServerSettingsCodec.encode(vpn.parse()))
+        assertEquals(vpn, SettingsDraft.from(restored))
+        assertEquals(draft.parse().profiles, restored.profiles)
+        assertEquals(draft.parse().allowedClients, restored.allowedClients)
+        assertNull(draft.parse().vpnProfile)
+        assertNull(vpn.copy(vpnLocal = "", vpnClients = "").parse().vpnProfile)
+    }
+
+    @Test fun vpnDraftRejectsMissingPublicDuplicateAndSelfClients() {
+        val vpn = draft.copy(vpnLocal = "10.8.0.2", vpnClients = "192.168.1.20")
+        for (clients in listOf("", "8.8.8.8", "10.8.0.2", "192.168.1.20\n192.168.1.20", "192.168.01.20", "::1", "pi.local"))
+            invalid(vpn.copy(vpnClients = clients))
+        for (local in listOf("", "8.8.8.8", "10.8.0.2/32", "localhost"))
+            invalid(vpn.copy(vpnLocal = local))
+    }
 }

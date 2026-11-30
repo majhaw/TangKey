@@ -90,4 +90,43 @@ class ServerSettingsTest {
         policy.selectMode(RecoveryMode.AUTOMATIC)
         assertNotNull(policy.authorize(peer))
     }
+
+    @Test fun legacyRecordRemainsByteIdenticalAndNeverEnablesVpn() {
+        val body = byteArrayOf(0x54, 0x4b, 0x53, 1, 0x23, 0x82.toByte(), 0, 0xff.toByte())
+        val record = body + MessageDigest.getInstance("SHA-256").digest(body)
+        val restored = codec.decode(record)
+        assertEquals(9090, restored.port)
+        assertNull(restored.vpnProfile)
+        assertNull(restored.allowedClients)
+        assertArrayEquals(record, codec.encode(restored))
+    }
+
+    @Test fun vpnRoundTripPreservesWifiAndCanonicalClientOrder() {
+        val a = ServerSettings(9091, setOf(profile), emptySet(), VpnProfile(ip(10), linkedSetOf(peer, ip(21))))
+        val b = ServerSettings(9091, setOf(profile), emptySet(), VpnProfile(ip(10), linkedSetOf(ip(21), peer)))
+        val encoded = codec.encode(a)
+        assertEquals(2, encoded[3].toInt())
+        assertArrayEquals(encoded, codec.encode(b))
+        val restored = codec.decode(encoded)
+        assertEquals(a.profiles, restored.profiles)
+        assertEquals(a.allowedClients, restored.allowedClients)
+        assertEquals(ip(10), restored.vpnProfile?.localAddress)
+        assertEquals(setOf(peer, ip(21)), restored.vpnProfile?.clients)
+        assertArrayEquals(encoded, codec.encode(restored))
+    }
+
+    @Test fun malformedVpnRecordFailsEvenWithCorrectDigest() {
+        val record = codec.encode(ServerSettings(vpnProfile = VpnProfile(ip(10), setOf(peer, ip(21)))))
+        // V2 suffix is local (4), count (1), peers (8).
+        val offset = record.size - 32 - 13
+        assertThrows(Exception::class.java) { codec.decode(recalculate(record) { it[offset + 4] = 0 }) }
+        assertThrows(Exception::class.java) { codec.decode(recalculate(record) { it[offset] = 8 }) }
+        assertThrows(Exception::class.java) {
+            codec.decode(recalculate(record) { it.copyInto(it, offset + 9, offset + 5, offset + 9) })
+        }
+        assertThrows(Exception::class.java) {
+            codec.decode(recalculate(record) { it.copyInto(it, offset + 5, offset, offset + 4) })
+        }
+        assertThrows(Exception::class.java) { codec.decode(recalculate(record) { it[3] = 1 }) }
+    }
 }

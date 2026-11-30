@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
@@ -104,5 +105,22 @@ class DashboardNavigationTest {
                 instrumentation.runOnMainSync { activity.finish() }
             }
         }
+    }
+
+    @Test fun vpnControlsRequireConfiguredProfileAndDoNotStartService() {
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            compose.onNodeWithText("VPN automatic").assertDoesNotExist()
+            assertRecoveryInactive()
+            return
+        }
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val stored = io.github.majhaw.tangkey.security.AndroidSettingsStore(context).load()
+        assertNull((stored as? io.github.majhaw.tangkey.security.SettingsState.Ready)?.settings?.vpnProfile)
+        compose.onNodeWithText("VPN automatic").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Configure a VPN profile and grant required network permissions in Settings.").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("Confirm current VPN session").assertDoesNotExist()
+        assertRecoveryInactive()
     }
 }

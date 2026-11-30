@@ -14,7 +14,8 @@ import java.util.Collections
 class ServerSettings(
     val port: Int = 9090,
     profiles: Set<WifiProfile> = emptySet(),
-    allowedClients: Set<Inet4Address>? = null
+    allowedClients: Set<Inet4Address>? = null,
+    val vpnProfile: VpnProfile? = null
 ) {
     val profiles: Set<WifiProfile> = Collections.unmodifiableSet(LinkedHashSet(profiles))
     val allowedClients: Set<Inet4Address>? =
@@ -36,13 +37,15 @@ class ServerSettings(
 /** Bounded canonical binary record with an unkeyed corruption check, not authentication. */
 object ServerSettingsCodec {
     const val MAX_BYTES = 4096
-    private val magic = byteArrayOf(0x54, 0x4b, 0x53, 1)
+    private val magic = byteArrayOf(0x54, 0x4b, 0x53)
+    // Keep exact V1 bytes when no VPN is configured; V2 always contains one VPN profile.
     private const val DIGEST_BYTES = 32
 
     fun encode(settings: ServerSettings): ByteArray {
         val output = ByteArrayOutputStream()
         DataOutputStream(output).use { out ->
             out.write(magic)
+            out.writeByte(if (settings.vpnProfile == null) 1 else 2)
             out.writeShort(settings.port)
             out.writeByte(settings.profiles.size)
             for (profile in settings.profiles.sortedWith(compareBy(WifiProfile::ssid, WifiProfile::bssid))) {
@@ -54,6 +57,11 @@ object ServerSettingsCodec {
             val clients = settings.allowedClients
             out.writeByte(clients?.size ?: 255)
             for (client in clients.orEmpty().sortedBy { it.hostAddress }) out.write(client.address)
+            settings.vpnProfile?.let { vpn ->
+                out.write(vpn.localAddress.address)
+                out.writeByte(vpn.clients.size)
+                for (client in vpn.clients.sortedBy { it.hostAddress }) out.write(client.address)
+            }
         }
         val body = output.toByteArray()
         return (body + MessageDigest.getInstance("SHA-256").digest(body)).also {
@@ -62,13 +70,15 @@ object ServerSettingsCodec {
     }
 
     fun decode(record: ByteArray): ServerSettings {
-        require(record.size in (magic.size + 4 + DIGEST_BYTES)..MAX_BYTES)
+        require(record.size in (magic.size + 5 + DIGEST_BYTES)..MAX_BYTES)
         val body = record.copyOfRange(0, record.size - DIGEST_BYTES)
         val digest = record.copyOfRange(body.size, record.size)
         require(MessageDigest.isEqual(MessageDigest.getInstance("SHA-256").digest(body), digest))
         val settings = DataInputStream(ByteArrayInputStream(body)).use { input ->
             fun bytes(size: Int) = ByteArray(size).also { input.readFully(it) }
             require(bytes(magic.size).contentEquals(magic))
+            val version = input.readUnsignedByte()
+            require(version == 1 || version == 2)
             val port = input.readUnsignedShort()
             val count = input.readUnsignedByte()
             require(count <= 32)
@@ -86,8 +96,16 @@ object ServerSettingsCodec {
             val clients = if (clientCount == 255) null else linkedSetOf<Inet4Address>().also { set ->
                 repeat(clientCount) { require(set.add(InetAddress.getByAddress(bytes(4)) as Inet4Address)) }
             }
+            val vpn = if (version == 1) null else {
+                val local = InetAddress.getByAddress(bytes(4)) as Inet4Address
+                val vpnCount = input.readUnsignedByte()
+                require(vpnCount in 1..64)
+                val peers = linkedSetOf<Inet4Address>()
+                repeat(vpnCount) { require(peers.add(InetAddress.getByAddress(bytes(4)) as Inet4Address)) }
+                VpnProfile(local, peers)
+            }
             require(input.read() == -1)
-            ServerSettings(port, profiles, clients)
+            ServerSettings(port, profiles, clients, vpn)
         }
         require(encode(settings).contentEquals(record))
         return settings

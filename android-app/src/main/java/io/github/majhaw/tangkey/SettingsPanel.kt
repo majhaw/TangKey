@@ -152,6 +152,13 @@ internal fun SettingsPanel() {
         } else {
             Text("No additional client filter; trusted network checks still required.")
         }
+        Text("Trusted VPN profile", style = MaterialTheme.typography.titleMedium)
+        Text("Optional. Enter the phone's private tunnel IPv4 address and the exact client IPv4 addresses. Leave both empty to disable VPN configuration. A saved profile does not authorize a VPN session.")
+        OutlinedTextField(draft.vpnLocal, { if (it.length <= 15) draft = draft.copy(vpnLocal = it) },
+            enabled = editable, label = { Text("VPN local IPv4 address") }, singleLine = true)
+        OutlinedTextField(draft.vpnClients, { if (it.length <= 1024) draft = draft.copy(vpnClients = it) },
+            enabled = editable, label = { Text("Allowed VPN client IPv4 addresses") }, minLines = 2, maxLines = 6)
+        Text("One client address per line. At least one is required when a VPN address is configured.")
         Button(enabled = editable, onClick = { confirm = true }) { Text("Save settings") }
     }
     Button(enabled = !busy && !confirm, onClick = { refresh() }) { Text("Refresh settings (discard edits)") }

@@ -46,4 +46,29 @@ class NetworkMonitorTest {
             assertNull(monitor.policy.authorize(peer))
         }
     }
+
+    @Test fun vpnUnstartedAndClosedMonitorDeny() {
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertNull(monitor.review())
+            monitor.close()
+            assertFalse(monitor.start())
+            assertNull(monitor.review())
+        }
+    }
+
+    @Test fun cleanEmulatorCannotReviewVpn() {
+        val connectivity = requireNotNull(context.getSystemService(android.net.ConnectivityManager::class.java))
+        val active = connectivity.activeNetwork
+        assertFalse("No VPN is injected for instrumentation",
+            active?.let { connectivity.getNetworkCapabilities(it)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) } == true)
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertEquals(android.os.Build.VERSION.SDK_INT >= 33 && android.os.Build.VERSION.SDK_INT < 37, monitor.start())
+            androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().waitForIdleSync()
+            assertNull(monitor.review())
+        }
+    }
 }

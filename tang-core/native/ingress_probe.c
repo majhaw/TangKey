@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <stdint.h>
 #include <time.h>
+#include "vpn_peers.h"
 
 /* Disposable loopback-only capability probe. No privileged operations or
  * external packets, application keys, caller-provided interfaces or addresses.
@@ -483,7 +484,7 @@ static int lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
 JNIEXPORT jint JNICALL
 Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
     JNIEnv *env, jobject self, jbyteArray device, jbyteArray ipv4, jint prefix,
-    jint port, jobject callbacks)
+    jint port, jbyteArray vpnClients, jobject callbacks)
 {
     (void)self;
     char name[IFNAMSIZ] = {0};
@@ -508,7 +509,9 @@ Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
     int min_prefix = ip[0] == 10 ? 8 :
         (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31) ? 12 :
         (ip[0] == 192 && ip[1] == 168) ? 16 : 32;
-    if (prefix < min_prefix || prefix > 30) return failure(LAN_BAD_INPUT, EINVAL);
+    const int vpn = vpnClients != NULL;
+    if (vpn ? (prefix < 1 || prefix > 32) : (prefix < min_prefix || prefix > 30))
+        return failure(LAN_BAD_INPUT, EINVAL);
     struct sockaddr_in endpoint = {0};
     endpoint.sin_family = AF_INET;
     endpoint.sin_port = htons((uint16_t)port);
@@ -516,7 +519,21 @@ Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
     uint32_t local = ntohl(endpoint.sin_addr.s_addr);
     uint32_t mask = UINT32_MAX << (32 - prefix);
     uint32_t network = local & mask, broadcast = network | ~mask;
-    if (local == network || local == broadcast) return failure(LAN_BAD_INPUT, EINVAL);
+    uint32_t vpn_peers[VPN_MAX_CLIENTS] = {0};
+    size_t vpn_count = 0;
+    if (vpn) {
+        jsize bytes = (*env)->GetArrayLength(env, vpnClients);
+        if (bytes < 4 || bytes > 4 * VPN_MAX_CLIENTS || bytes % 4 != 0)
+            return failure(LAN_BAD_INPUT, EINVAL);
+        (*env)->GetByteArrayRegion(env, vpnClients, 0, bytes, (jbyte *)vpn_peers);
+        if ((*env)->ExceptionCheck(env)) return failure(LAN_BAD_INPUT, EINVAL);
+        vpn_count = (size_t)bytes / 4;
+        for (size_t i = 0; i < vpn_count; ++i) vpn_peers[i] = ntohl(vpn_peers[i]);
+        if (!vpn_peers_valid(local, prefix, vpn_peers, vpn_count))
+            return failure(LAN_BAD_INPUT, EINVAL);
+    } else if (local == network || local == broadcast) {
+        return failure(LAN_BAD_INPUT, EINVAL);
+    }
     struct lan_methods methods = {0};
     if (!lan_methods_init(env, callbacks, &methods)) return failure(LAN_CALLBACK, EINVAL);
     if (!lan_current(env, callbacks, &methods)) return 0;
@@ -569,8 +586,9 @@ Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
         int written = 0;
         uint32_t remote = ntohl(peer.sin_addr.s_addr);
         if (length == (socklen_t)sizeof(peer) && peer.sin_family == AF_INET &&
-            (remote & mask) == network && remote != network && remote != broadcast &&
-            remote != local && verify_device(child, name, (size_t)size, STAGE_CHILD_DEVICE) == 0 &&
+            (vpn ? vpn_peer_allowed(remote, vpn_peers, vpn_count) :
+                ((remote & mask) == network && remote != network && remote != broadcast && remote != local)) &&
+            verify_device(child, name, (size_t)size, STAGE_CHILD_DEVICE) == 0 &&
             lan_endpoint(child, &endpoint)) {
             written = lan_exchange(env, callbacks, &methods, child, &endpoint, &peer, name, (size_t)size);
         }

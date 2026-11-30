@@ -38,7 +38,7 @@ enum class ListenerState { STOPPED, WAITING_FOR_AUTHORIZATION, LISTENING, FAILED
  * A failed close is terminal: do not open another listener on uncertain state.
  */
 class ListenerLifecycle(
-    private val policy: RecoveryAuthorization,
+    private val policy: ListenerAuthorization,
     private val factory: RecoveryListenerFactory
 ) : AutoCloseable {
     private data class Active(val binding: RecoveryBinding, val listener: ManagedRecoveryListener)

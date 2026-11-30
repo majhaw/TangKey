@@ -28,13 +28,13 @@ internal class BiometricGrantGate {
 @TargetApi(30)
 internal object StrongBiometricPrompt {
     fun authenticate(activity: Activity, signal: CancellationSignal,
-                     success: () -> Unit, failure: () -> Unit) {
+                     success: () -> Unit, failure: () -> Unit, vpn: Boolean = false) {
         val manager = requireNotNull(activity.getSystemService(BiometricManager::class.java))
         check(manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
             BiometricManager.BIOMETRIC_SUCCESS)
         BiometricPrompt.Builder(activity)
             .setTitle("Authorize temporary Tang recovery")
-            .setSubtitle("Bounded recovery on the verified trusted Wi-Fi")
+            .setSubtitle(if (vpn) "Bounded recovery on the confirmed VPN session" else "Bounded recovery on the verified trusted Wi-Fi")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setConfirmationRequired(true)
             .setNegativeButton("Cancel", activity.mainExecutor) { _, _ -> failure() }
