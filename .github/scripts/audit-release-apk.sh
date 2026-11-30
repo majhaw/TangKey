@@ -69,3 +69,5 @@ assert inventory["artifacts"], "Empty dependency inventory"
 }, indent=2) + "\n")
 print("Packaged product native exports and license presence verified; unsigned candidate only.")
 PY
+python3 .github/scripts/test_create_sbom.py
+python3 .github/scripts/create_sbom.py "$report/release-runtime-inventory.json" "$report/release-packaged-native.json" "$report/release-runtime.cdx.json"

@@ -1,5 +1,7 @@
 import groovy.json.JsonOutput
 import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 
@@ -113,24 +115,38 @@ tasks.register("collectReleaseRuntimeInventory") {
             }
             return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
         }
-        val resolved = releaseRuntime.get().incoming.artifacts.artifacts
+        fun identity(component: ComponentIdentifier): Map<String, String> = when (component) {
+            is ModuleComponentIdentifier -> mapOf("kind" to "maven",
+                "group" to component.group, "name" to component.module, "version" to component.version,
+                "ref" to "maven:${component.group}:${component.module}:${component.version}")
+            is ProjectComponentIdentifier -> mapOf("kind" to "project", "name" to component.projectPath,
+                "ref" to "project:${component.projectPath}")
+            else -> error("Unreviewed release dependency component type")
+        }
+        val incoming = releaseRuntime.get().incoming
+        val graph = incoming.resolutionResult
+        val root = identity(graph.rootComponent.get().id).getValue("ref")
+        val components = graph.allComponents.map { component ->
+            val children = component.dependencies.map { dependency ->
+                check(dependency is ResolvedDependencyResult) { "Unresolved release graph dependency" }
+                identity(dependency.selected.id).getValue("ref")
+            }.distinct().sorted()
+            identity(component.id) + mapOf("dependsOn" to children)
+        }.sortedBy { it["ref"].toString() }
+        check(components.map { it["ref"] }.distinct().size == components.size) { "Duplicate graph component" }
+        val resolved = incoming.artifacts.artifacts
         check(resolved.isNotEmpty()) { "No resolved release artifacts" }
         val entries = resolved.map { artifact ->
-            val identity = when (val component = artifact.id.componentIdentifier) {
-                is ModuleComponentIdentifier -> mapOf("kind" to "maven",
-                    "group" to component.group, "name" to component.module, "version" to component.version)
-                is ProjectComponentIdentifier -> mapOf("kind" to "project", "name" to component.projectPath)
-                else -> error("Unreviewed release dependency component type")
-            }
+            val identity = identity(artifact.id.componentIdentifier)
             val file = artifact.file
             check(file.isFile && file.length() > 0) { "Missing resolved artifact file" }
             identity + mapOf("file" to file.name, "sha256" to sha256(file))
         }.sortedWith(compareBy({ it["kind"] }, { it["group"] ?: "" },
             { it["name"] }, { it["version"] ?: "" }, { it["file"] }, { it["sha256"] }))
         check(entries.distinct().size == entries.size) { "Duplicate release artifact identity" }
-        val data = mapOf("format" to "tangkey-runtime-inventory-v1",
-            "scope" to "resolved release runtime classpath; not an APK SBOM",
-            "artifacts" to entries,
+        val data = mapOf("format" to "tangkey-runtime-inventory-v2",
+            "scope" to "resolved release runtime classpath graph and artifacts",
+            "root" to root, "components" to components, "artifacts" to entries,
             "nativeSourceCandidate" to mapOf(
                 "name" to "OpenSSL", "version" to "4.1.0", "license" to "Apache-2.0",
                 "source" to "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz",
