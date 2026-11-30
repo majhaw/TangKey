@@ -46,4 +46,34 @@ class NetworkMonitorTest {
             assertNull(monitor.policy.authorize(peer))
         }
     }
+
+    @Test fun vpnUnstartedAndClosedMonitorDeny() {
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertNull(monitor.review())
+            monitor.close()
+            assertFalse(monitor.start())
+            assertNull(monitor.review())
+        }
+    }
+
+    @Test fun vpnRouteSelectionRejectsExclusionsAmbiguityAndFallback() {
+        val address = peer
+        val direct = android.net.RouteInfo(android.net.IpPrefix("192.168.7.0/24"), null, "tun0")
+        if (android.os.Build.VERSION.SDK_INT < 33) {
+            assertFalse(io.github.majhaw.tangkey.security.directVpnRoute("tun0", address, listOf(direct)))
+            return
+        }
+        assertTrue(io.github.majhaw.tangkey.security.directVpnRoute("tun0", address, listOf(direct)))
+        val host = android.net.IpPrefix("192.168.7.20/32")
+        val excluded = android.net.RouteInfo(host, null, "tun0", android.net.RouteInfo.RTN_THROW)
+        val unreachable = android.net.RouteInfo(host, null, "tun0", android.net.RouteInfo.RTN_UNREACHABLE)
+        val other = android.net.RouteInfo(host, null, "wlan0")
+        val gateway = android.net.RouteInfo(host, InetAddress.getByAddress(byteArrayOf(10, 8, 0, 1)), "tun0")
+        for (bad in listOf(excluded, unreachable, other, gateway))
+            assertFalse(io.github.majhaw.tangkey.security.directVpnRoute("tun0", address, listOf(direct, bad)))
+        assertFalse(io.github.majhaw.tangkey.security.directVpnRoute("tun0", address, listOf(direct, direct)))
+        assertFalse(io.github.majhaw.tangkey.security.directVpnRoute("tun0", address, emptyList()))
+    }
 }
