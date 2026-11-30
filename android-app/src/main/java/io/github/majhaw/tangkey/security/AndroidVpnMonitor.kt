@@ -39,11 +39,16 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
     private var registered = false
     private var closed = false
 
-    private fun has(permission: String) =
-        app.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+    private fun permissions() = permissions(app)
 
-    private fun permissions() = has(Manifest.permission.ACCESS_NETWORK_STATE) &&
-        (Build.VERSION.SDK_INT < 37 || has(Manifest.permission.ACCESS_LOCAL_NETWORK))
+    companion object {
+        fun permissions(context: Context): Boolean = try {
+            Build.VERSION.SDK_INT >= 33 &&
+                context.checkSelfPermission(Manifest.permission.ACCESS_NETWORK_STATE) == PackageManager.PERMISSION_GRANTED &&
+                (Build.VERSION.SDK_INT < 37 ||
+                    context.checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED)
+        } catch (_: Exception) { false }
+    }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) = available(network)

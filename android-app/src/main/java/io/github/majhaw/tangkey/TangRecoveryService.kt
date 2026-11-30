@@ -42,6 +42,10 @@ internal enum class RecoveryStopReason(val label: String, val failed: Boolean = 
     NO_TRUSTED_PROFILES("Configure trusted Wi-Fi"),
     NO_ALLOWED_CLIENTS("Client filter is empty"),
     NETWORK_MONITOR_FAILED("Wi-Fi monitoring could not start"),
+    VPN_PERMISSIONS_MISSING("VPN network permissions unavailable"),
+    VPN_SESSION_REFUSED("Confirm a current VPN session first"),
+    VPN_SESSION_ENDED("VPN session ended; confirm again", false),
+    VPN_SETTINGS_CHANGED("VPN settings changed; confirm again"),
     TEMPORARY_GRANT_REFUSED("No current authorized Wi-Fi grant"),
     OWNER_BUSY("Recovery resources still owned; closure not established"),
     LISTENER_FAILED("Listener failed"),
@@ -71,7 +75,8 @@ internal class TangRecoveryService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
-        if (action == STOP || (action != AUTOMATIC && action != TEMPORARY)) {
+        val vpn = action == VPN_AUTOMATIC || action == VPN_TEMPORARY
+        if (action == STOP || (!vpn && action != AUTOMATIC && action != TEMPORARY)) {
             stopNow()
             if (!ownsState || outcome != null) stopSelf()
             return START_NOT_STICKY
@@ -85,7 +90,7 @@ internal class TangRecoveryService : Service() {
         ownsState = true
         started = true
         mutableOutcome.value = null
-        val mode = if (action == AUTOMATIC) RecoveryMode.AUTOMATIC else RecoveryMode.TEMPORARY
+        val mode = if (action == AUTOMATIC || action == VPN_AUTOMATIC) RecoveryMode.AUTOMATIC else RecoveryMode.TEMPORARY
         val ticket = intent?.getLongExtra(START_TICKET, 0L) ?: 0L
         val duration = intent?.getLongExtra(DURATION, 0L) ?: 0L
         val discover = intent?.getBooleanExtra(DISCOVERY, false) == true
@@ -94,34 +99,46 @@ internal class TangRecoveryService : Service() {
             complete(RecoveryOutcome(RecoveryStopReason.INVALID_DURATION))
             return START_NOT_STICKY
         }
-        if (!NetworkPrerequisites.read(applicationContext).complete) {
-            complete(RecoveryOutcome(RecoveryStopReason.NETWORK_PERMISSIONS_MISSING))
+        val preparedVpn = if (vpn) VpnStartHandoff.take(ticket) else null
+        if (vpn && (preparedVpn == null || preparedVpn.mode != mode || preparedVpn.duration != duration || discover)) {
+            preparedVpn?.close()
+            complete(RecoveryOutcome(RecoveryStopReason.VPN_SESSION_REFUSED))
+            return START_NOT_STICKY
+        }
+        if (if (vpn) !AndroidVpnMonitor.permissions(applicationContext) else
+                !NetworkPrerequisites.read(applicationContext).complete) {
+            preparedVpn?.close()
+            complete(RecoveryOutcome(if (vpn) RecoveryStopReason.VPN_PERMISSIONS_MISSING else RecoveryStopReason.NETWORK_PERMISSIONS_MISSING))
             return START_NOT_STICKY
         }
         try {
             val manager = requireNotNull(getSystemService(NotificationManager::class.java))
-            val notice = notification(manager)
+            val notice = notification(manager, vpn)
             if (!notificationAvailable()) {
+                preparedVpn?.close()
                 complete(RecoveryOutcome(RecoveryStopReason.NOTIFICATIONS_DISABLED))
                 return START_NOT_STICKY
             }
             startForeground(NOTIFICATION_ID, notice,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+                if (vpn) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
         } catch (_: Exception) {
+            preparedVpn?.close()
             complete(RecoveryOutcome(RecoveryStopReason.FOREGROUND_DENIED))
             return START_NOT_STICKY
         }
-        val prepared = if (mode == RecoveryMode.TEMPORARY) TemporaryStartHandoff.take(ticket) else null
-        if (mode == RecoveryMode.TEMPORARY &&
+        val prepared = if (!vpn && mode == RecoveryMode.TEMPORARY) TemporaryStartHandoff.take(ticket) else null
+        if (!vpn && mode == RecoveryMode.TEMPORARY &&
             (prepared == null || prepared.duration != duration || prepared.discover != discover)) {
             prepared?.close()
             complete(RecoveryOutcome(RecoveryStopReason.TEMPORARY_GRANT_REFUSED))
             return START_NOT_STICKY
         }
         try {
-            executor.execute { runService(mode, duration, discover, prepared) }
+            executor.execute { runService(mode, duration, discover, prepared, preparedVpn) }
         } catch (_: Exception) {
             prepared?.close()
+            preparedVpn?.close()
             complete(RecoveryOutcome(RecoveryStopReason.INTERNAL_FAILURE))
         }
         return START_NOT_STICKY
@@ -131,9 +148,11 @@ internal class TangRecoveryService : Service() {
         mutableState.update { old -> if (!stopRequested.get() && old != State.STOPPING) value else old }
     }
 
-    private fun runService(mode: RecoveryMode, duration: Long, discover: Boolean, prepared: PreparedTemporaryStart?) {
+    private fun runService(mode: RecoveryMode, duration: Long, discover: Boolean,
+                           prepared: PreparedTemporaryStart?, preparedVpn: PreparedVpnStart?) {
         var lease: RecoveryServiceInterlock.Lease? = null
-        var monitor: AndroidNetworkMonitor? = prepared?.monitor
+        var monitor: AutoCloseable? = preparedVpn?.monitor ?: prepared?.monitor
+        val vpn = preparedVpn != null
         var lifecycle: ListenerLifecycle? = null
         var discovery: AutoCloseable? = null
         var advertised: BoundWifiListener? = null
@@ -156,26 +175,47 @@ internal class TangRecoveryService : Service() {
                 SettingsState.Unavailable -> { reason = RecoveryStopReason.SETTINGS_UNAVAILABLE; return }
                 is SettingsState.Ready -> stored.settings
             }
-            if (settings.profiles.isEmpty()) { reason = RecoveryStopReason.NO_TRUSTED_PROFILES; return }
-            if (settings.allowedClients?.isEmpty() == true) {
-                reason = RecoveryStopReason.NO_ALLOWED_CLIENTS; return
-            }
-            val network = prepared?.monitor ?: AndroidNetworkMonitor(app)
-            monitor = network
-            val policy = network.policy
-            settings.applyDisabled(policy)
-            if (!network.start()) { reason = RecoveryStopReason.NETWORK_MONITOR_FAILED; return }
-            policy.selectMode(mode)
-            if (mode == RecoveryMode.TEMPORARY) {
-                val original = prepared?.link
-                if (stopRequested.get()) return
-                val authorizedAt = prepared?.authorizedAtMillis
-                val now = SystemClock.elapsedRealtime()
-                if (original == null || authorizedAt == null || authorizedAt < 0L ||
-                    now < authorizedAt || now - authorizedAt >= StartTicketSlot.TTL_MS ||
-                    !policy.grantTemporary(duration, original, authorizedAt)) {
-                    reason = RecoveryStopReason.TEMPORARY_GRANT_REFUSED; return
+            var network: AndroidNetworkMonitor? = null
+            val policy: ListenerAuthorization
+            if (preparedVpn != null) {
+                val approved = preparedVpn
+                if (!approved.matches(settings)) {
+                    reason = RecoveryStopReason.VPN_SETTINGS_CHANGED; return
                 }
+                val now = SystemClock.elapsedRealtime()
+                if (stopRequested.get()) return
+                if (approved.authorizedAtMillis < 0 || now < approved.authorizedAtMillis ||
+                    now - approved.authorizedAtMillis >= StartTicketSlot.TTL_MS ||
+                    !approved.monitor.current(approved.session)) {
+                    reason = RecoveryStopReason.VPN_SESSION_REFUSED; return
+                }
+                policy = VpnRecoveryAuthorization(approved.session, approved.monitor::current,
+                    SystemClock::elapsedRealtime, mode, approved.authorizedAtMillis, duration)
+                if (policy.openBinding() == null) { reason = RecoveryStopReason.VPN_SESSION_REFUSED; return }
+            } else {
+                if (settings.profiles.isEmpty()) { reason = RecoveryStopReason.NO_TRUSTED_PROFILES; return }
+                if (settings.allowedClients?.isEmpty() == true) {
+                    reason = RecoveryStopReason.NO_ALLOWED_CLIENTS; return
+                }
+                val wifi = prepared?.monitor ?: AndroidNetworkMonitor(app)
+                network = wifi
+                monitor = wifi
+                val wifiPolicy = wifi.policy
+                settings.applyDisabled(wifiPolicy)
+                if (!wifi.start()) { reason = RecoveryStopReason.NETWORK_MONITOR_FAILED; return }
+                wifiPolicy.selectMode(mode)
+                if (mode == RecoveryMode.TEMPORARY) {
+                    val original = prepared?.link
+                    if (stopRequested.get()) return
+                    val authorizedAt = prepared?.authorizedAtMillis
+                    val now = SystemClock.elapsedRealtime()
+                    if (original == null || authorizedAt == null || authorizedAt < 0L ||
+                        now < authorizedAt || now - authorizedAt >= StartTicketSlot.TTL_MS ||
+                        !wifiPolicy.grantTemporary(duration, original, authorizedAt)) {
+                        reason = RecoveryStopReason.TEMPORARY_GRANT_REFUSED; return
+                    }
+                }
+                policy = wifiPolicy
             }
             val keys = object : TangKeyOperations {
                 private fun checkIdentity() {
@@ -209,8 +249,9 @@ internal class TangRecoveryService : Service() {
             var lastIdentityCheck = SystemClock.elapsedRealtime()
             while (!stopRequested.get()) {
                 if (!identityHealthy.get()) { reason = RecoveryStopReason.IDENTITY_UNAVAILABLE; break }
-                if (!NetworkPrerequisites.read(app).complete) {
-                    reason = RecoveryStopReason.NETWORK_PERMISSIONS_MISSING; break
+                if (if (vpn) !AndroidVpnMonitor.permissions(app) else !NetworkPrerequisites.read(app).complete) {
+                    reason = if (vpn) RecoveryStopReason.VPN_PERMISSIONS_MISSING else RecoveryStopReason.NETWORK_PERMISSIONS_MISSING
+                    break
                 }
                 if (!notificationAvailable()) { reason = RecoveryStopReason.NOTIFICATIONS_DISABLED; break }
                 when (status) {
@@ -220,30 +261,42 @@ internal class TangRecoveryService : Service() {
                             discovery?.close()
                             discovery = null
                             advertised = local
-                            if (discover && Build.VERSION.SDK_INT >= 33) {
+                            if (!vpn && discover && Build.VERSION.SDK_INT >= 33) {
                                 try {
-                                    val verified = network.verifiedNetwork(local.binding)
+                                    val verified = network?.verifiedNetwork(local.binding)
                                     if (verified != null && local.isListening())
                                         discovery = NetworkDiscovery.open(app, verified, local.localPort)
                                 } catch (_: Exception) { }
                             }
                         }
-                        val deadline = policy.temporaryDeadlineMillis()
+                        val deadline = when (policy) {
+                            is RecoveryAuthorization -> policy.temporaryDeadlineMillis()
+                            is VpnRecoveryAuthorization -> policy.temporaryDeadlineMillis()
+                            else -> null
+                        }
                         if (!local.isListening() || !policy.bindingCurrent(local.binding)) {
                             publish(State.WAITING)
                             status = controller.reconcile()
                             continue
                         }
                         publish(State.LISTENING("http://" + local.localAddress.hostAddress + ":" +
-                            local.localPort, initial.identity.signingKid, mode, deadline, prepared?.biometric == true,
-                            local.binding.ssid))
+                            local.localPort, initial.identity.signingKid, mode, deadline, prepared?.biometric == true || preparedVpn?.biometric == true,
+                            local.binding.ssid, vpn))
                     }
                     ListenerState.WAITING_FOR_AUTHORIZATION -> {
                         discovery?.close()
                         discovery = null
                         advertised = null
-                        if (mode == RecoveryMode.TEMPORARY) {
-                            reason = when (policy.temporaryGrantEnd()) {
+                        if (vpn || mode == RecoveryMode.TEMPORARY) {
+                            val termination = when (policy) {
+                                is RecoveryAuthorization -> policy.temporaryGrantEnd()
+                                is VpnRecoveryAuthorization -> policy.termination()
+                                else -> null
+                            }
+                            reason = if (vpn && mode == RecoveryMode.AUTOMATIC) {
+                                if (termination == TemporaryGrantEnd.CLOCK_INVALID) RecoveryStopReason.TEMPORARY_CLOCK_INVALID
+                                else RecoveryStopReason.VPN_SESSION_ENDED
+                            } else when (termination) {
                                 TemporaryGrantEnd.EXPIRED -> RecoveryStopReason.TEMPORARY_EXPIRED
                                 TemporaryGrantEnd.NETWORK_CHANGED -> RecoveryStopReason.TEMPORARY_NETWORK_CHANGED
                                 TemporaryGrantEnd.CLOCK_INVALID -> RecoveryStopReason.TEMPORARY_CLOCK_INVALID
@@ -325,7 +378,7 @@ internal class TangRecoveryService : Service() {
         }
     }
 
-    private fun notification(manager: NotificationManager): Notification {
+    private fun notification(manager: NotificationManager, vpn: Boolean): Notification {
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "TangKey recovery service",
             NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
@@ -335,7 +388,8 @@ internal class TangRecoveryService : Service() {
         return Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("TangKey experimental recovery")
-            .setContentText("Only verified trusted Wi-Fi. Tap Stop to revoke.")
+            .setContentText(if (vpn) "Only the confirmed VPN session. Tap Stop to revoke."
+                else "Only verified trusted Wi-Fi. Tap Stop to revoke.")
             .setContentIntent(open)
             .setOngoing(true)
             .addAction(Notification.Action.Builder(null, "Stop", stop).build())
@@ -348,7 +402,7 @@ internal class TangRecoveryService : Service() {
         data object WAITING : State
         data class LISTENING(val url: String, val signingKid: String, val mode: RecoveryMode,
                              val deadlineMillis: Long? = null, val biometric: Boolean = false,
-                             val ssid: String? = null) : State
+                             val ssid: String? = null, val vpn: Boolean = false) : State
         data object STOPPING : State
         data object FAILED : State
     }
@@ -356,6 +410,8 @@ internal class TangRecoveryService : Service() {
     companion object {
         const val AUTOMATIC = "io.github.majhaw.tangkey.debug.RECOVERY_AUTOMATIC"
         const val TEMPORARY = "io.github.majhaw.tangkey.debug.RECOVERY_TEMPORARY"
+        const val VPN_AUTOMATIC = "io.github.majhaw.tangkey.debug.RECOVERY_VPN_AUTOMATIC"
+        const val VPN_TEMPORARY = "io.github.majhaw.tangkey.debug.RECOVERY_VPN_TEMPORARY"
         const val STOP = "io.github.majhaw.tangkey.debug.RECOVERY_STOP"
         const val DURATION = "duration_ms"
         const val DISCOVERY = "discovery"
