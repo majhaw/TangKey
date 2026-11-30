@@ -119,6 +119,16 @@ class RecoveryAuthorizationTest {
         assertNull(policy.authorize(peer))
     }
 
+    @Test fun grantHandoffRequiresOriginalLinkEpoch() {
+        temporary()
+        val original = requireNotNull(current)
+        current = original.copy(sessionId = original.sessionId + 1)
+        assertFalse(policy.grantTemporary(1000, original))
+        assertNull(policy.authorize(peer))
+        assertTrue(policy.grantTemporary(1000, requireNotNull(current)))
+        assertNotNull(policy.authorize(peer))
+    }
+
     @Test fun displayDeadlineNeverExtendsOrResurrectsGrant() {
         temporary()
         assertTrue(policy.grantTemporary(1000))

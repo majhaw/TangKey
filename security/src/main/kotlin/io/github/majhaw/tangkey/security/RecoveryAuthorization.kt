@@ -99,10 +99,12 @@ class RecoveryAuthorization(
     }
 
     /** A new explicit grant replaces the old one, including when the new request fails. */
-    @Synchronized fun grantTemporary(durationMillis: Long): Boolean {
+    @Synchronized fun grantTemporary(durationMillis: Long, expectedLink: WifiLink? = null): Boolean {
         invalidate()
         if (generation == 0L || mode != RecoveryMode.TEMPORARY ||
-            durationMillis !in MIN_GRANT_MS..MAX_GRANT_MS || refresh() == null) return false
+            durationMillis !in MIN_GRANT_MS..MAX_GRANT_MS) return false
+        val link = refresh() ?: return false
+        if (expectedLink != null && link != expectedLink) return false
         val start = now() ?: return false
         grant = Grant(start, durationMillis)
         grantEnd = null
