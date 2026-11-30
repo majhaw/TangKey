@@ -54,7 +54,8 @@ internal enum class RecoveryStopReason(val label: String, val failed: Boolean = 
 }
 
 internal data class RecoveryOutcome(val reason: RecoveryStopReason, val nativeCode: Int? = null,
-                                    val vpnObservation: VpnObservationEnd? = null) {
+                                    val vpnObservation: VpnObservationEnd? = null,
+                                    val vpnContinuity: VpnContinuityObservation? = null) {
     val detail: String get() = reason.label + (nativeCode?.let {
         if (it < 0) " (native result unknown)" else " (native stage ${it / 1000}, errno ${it % 1000})"
     } ?: "") + (vpnObservation?.let { " · VPN: ${it.name}" } ?: "")
@@ -330,11 +331,12 @@ internal class TangRecoveryService : Service() {
             try { lifecycle?.close() }
             catch (_: Exception) { reason = RecoveryStopReason.CLOSURE_UNCERTAIN }
             catch (_: LinkageError) { reason = RecoveryStopReason.CLOSURE_UNCERTAIN }
+            val vpnContinuity = preparedVpn?.monitor?.continuityObservation()
             try { monitor?.close() }
             catch (_: Exception) { if (!reason.failed) reason = RecoveryStopReason.INTERNAL_FAILURE }
             if (lease != null && BoundWifiListener.ownerClear()) lease.close()
             else if (lease != null) reason = RecoveryStopReason.CLOSURE_UNCERTAIN
-            val result = RecoveryOutcome(reason, nativeCode.get(), preparedVpn?.monitor?.observationEnd())
+            val result = RecoveryOutcome(reason, nativeCode.get(), preparedVpn?.monitor?.observationEnd(), vpnContinuity)
             main.post { complete(result) }
         }
     }

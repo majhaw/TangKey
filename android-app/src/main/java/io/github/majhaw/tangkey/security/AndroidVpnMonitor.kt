@@ -11,6 +11,7 @@ import android.net.LinkAddress
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.RouteInfo
 import android.os.Build
 import java.net.Inet4Address
@@ -31,6 +32,42 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
     private val app = context.applicationContext
     private val connectivity = requireNotNull(app.getSystemService(ConnectivityManager::class.java))
     private val gate = VpnSessionGate()
+    // Option C: independent passive observation, diagnostics only. Never
+    // use its result as permission to serve a request or preserve a grant.
+    private val continuity = VpnContinuityWitness()
+    private var continuityRegistered = false
+    fun continuityObservation(): VpnContinuityObservation = continuity.snapshot()
+
+    private val continuityCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            continuity.available(network.networkHandle)
+        }
+        override fun onLost(network: Network) {
+            continuity.lost(network.networkHandle)
+        }
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+            continuity.eligibility(network.networkHandle, eligible(caps))
+        }
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+            continuity.blocked(network.networkHandle, blocked)
+        }
+        override fun onUnavailable() { continuity.unavailable() }
+    }
+
+    private fun startContinuity() {
+        try {
+            // Clear implicit NOT_VPN, TRUSTED, NOT_RESTRICTED constraints.
+            // Observe only applicable VPNs; no requestNetwork, no binding,
+            // no other-UID visibility, no INTERNET/VALIDATED requirement.
+            val request = NetworkRequest.Builder().clearCapabilities()
+                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+                .build()
+            connectivity.registerNetworkCallback(request, continuityCallback)
+            continuityRegistered = true
+        } catch (_: Exception) { continuity.unavailable() }
+          catch (_: LinkageError) { continuity.unavailable() }
+    }
     private val firstEnd = AtomicReference<VpnObservationEnd?>(null)
     fun observationEnd(): VpnObservationEnd? = firstEnd.get()
     private fun note(reason: VpnObservationEnd) { firstEnd.compareAndSet(null, reason) }
@@ -93,6 +130,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         }
         if (registered) return true
         return try {
+            startContinuity()
             connectivity.registerDefaultNetworkCallback(callback)
             registered = true
             true
@@ -126,14 +164,10 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             return
         }
         if (next != observation) {
-            val benignMetrics = reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
-                equivalentCapabilities(observation.capabilities, next.capabilities)
-            if (!benignMetrics) {
-                note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
-                    metricChanged(observation.capabilities, next.capabilities))
-                    VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE else reason)
-                invalidateEvidence()
-            }
+            note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
+                metricChanged(observation.capabilities, next.capabilities))
+                VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE else reason)
+            invalidateEvidence()
             observation = next
         }
         gate.observe(evidence(observation))
@@ -145,17 +179,10 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             previous.linkDownstreamBandwidthKbps != next.linkDownstreamBandwidthKbps ||
             previous.signalStrength != next.signalStrength)
 
-    // Do not infer VPN identity from metrics or addresses. Retain all publicly
-    // exposed non-metric fields; only a known metric delta can explain a
-    // difference in the opaque framework object's equality. If metrics are
-    // identical, an unexplained framework inequality still revokes.
+    // Restore the strict full comparison while evaluating Option C. The
+    // previous metric exception remains only on the frozen #36 snapshot.
     private fun equivalentCapabilities(previous: NetworkCapabilities?, next: NetworkCapabilities?): Boolean =
-        if (previous == null || next == null) previous == null && next == null
-        else safe {
-            val a = capabilityObservation(previous)
-            val b = capabilityObservation(next)
-            a.corroborates(b, previous == next)
-        } == true
+        safe { previous == next } == true
 
     private fun eligible(caps: NetworkCapabilities): Boolean =
         caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
@@ -202,9 +229,8 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
         if (connectivity.boundNetworkForProcess != null) return deny(VpnObservationEnd.PROCESS_BOUND)
         if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
-        // A metric-only callback may interleave with a live read. It does not
-        // change the security epoch. Compare again against the latest callback;
-        // every other callback transition (even changed then restored) denies.
+        // A changed callback, even if later restored, remains a revocation
+        // barrier. The independent observer cannot override this decision.
         if (synchronized(this) {
                 closed || securityEpoch !== epoch || observation.network != fresh.network ||
                     observation.link != fresh.link || observation.blocked != fresh.blocked ||
@@ -217,7 +243,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
 
     fun review(): VpnSessionGate.Review? {
         firstEnd.set(null)
-        return gate.review(profile, ::live)
+        return gate.review(profile, ::live)?.also { continuity.select(it.evidence.handle) }
     }
     fun confirm(review: VpnSessionGate.Review): VpnSessionGate.Session? {
         firstEnd.set(null)
@@ -232,6 +258,9 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         gate.close()
         observation = Observation()
         if (registered) safe { connectivity.unregisterNetworkCallback(callback) }
+        if (continuityRegistered) safe { connectivity.unregisterNetworkCallback(continuityCallback) }
+        continuityRegistered = false
+        continuity.close()
         registered = false
     }
 
