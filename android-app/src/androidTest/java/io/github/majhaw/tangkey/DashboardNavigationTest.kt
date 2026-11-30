@@ -2,60 +2,55 @@
 package io.github.majhaw.tangkey
 
 import android.content.Intent
-import android.os.SystemClock
 import android.view.WindowManager
-import android.view.accessibility.AccessibilityNodeInfo
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
 
 class DashboardNavigationTest {
-    private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private fun awaitText(text: String, click: Boolean = false) {
-        val deadline = SystemClock.elapsedRealtime() + 8_000L
-        do {
-            instrumentation.waitForIdleSync()
-            val nodes = instrumentation.uiAutomation.rootInActiveWindow
-                ?.findAccessibilityNodeInfosByText(text).orEmpty()
-            for (node in nodes) {
-                if (node.text?.toString() != text && node.contentDescription?.toString() != text) continue
-                if (!click) return
-                var current: AccessibilityNodeInfo? = node
-                while (current != null) {
-                    if (current.isClickable && current.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return
-                    current = current.parent
-                }
-            }
-            Thread.sleep(100)
-        } while (SystemClock.elapsedRealtime() < deadline)
-        fail("Accessible dashboard label unavailable: " + text)
-    }
+    // Use Compose's synchronized semantic tree of the actual MainActivity.
+    // No mock content, hidden test navigation or fallback to an arbitrary click.
+    @get:Rule
+    val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun fourDestinationsNavigateWithoutStartingRecovery() {
-        val context = instrumentation.targetContext
-        val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        try {
-            awaitText("Recovery overview")
-            awaitText("Setup guide", true)
-            awaitText("Set up TangKey")
-            awaitText("Close", true)
-            assertFalse(TangRecoveryService.state.value is TangRecoveryService.State.LISTENING)
-            awaitText("Keys", true)
-            awaitText("Cryptographic identity")
-            awaitText("Settings", true)
-            awaitText("Network readiness")
-            awaitText("Activity", true)
-            awaitText("Recovery activity")
-            awaitText("Home", true)
-            awaitText("Recovery overview")
-            assertFalse(TangRecoveryService.state.value is TangRecoveryService.State.LISTENING)
-        } finally {
-            instrumentation.runOnMainSync { activity.finish() }
+    private fun assertRecoveryInactive() {
+        compose.runOnIdle {
+            val state = TangRecoveryService.state.value
+            assertTrue("Setup/navigation must not enable recovery",
+                state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
         }
     }
 
+    private fun navigate(label: String, heading: String) {
+        compose.onNodeWithText(label).assertIsDisplayed().performClick()
+        compose.onNodeWithText(label).assertIsSelected()
+        compose.onNodeWithText(heading).assertIsDisplayed()
+        assertRecoveryInactive()
+    }
+
+    @Test fun fourDestinationsNavigateWithoutStartingRecovery() {
+        compose.onNodeWithText("Recovery overview").assertIsDisplayed()
+        compose.onNodeWithText("Home").assertIsSelected()
+        assertRecoveryInactive()
+        compose.onNodeWithText("Setup guide").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.onNodeWithText("Close").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Set up TangKey").assertDoesNotExist()
+        assertRecoveryInactive()
+        navigate("Keys", "Cryptographic identity")
+        navigate("Settings", "Network readiness")
+        navigate("Activity", "Recovery activity")
+        navigate("Home", "Recovery overview")
+    }
+
     @Test fun secureIdentityActivitiesProtectWindowWithoutMutation() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java)) {
             val activity = instrumentation.startActivitySync(Intent(context, type)
