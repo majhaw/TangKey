@@ -20,7 +20,8 @@ internal enum class VpnObservationEnd {
     AVAILABLE, LOST, BLOCKED_CHANGED, CAPABILITIES_CHANGED, LINK_CHANGED,
     CALLBACK_UNAVAILABLE, MONITOR_UNAVAILABLE, PERMISSION_LOST, PROCESS_BOUND,
     DEFAULT_NETWORK_CHANGED, LIVE_CAPABILITIES_MISSING, LIVE_LINK_MISSING,
-    LIVE_CAPABILITIES_CHANGED, LIVE_LINK_CHANGED, OBSERVATION_CHANGED,
+    LIVE_CAPABILITIES_CHANGED, CAPABILITIES_WITH_METRIC_CHANGE,
+    LIVE_CAPABILITIES_WITH_METRIC_CHANGE, LIVE_LINK_CHANGED, OBSERVATION_CHANGED,
     INELIGIBLE_EVIDENCE, PROBE_FAILED
 }
 
@@ -118,12 +119,20 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             return
         }
         if (next != observation) {
-            note(reason)
+            note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
+                metricChanged(observation.capabilities, next.capabilities))
+                VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE else reason)
             gate.invalidate()
             observation = next
         }
         gate.observe(evidence(observation))
     }
+
+    private fun metricChanged(previous: NetworkCapabilities?, next: NetworkCapabilities?): Boolean =
+        previous != null && next != null && (
+            previous.linkUpstreamBandwidthKbps != next.linkUpstreamBandwidthKbps ||
+            previous.linkDownstreamBandwidthKbps != next.linkDownstreamBandwidthKbps ||
+            previous.signalStrength != next.signalStrength)
 
     private fun eligible(caps: NetworkCapabilities): Boolean =
         caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
@@ -162,7 +171,9 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         val caps = connectivity.getNetworkCapabilities(network) ?: return deny(VpnObservationEnd.LIVE_CAPABILITIES_MISSING)
         val properties = connectivity.getLinkProperties(network) ?: return deny(VpnObservationEnd.LIVE_LINK_MISSING)
         val fresh = Observation(network, caps, LinkSnapshot.from(properties), before.blocked)
-        if (fresh.capabilities != before.capabilities) return deny(VpnObservationEnd.LIVE_CAPABILITIES_CHANGED)
+        if (fresh.capabilities != before.capabilities) return deny(
+            if (metricChanged(before.capabilities, fresh.capabilities)) VpnObservationEnd.LIVE_CAPABILITIES_WITH_METRIC_CHANGE
+            else VpnObservationEnd.LIVE_CAPABILITIES_CHANGED)
         if (fresh.link != before.link) return deny(VpnObservationEnd.LIVE_LINK_CHANGED)
         if (fresh != before || connectivity.activeNetwork != network)
             return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)

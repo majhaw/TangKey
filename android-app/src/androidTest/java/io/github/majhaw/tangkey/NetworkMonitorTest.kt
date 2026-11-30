@@ -71,4 +71,22 @@ class NetworkMonitorTest {
             assertNull(monitor.review())
         }
     }
+
+    @Test fun vpnDiagnosticDoesNotAuthorizeOrExposeNetworkValues() {
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertNull(monitor.observationEnd())
+            assertNull(monitor.review())
+            // The unstarted gate has no evidence, so no successful review or session.
+            monitor.close()
+            assertFalse(monitor.start())
+            assertNull(monitor.review())
+        }
+        val category = io.github.majhaw.tangkey.security.VpnObservationEnd.LIVE_CAPABILITIES_WITH_METRIC_CHANGE
+        val outcome = RecoveryOutcome(RecoveryStopReason.VPN_SESSION_ENDED, vpnObservation = category)
+        assertTrue(outcome.detail.contains(category.name))
+        assertFalse(outcome.detail.contains(local.hostAddress.orEmpty()))
+        assertFalse(outcome.detail.contains(peer.hostAddress.orEmpty()))
+    }
 }

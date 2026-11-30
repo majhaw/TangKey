@@ -34,3 +34,7 @@ Stop if an unexpected client is served, a grant survives observed VPN disconnect
 - V04: path type and outcome, or INCONCLUSIVE/NOT RUN.
 - V05: short runs and rebind outcome, or NOT RUN.
 - Unexpected crashes, closure errors or other anomalies, without addresses, credentials, full copied Clevis commands or private keys.
+
+## Physical result and suspension — 2026-11-30
+V01/V02/V03 FAIL (premature service stop across modes), V04/V05 NOT RUN; Android API and APK hash not reported. Do not repeat this campaign on artifact 15376601966. If existing volatile activity remains, copy the existing sanitized report via Activity > Copy diagnostic report, no new test needed. Next candidate must address stability, not merely rerun the previous recipe.
+For next candidate, obtain the exact reviewed physical-smoke.py before invoking it (authenticated GitHub download if repository is private). On Pi save the Copy Clevis command once in ~/tangkey-clevis.txt (one line, do not execute as shell). Invoke `python3 ~/physical-smoke.py --duration 600 --interval 15 < ~/tangkey-clevis.txt` or `python3 ~/physical-smoke.py --duration 10 --interval 5 < ~/tangkey-clevis.txt`. Refresh the file only if endpoint, port or signing thumbprint changes (including switching Wi-Fi/VPN). Do not send the file or copied command in reports. Previous instructions omitted this convenience and standalone download preparation.
