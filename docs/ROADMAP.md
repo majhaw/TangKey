@@ -155,3 +155,6 @@ Implement guide-owned return path with Android BackHandler for Keys/Settings and
 - [x] Full automated qualification of frozen VPN milestone #35, including Wi-Fi regression suite; merged exact tree to main.
 - [x] Verify postmerge CI and nonproduction signer evidence for exact candidate #35 (attempt 2); independent APK verification at download remains required.
 - [ ] Verify physical VPN TCP/Clevis and revocation, disposable boot/fallback; retain all existing release gates. See VPN_TRUST.md.
+
+- [x] Qualify Option C independent diagnostic witness and real emulator underlay experiment (#37); strict policy preserved. Main postmerge/signing pending.
+- [ ] Obtain one sanitized idle diagnostic from the exact signed #37 candidate before selecting the functional stabilization mechanism. Do not repeat full physical recipe until a stability correction exists.
