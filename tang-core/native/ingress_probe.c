@@ -27,6 +27,7 @@ static int failure(int stage, int code) {
     return stage * 1000 + (code > 0 && code < 1000 ? code : EIO);
 }
 
+#ifndef TANGKEY_PRODUCT_ONLY
 static int device_is_loopback(int fd, int stage) {
     char name[IFNAMSIZ] = {0};
     socklen_t length = sizeof(name);
@@ -164,6 +165,8 @@ cleanup:
 /* A debug-only, single-owner listener. A successful TCP handshake is not
  * authentication or proof of rejection on other physical interfaces.
  * No recv/send, no protocol handler, no keys, no descriptor escapes JNI. */
+#endif /* diagnostic loopback/bind */
+
 static int64_t boot_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_BOOTTIME, &ts) != 0) return -1;
@@ -185,6 +188,7 @@ static int current_probe(JNIEnv *env, jobject callbacks, jmethodID method) {
     return !(*env)->ExceptionCheck(env) && allowed == JNI_TRUE;
 }
 
+#ifndef TANGKEY_PRODUCT_ONLY
 JNIEXPORT jint JNICALL
 Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerNative(
     JNIEnv *env, jobject self, jbyteArray device, jbyteArray ipv4, jint prefix, jobject callbacks)
@@ -319,6 +323,8 @@ cleanup:
  * device binding is checked here; policy is independently checked in Kotlin.
  * A peer failure closes only its child; listener/cleanup failures are terminal.
  */
+#endif /* diagnostic Wi-Fi handshake */
+
 enum {
     LAN_BAD_INPUT = 20, LAN_CLOCK = 21, LAN_CALLBACK = 22,
     LAN_LISTEN = 23, LAN_ACCEPT = 24, LAN_CLOSE = 25, LAN_REUSE_ADDRESS = 26

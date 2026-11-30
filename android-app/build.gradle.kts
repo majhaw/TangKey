@@ -22,8 +22,8 @@ android {
         minSdk = 29
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 800
-        versionName = "0.8.0-alpha"
+        versionCode = 900
+        versionName = "0.9.0-dev"
     }
     buildTypes {
         debug {
@@ -32,8 +32,9 @@ android {
         }
     }
     sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/jniLibs").get().asFile)
-    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
-    sourceSets["debug"].assets.srcDir(project(":transport-netty").layout.buildDirectory.dir("generated/netty-notices/assets").get().asFile)
+    sourceSets["release"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/productJniLibs").get().asFile)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
+    sourceSets["main"].assets.srcDir(project(":transport-netty").layout.buildDirectory.dir("generated/netty-notices/assets").get().asFile)
     packaging {
         resources {
             merges += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/io.netty.versions.properties")
@@ -56,10 +57,10 @@ kotlin {
 }
 
 dependencies {
-    debugImplementation(project(":tang-core"))
-    debugImplementation(project(":tang-server"))
-    debugImplementation(project(":security"))
-    debugImplementation(project(":transport-netty"))
+    implementation(project(":tang-core"))
+    implementation(project(":tang-server"))
+    implementation(project(":security"))
+    implementation(project(":transport-netty"))
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
@@ -75,18 +76,18 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnitPlatform()
 }
 
-// Native sources are built only for the experimental debug variant.
-val buildExperimentalNative by tasks.registering(Exec::class) {
+// A single native build produces diagnostic/debug and product-only ABI directories.
+val buildTangNative by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
     commandLine("bash", "tang-core/native/build-android.sh")
-    inputs.files(rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"), rootProject.file("tang-core/native/ingress_probe.c"), rootProject.file("tang-core/native/ingress_exports.map"))
+    inputs.files(rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"), rootProject.file("tang-core/native/ingress_probe.c"), rootProject.file("tang-core/native/ingress_exports.map"), rootProject.file("tang-core/native/ingress_product_exports.map"))
     outputs.dir(layout.buildDirectory.dir("generated/tangkey-native"))
     // Do not reuse outputs after a toolchain change; the script verifies the source digest.
     outputs.upToDateWhen { false }
 }
 
-tasks.matching { it.name == "preDebugBuild" }.configureEach {
-    dependsOn(buildExperimentalNative, ":transport-netty:extractNettyNotices")
+tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(buildTangNative, ":transport-netty:extractNettyNotices")
 }
 
 
