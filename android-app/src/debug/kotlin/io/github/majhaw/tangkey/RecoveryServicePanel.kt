@@ -115,6 +115,7 @@ internal fun RecoveryServicePanel() {
     val activity = context as? ComponentActivity
     val state by TangRecoveryService.state.collectAsState()
     val outcome by TangRecoveryService.lastOutcome.collectAsState()
+    val counts by RecoveryActivity.counts.collectAsState()
     var resumed by remember { mutableStateOf(activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -279,6 +280,23 @@ internal fun RecoveryServicePanel() {
         Text("Disposable test data only. Never expose to the Internet or bind a real disk.",
             style = MaterialTheme.typography.bodySmall)
     }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(Modifier.weight(1f)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Accepted requests", style = MaterialTheme.typography.labelMedium)
+                Text(counts.accepted.toString(), style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.primary)
+            }
+        }
+        Card(Modifier.weight(1f)) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Rejected requests", style = MaterialTheme.typography.labelMedium)
+                Text(counts.rejected.toString(), style = MaterialTheme.typography.headlineMedium)
+            }
+        }
+    }
+    Text("Framed HTTP requests since app process start; accepted means a complete 2xx write to the socket, not client receipt. Pre-framing denials are excluded.",
+        style = MaterialTheme.typography.bodySmall)
     Text("RECOVERY MODE", style = MaterialTheme.typography.labelLarge)
     DashboardCard {
         Button(enabled = canStart, onClick = { confirm = TangRecoveryService.AUTOMATIC }, modifier = Modifier.fillMaxWidth()) {

@@ -196,7 +196,7 @@ internal class TangRecoveryService : Service() {
             val controller = ListenerLifecycle(policy) { binding, port ->
                 BoundWifiListener.open(policy, binding, port, keys, budget, { code ->
                     if (code != 0) nativeCode.set(code)
-                }) {
+                }, RecoveryActivity::requestFinished) {
                     !stopRequested.get() && identityHealthy.get()
                 }.also { listener = it }
             }

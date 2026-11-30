@@ -12,6 +12,7 @@ import io.github.majhaw.tangkey.security.DebugActivityJournal
 internal fun ActivityJournalPanel() {
     val context = LocalContext.current
     val events by RecoveryActivity.events.collectAsState()
+    val counts by RecoveryActivity.counts.collectAsState()
     val journal = DebugActivityJournal.journal
     val actions by journal.events.collectAsState()
     var expanded by remember { mutableStateOf(false) }
@@ -31,6 +32,7 @@ internal fun ActivityJournalPanel() {
     OutlinedButton(enabled = events.isNotEmpty() || actions.isNotEmpty(), onClick = {
         val report = buildString {
             appendLine("TangKey sanitized local diagnostic")
+            appendLine("Framed HTTP requests: accepted=${counts.accepted} rejected=${counts.rejected}")
             events.forEach { appendLine("+${it.elapsedSeconds}s ${it.reason.name} native=${it.nativeCode ?: "none"}") }
             actions.forEach { appendLine("+${it.elapsedSeconds}s ${it.kind.name} ${it.outcome.name}") }
         }

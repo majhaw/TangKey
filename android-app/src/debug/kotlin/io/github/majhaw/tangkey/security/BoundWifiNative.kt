@@ -13,7 +13,7 @@ internal object BoundWifiNative {
         fun responseStatus(): Int
         fun response(): ByteArray?
         fun deliveryCurrent(): Boolean
-        fun childClosed()
+        fun childClosed(responseWritten: Boolean = false)
     }
 
     fun run(binding: RecoveryBinding, port: Int, callbacks: Callbacks): Int {

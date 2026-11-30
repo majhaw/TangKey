@@ -30,7 +30,8 @@ internal class BoundWifiListener internal constructor(
     budget: RecoveryBudget,
     private val serviceCurrent: () -> Boolean,
     private val workExecutor: Executor,
-    private val onNativeResult: (Int) -> Unit = {}
+    private val onNativeResult: (Int) -> Unit = {},
+    private val onRequestFinished: (Boolean) -> Unit = {}
 ) : ManagedRecoveryListener {
     override val localAddress: Inet4Address get() = binding.localAddress
     private val dispatcher = BoundTangDispatcher(policy, binding, keys, budget)
@@ -43,13 +44,14 @@ internal class BoundWifiListener internal constructor(
     private sealed interface Reply {
         data object Pending : Reply
         data object Closed : Reply
-        data class Ready(val bytes: ByteArray, val current: () -> Boolean) : Reply
+        data class Ready(val bytes: ByteArray, val status: Int, val current: () -> Boolean) : Reply
     }
 
     private class Child(val codec: NativeHttpCodec, val deadline: Long) {
         val live = AtomicBoolean(true)
         val reply = AtomicReference<Reply>(Reply.Pending)
         var session: BoundTangDispatcher.Session? = null
+        var framed = false // native I/O thread only
 
         fun publish(value: Reply) {
             if (!reply.compareAndSet(Reply.Pending, value) && value is Reply.Ready)
@@ -101,12 +103,14 @@ internal class BoundWifiListener internal constructor(
             return when (val decoded = value.codec.feed(bytes)) {
                 NativeHttpCodec.Read.Pending -> 0
                 is NativeHttpCodec.Read.Rejected -> {
-                    value.publish(Reply.Ready(NativeHttpCodec.encodeError(decoded.status)) {
+                    value.framed = true
+                    value.publish(Reply.Ready(NativeHttpCodec.encodeError(decoded.status), decoded.status) {
                         childCurrent(value)
                     })
                     1
                 }
                 is NativeHttpCodec.Read.Complete -> {
+                    value.framed = true
                     val session = value.session ?: return -1
                     try {
                         workExecutor.execute {
@@ -115,7 +119,7 @@ internal class BoundWifiListener internal constructor(
                                 session.dispatch(decoded.request) { response, guard ->
                                     if (childCurrent(value) && guard()) {
                                         val wire = NativeHttpCodec.encode(response)
-                                        value.publish(Reply.Ready(wire) { childCurrent(value) && guard() })
+                                        value.publish(Reply.Ready(wire, response.status) { childCurrent(value) && guard() })
                                     }
                                 }
                             } catch (_: Exception) { }
@@ -123,7 +127,7 @@ internal class BoundWifiListener internal constructor(
                             finally { value.publish(Reply.Closed) }
                         }
                     } catch (_: RejectedExecutionException) {
-                        value.publish(Reply.Ready(NativeHttpCodec.encodeError(503)) { childCurrent(value) })
+                        value.publish(Reply.Ready(NativeHttpCodec.encodeError(503), 503) { childCurrent(value) })
                     }
                     1
                 }
@@ -147,10 +151,17 @@ internal class BoundWifiListener internal constructor(
                 catch (_: LinkageError) { false }
         }
 
-        override fun childClosed() {
+        override fun childClosed(responseWritten: Boolean) {
             val previous = child
             child = null
-            previous?.close()
+            if (previous != null) {
+                val reply = previous.reply.get() as? Reply.Ready
+                val accepted = responseWritten && reply != null && reply.status in 200..299
+                try { previous.close() }
+                finally {
+                    if (previous.framed) try { onRequestFinished(accepted) } catch (_: Exception) { }
+                }
+            }
         }
     }
 
@@ -197,10 +208,11 @@ internal class BoundWifiListener internal constructor(
         fun open(policy: RecoveryAuthorization, binding: RecoveryBinding, port: Int,
                  keys: TangKeyOperations, budget: RecoveryBudget,
                  onNativeResult: (Int) -> Unit = {},
+                 onRequestFinished: (Boolean) -> Unit = {},
                  serviceCurrent: () -> Boolean): BoundWifiListener {
             require(port in 1024..65535 && binding.interfaceName != null)
             if (!policy.bindingCurrent(binding)) throw ListenerOpeningRevoked()
-            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers, onNativeResult)
+            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers, onNativeResult, onRequestFinished)
             check(owner.compareAndSet(null, listener)) { "Native listener already owned or closure uncertain" }
             try {
                 listener.io.start()
