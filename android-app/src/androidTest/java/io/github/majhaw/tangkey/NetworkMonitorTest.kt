@@ -105,4 +105,23 @@ class NetworkMonitorTest {
         assertEquals(original.linkDownstreamBandwidthKbps, a.downstream)
         assertEquals(original.signalStrength, a.signal)
     }
+
+    @Test fun passiveVpnWitnessUsesOnlyExplicitCriteriaAndNeverAuthorizesWithoutVpn() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val request = io.github.majhaw.tangkey.security.vpnContinuityRequest()
+        assertEquals(setOf(android.net.NetworkCapabilities.TRANSPORT_VPN), request.transportTypes.toSet())
+        assertEquals(setOf(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
+            request.capabilities.toSet())
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertTrue(monitor.start())
+            assertEquals(io.github.majhaw.tangkey.security.VpnContinuityObservation.NOT_SELECTED,
+                monitor.continuityObservation())
+            assertNull(monitor.review())
+            monitor.close()
+            assertEquals(io.github.majhaw.tangkey.security.VpnContinuityObservation.CLOSED,
+                monitor.continuityObservation())
+        }
+    }
 }

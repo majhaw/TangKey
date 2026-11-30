@@ -71,4 +71,34 @@ class VpnContinuityWitnessTest {
         failed.select(42)
         assertEquals(VpnContinuityObservation.CLOSED, failed.snapshot())
     }
+
+    @Test fun matchingWitnessCannotReviveRevokedSessionOrAuthorizeAnotherPeer() {
+        fun ip(a: Int,b: Int,c: Int,d: Int) = java.net.InetAddress.getByAddress(
+            byteArrayOf(a.toByte(),b.toByte(),c.toByte(),d.toByte())) as java.net.Inet4Address
+        val local = ip(10,8,0,2)
+        val peer = ip(192,168,1,20)
+        val other = ip(192,168,1,21)
+        val profile = VpnProfile(local, setOf(peer))
+        val evidence = VpnEvidence(42,VpnEndpoint("tun0",local,32),setOf(peer))
+        val gate = VpnSessionGate()
+        val w = VpnContinuityWitness()
+        ready(w)
+        w.select(42)
+        gate.observe(evidence)
+        val session = requireNotNull(gate.confirm(requireNotNull(gate.review(profile) { evidence })) { evidence })
+        val policy = VpnRecoveryAuthorization(session, { gate.current(it) { evidence } }, { 100L },
+            RecoveryMode.AUTOMATIC, 100L)
+        val binding = requireNotNull(policy.openBinding())
+        assertTrue(policy.connectionCurrent(binding, local, peer))
+        assertFalse(policy.connectionCurrent(binding, local, other))
+        // Even positive passive membership is not permission. Strict gate
+        // revokes independently, including while the witness sees no loss.
+        gate.invalidate()
+        gate.observe(evidence)
+        assertEquals(VpnContinuityObservation.OBSERVED_MATCH, w.snapshot())
+        assertFalse(policy.bindingCurrent(binding))
+        assertFalse(policy.connectionCurrent(binding, local, peer))
+        assertNull(policy.openBinding())
+        assertEquals(TemporaryGrantEnd.NETWORK_CHANGED, policy.termination())
+    }
 }

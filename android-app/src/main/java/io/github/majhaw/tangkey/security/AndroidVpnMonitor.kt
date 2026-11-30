@@ -59,11 +59,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             // Clear implicit NOT_VPN, TRUSTED, NOT_RESTRICTED constraints.
             // Observe only applicable VPNs; no requestNetwork, no binding,
             // no other-UID visibility, no INTERNET/VALIDATED requirement.
-            val request = NetworkRequest.Builder().clearCapabilities()
-                .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
-                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
-                .build()
-            connectivity.registerNetworkCallback(request, continuityCallback)
+            connectivity.registerNetworkCallback(vpnContinuityRequest(), continuityCallback)
             continuityRegistered = true
         } catch (_: Exception) { continuity.unavailable() }
           catch (_: LinkageError) { continuity.unavailable() }
@@ -300,3 +296,10 @@ internal fun capabilityObservation(caps: NetworkCapabilities): VpnCapabilityObse
         signal = caps.signalStrength
     )
 }
+
+/** Passive membership only; never request a network or expose other UIDs. */
+@TargetApi(33)
+internal fun vpnContinuityRequest(): NetworkRequest = NetworkRequest.Builder().clearCapabilities()
+    .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
+    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED)
+    .build()
