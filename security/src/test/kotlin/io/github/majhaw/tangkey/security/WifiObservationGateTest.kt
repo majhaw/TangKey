@@ -52,14 +52,33 @@ class WifiObservationGateTest {
         assertFalse(policy.bindingCurrent(binding))
     }
 
-    @Test fun everyRelevantCallbackChangesEpoch() {
+    @Test fun completeModernPositiveDuplicatesKeepEpoch() {
         ready()
         val first = requireNotNull(probe())
         gate.capabilities(12, true, profile)
-        assertNotEquals(first.sessionId, probe()?.sessionId)
-        val second = requireNotNull(probe())
         gate.link(12, link)
-        assertNotEquals(second.sessionId, probe()?.sessionId)
+        gate.blocked(12, false)
+        assertEquals(first, probe())
+    }
+
+    @Test fun legacyIdenticalCallbacksStillAdvanceEpoch() {
+        val legacy = WifiObservationGate(false)
+        ready(legacy, null)
+        val first = requireNotNull(probe(legacy))
+        legacy.capabilities(12, true, null)
+        assertNotEquals(first.sessionId, probe(legacy)?.sessionId)
+        val second = requireNotNull(probe(legacy))
+        legacy.link(12, link)
+        assertNotEquals(second.sessionId, probe(legacy)?.sessionId)
+    }
+
+    @Test fun repeatedAvailableForSameHandleRequiresFreshEvidence() {
+        ready()
+        val first = requireNotNull(probe())
+        gate.available(12)
+        assertNull(probe())
+        ready()
+        assertNotEquals(first.sessionId, probe()?.sessionId)
     }
 
     @Test fun wrongHandleAndInterfaceDeny() {
@@ -103,13 +122,22 @@ class WifiObservationGateTest {
         assertNull(gate.probe { evidence.copy(handle = 13) })
     }
 
-    @Test fun callbackDuringProbeCannotAuthorizeOldState() {
+    @Test fun changedCallbackDuringProbeCannotAuthorizeOldState() {
         ready()
         assertNull(gate.probe {
+            gate.blocked(12, true)
+            evidence
+        })
+        assertNull(probe())
+    }
+
+    @Test fun positiveDuplicateDuringProbeDoesNotDiscardCorroboratedEvidence() {
+        ready()
+        val first = requireNotNull(probe())
+        assertEquals(first, gate.probe {
             gate.capabilities(12, true, profile)
             evidence
         })
-        assertNotNull(probe())
     }
 
     @Test fun closeCannotBeReopenedByLateCallbacks() {
@@ -119,15 +147,68 @@ class WifiObservationGateTest {
         assertNull(probe())
     }
 
-    @Test fun identicalCallbackRevokesTemporaryPermit() {
+    @Test fun completePositiveDuplicatesDoNotPrematurelyExpireFiveMinuteGrant() {
         ready()
-        val policy = RecoveryAuthorization({ 100L }) { probe() }
+        var time = 100L
+        val policy = RecoveryAuthorization({ time }) { probe() }
+        policy.configure(TrustConfiguration(setOf(profile)))
+        policy.selectMode(RecoveryMode.TEMPORARY)
+        assertTrue(policy.grantTemporary(300_000L))
+        val permit = requireNotNull(policy.authorize(ip(20)))
+        repeat(299) {
+            time += 1000
+            gate.capabilities(12, true, profile)
+            gate.link(12, link)
+            gate.blocked(12, false)
+            assertTrue(policy.isCurrent(ip(20), permit))
+        }
+        time += 999
+        assertTrue(policy.isCurrent(ip(20), permit))
+        time++
+        assertFalse(policy.isCurrent(ip(20), permit))
+        assertEquals(TemporaryGrantEnd.EXPIRED, policy.temporaryGrantEnd())
+        assertNull(policy.authorize(ip(20)))
+    }
+
+    @Test fun hiddenBetweenProbeTransitionsNeverResurrectGrant() {
+        for (transition in listOf<() -> Unit>(
+            { gate.blocked(12, true); gate.blocked(12, false) },
+            { gate.capabilities(12, true, profile.copy(bssid = "10:22:33:44:55:67")); gate.capabilities(12, true, profile) },
+            { gate.capabilities(12, true, profile.copy(ssid = "Other")); gate.capabilities(12, true, profile) },
+            { gate.capabilities(12, false, null); gate.capabilities(12, true, profile) },
+            { gate.capabilities(12, true, null); gate.capabilities(12, true, profile) },
+            { gate.link(12, link.copy(name = "wlan1")); gate.link(12, link) },
+            { gate.link(12, link.copy(subnet = PrivateIpv4Subnet(ip(11), 24))); gate.link(12, link) },
+            { gate.link(12, null); gate.link(12, link) },
+            { gate.lost(12); ready() },
+            { ready() }
+        )) {
+            ready()
+            val policy = RecoveryAuthorization({ 100L }) { probe() }
+            policy.configure(TrustConfiguration(setOf(profile)))
+            policy.selectMode(RecoveryMode.TEMPORARY)
+            assertTrue(policy.grantTemporary(1000))
+            val permit = requireNotNull(policy.authorize(ip(20)))
+            transition()
+            assertFalse(policy.isCurrent(ip(20), permit))
+            assertNull(policy.authorize(ip(20)))
+            assertEquals(TemporaryGrantEnd.NETWORK_CHANGED, policy.temporaryGrantEnd())
+        }
+    }
+
+    @Test fun liveReadMismatchAfterPositiveDuplicateStillRevokes() {
+        ready()
+        var current: FreshWifiEvidence? = evidence
+        val policy = RecoveryAuthorization({ 100L }) { gate.probe { current } }
         policy.configure(TrustConfiguration(setOf(profile)))
         policy.selectMode(RecoveryMode.TEMPORARY)
         assertTrue(policy.grantTemporary(1000))
         val permit = requireNotNull(policy.authorize(ip(20)))
-        gate.link(12, link)
+        gate.capabilities(12, true, profile)
+        current = null
         assertFalse(policy.isCurrent(ip(20), permit))
+        current = evidence
+        ready()
         assertNull(policy.authorize(ip(20)))
     }
 }

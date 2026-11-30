@@ -27,7 +27,10 @@ import kotlinx.coroutines.flow.update
 /** Nonsecret terminal outcome; no exception text or network identifiers. */
 internal enum class RecoveryStopReason(val label: String, val failed: Boolean = true) {
     USER_OR_SYSTEM_STOP("Recovery stopped", false),
-    TEMPORARY_AUTHORIZATION_ENDED("Temporary authorization ended or was revoked", false),
+    TEMPORARY_AUTHORIZATION_ENDED("Temporary authorization revoked", false),
+    TEMPORARY_EXPIRED("Temporary authorization expired", false),
+    TEMPORARY_NETWORK_CHANGED("Temporary authorization revoked: network changed or evidence lost", false),
+    TEMPORARY_CLOCK_INVALID("Temporary authorization revoked: monotonic clock unavailable"),
     NETWORK_PERMISSIONS_MISSING("Grant required network and precise location permissions"),
     NOTIFICATIONS_DISABLED("Allow recovery notifications"),
     INVALID_DURATION("Invalid temporary duration"),
@@ -223,7 +226,13 @@ internal class TangRecoveryService : Service() {
                         discovery = null
                         advertised = null
                         if (mode == RecoveryMode.TEMPORARY) {
-                            reason = RecoveryStopReason.TEMPORARY_AUTHORIZATION_ENDED; break
+                            reason = when (policy.temporaryGrantEnd()) {
+                                TemporaryGrantEnd.EXPIRED -> RecoveryStopReason.TEMPORARY_EXPIRED
+                                TemporaryGrantEnd.NETWORK_CHANGED -> RecoveryStopReason.TEMPORARY_NETWORK_CHANGED
+                                TemporaryGrantEnd.CLOCK_INVALID -> RecoveryStopReason.TEMPORARY_CLOCK_INVALID
+                                else -> RecoveryStopReason.TEMPORARY_AUTHORIZATION_ENDED
+                            }
+                            break
                         }
                         publish(State.WAITING)
                     }

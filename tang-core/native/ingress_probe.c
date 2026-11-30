@@ -321,7 +321,7 @@ cleanup:
  */
 enum {
     LAN_BAD_INPUT = 20, LAN_CLOCK = 21, LAN_CALLBACK = 22,
-    LAN_LISTEN = 23, LAN_ACCEPT = 24, LAN_CLOSE = 25
+    LAN_LISTEN = 23, LAN_ACCEPT = 24, LAN_CLOSE = 25, LAN_REUSE_ADDRESS = 26
 };
 #define LAN_CHUNK 4096
 #define LAN_RESPONSE_MAX (65536 + 1024)
@@ -521,9 +521,25 @@ Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
     }
     result = verify_device(listener, name, (size_t)size, STAGE_READ_DEVICE);
     if (result) goto cleanup_lan;
+    /* Allow exact-endpoint restart after orderly TCP closure/TIME_WAIT.
+     * Never SO_REUSEPORT, wildcard, or fallback to an unbound socket. */
+    int reuse = 1;
+    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) != 0) {
+        result = failure(LAN_REUSE_ADDRESS, errno); goto cleanup_lan;
+    }
+    reuse = 0;
+    socklen_t reuse_length = sizeof(reuse);
+    if (getsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, &reuse_length) != 0) {
+        result = failure(LAN_REUSE_ADDRESS, errno); goto cleanup_lan;
+    }
+    if (reuse_length != sizeof(reuse) || reuse != 1) {
+        result = failure(LAN_REUSE_ADDRESS, EIO); goto cleanup_lan;
+    }
     if (bind(listener, (struct sockaddr *)&endpoint, sizeof(endpoint)) != 0) {
         result = failure(STAGE_BIND, errno); goto cleanup_lan;
     }
+    result = verify_device(listener, name, (size_t)size, STAGE_READ_DEVICE);
+    if (result) goto cleanup_lan;
     if (!lan_endpoint(listener, &endpoint)) { result = failure(STAGE_BIND, EIO); goto cleanup_lan; }
     if (!lan_current(env, callbacks, &methods)) goto cleanup_lan;
     if (listen(listener, 8) != 0) { result = failure(LAN_LISTEN, errno); goto cleanup_lan; }
