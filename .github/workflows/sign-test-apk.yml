@@ -113,6 +113,41 @@ jobs:
               (root / "qualified.apk").write_bytes(apk)
           PY
           printf 'run=%s\ntree=%s\nsource_artifact=%s\n' "$RUN_ID" "$tree" "$artifact" > "$RUNNER_TEMP/source.txt"
+
+          # The release source must come from the very same full qualified run.
+          # This is an unsigned development candidate, not a production release.
+          gh api "repos/$repo/actions/runs/$RUN_ID/artifacts?per_page=100" |
+            jq -e '[.artifacts[] | select(.name == "tangkey-qualified-release-unsigned" and .expired == false)] |
+              if length == 1 then .[0] else error("missing or ambiguous release source") end' > "$RUNNER_TEMP/release-artifact.json"
+          release_artifact=$(jq -r .id "$RUNNER_TEMP/release-artifact.json")
+          release_digest=$(jq -r .digest "$RUNNER_TEMP/release-artifact.json")
+          [[ "$release_artifact" =~ ^[0-9]+$ && "$release_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$repo/actions/artifacts/$release_artifact/zip" > "$RUNNER_TEMP/release-source.zip"
+          printf '%s  %s\n' "${release_digest#sha256:}" "$RUNNER_TEMP/release-source.zip" | sha256sum -c -
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, zipfile
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          with zipfile.ZipFile(root/"release-source.zip") as z:
+              names = z.namelist()
+              expected_names = {"TangKey-release-unsigned.apk", "SHA256SUMS.txt", "RELEASE-NATIVE-AUDIT.json"}
+              if len(names) != len(expected_names) or set(names) != expected_names:
+                  raise ValueError("unexpected release artifact contents")
+              apk = z.getinfo("TangKey-release-unsigned.apk")
+              if not 0 < apk.file_size <= 256 * 1024 * 1024:
+                  raise ValueError("invalid release APK size")
+              if z.getinfo("SHA256SUMS.txt").file_size > 1024 or z.getinfo("RELEASE-NATIVE-AUDIT.json").file_size > 1024 * 1024:
+                  raise ValueError("oversized release evidence")
+              raw = z.read(apk)
+              digest = hashlib.sha256(raw).hexdigest()
+              if z.read("SHA256SUMS.txt").decode("ascii").split() != [digest, apk.filename]:
+                  raise ValueError("release APK digest mismatch")
+              audit = json.loads(z.read("RELEASE-NATIVE-AUDIT.json"))
+              if audit["apkSha256"] != digest:
+                  raise ValueError("release APK audit binding mismatch")
+              (root/"qualified-release-unsigned.apk").write_bytes(raw)
+              (root/"release-source-sha256.txt").write_text(digest + "\n")
+          PY
+          printf 'run=%s\ntree=%s\nsource_artifact=%s\nsource_sha256=%s\n' "$RUN_ID" "$tree" "$release_artifact" "$(cat "$RUNNER_TEMP/release-source-sha256.txt")" > "$RUNNER_TEMP/release-source.txt"
       - name: Set up Java 25 LTS
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
@@ -135,6 +170,16 @@ jobs:
           "$tools/aapt" dump badging "$RUNNER_TEMP/qualified.apk" > "$RUNNER_TEMP/badging.txt"
           grep -F "package: name='io.github.majhaw.tangkey.debug'" "$RUNNER_TEMP/badging.txt"
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging.txt"
+          "$tools/aapt" dump badging "$RUNNER_TEMP/qualified-release-unsigned.apk" > "$RUNNER_TEMP/release-badging.txt"
+          grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"
+          # Only 0.9 development/RC candidates, never a production version.
+          grep -E "^package: .*versionName='0\.9\.0-(dev|rc[0-9]+)'( |$)" "$RUNNER_TEMP/release-badging.txt"
+          ! grep -Fx 'application-debuggable' "$RUNNER_TEMP/release-badging.txt"
+          "$tools/zipalign" -c -P 16 4 "$RUNNER_TEMP/qualified-release-unsigned.apk"
+          if "$tools/apksigner" verify "$RUNNER_TEMP/qualified-release-unsigned.apk"; then
+            echo 'Release signing input was already signed' >&2
+            exit 1
+          fi
       - name: Sign with dedicated nonproduction key and verify certificate
         env:
           TEST_KEYSTORE_B64: ${{ secrets.TEST_KEYSTORE_B64 }}
@@ -156,6 +201,12 @@ jobs:
           "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias tangkey-test \
             --ks-pass env:TEST_KEYSTORE_PASSWORD --key-pass env:TEST_KEYSTORE_PASSWORD \
             --out "$out/TangKey-test-debug.apk" "$RUNNER_TEMP/qualified.apk"
+          release_out="$RUNNER_TEMP/test-release-signed"
+          mkdir -p "$release_out"
+          "$tools/apksigner" sign --ks "$key" --ks-type PKCS12 --ks-key-alias tangkey-test \
+            --ks-pass env:TEST_KEYSTORE_PASSWORD --key-pass env:TEST_KEYSTORE_PASSWORD \
+            --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false \
+            --out "$release_out/TangKey-test-release.apk" "$RUNNER_TEMP/qualified-release-unsigned.apk"
           unset TEST_KEYSTORE_PASSWORD
           rm -f "$key"
           "$tools/apksigner" verify --verbose --print-certs "$out/TangKey-test-debug.apk" > "$out/CERTIFICATE.txt"
@@ -169,10 +220,43 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$out/TangKey-test-debug.apk"
           cp "$RUNNER_TEMP/source.txt" "$out/QUALIFICATION.txt"
           (cd "$out"; sha256sum TangKey-test-debug.apk > SHA256SUMS.txt)
+          "$tools/apksigner" verify --verbose --print-certs "$release_out/TangKey-test-release.apk" > "$release_out/CERTIFICATE.txt"
+          "$tools/zipalign" -c -P 16 4 "$release_out/TangKey-test-release.apk"
+          python3 - <<'PY'
+          import hashlib, os, pathlib, re, zipfile
+          root = pathlib.Path(os.environ["RUNNER_TEMP"])
+          output = root/"test-release-signed"
+          certs = set(re.findall(r"certificate SHA-256 digest:\s*([0-9a-fA-F]{64})",
+                                (output/"CERTIFICATE.txt").read_text()))
+          if {d.lower() for d in certs} != {os.environ["EXPECTED_CERT_SHA256"]}:
+              raise ValueError("unexpected release test certificate")
+          def entries(path):
+              with zipfile.ZipFile(path) as z:
+                  names = z.namelist()
+                  if len(names) != len(set(names)):
+                      raise ValueError("duplicate APK member")
+                  return {name: hashlib.sha256(z.read(name)).hexdigest() for name in names}
+          # v2/v3 signing block is outside ZIP entries. No v1 or v4 output.
+          if entries(root/"qualified-release-unsigned.apk") != entries(output/"TangKey-test-release.apk"):
+              raise ValueError("release signing changed APK payload")
+          PY
+          cp "$RUNNER_TEMP/release-source.txt" "$release_out/QUALIFICATION.txt"
+          printf '%s\n' 'NONPRODUCTION TEST CERTIFICATE — NOT FOR DISTRIBUTION OR REAL DISKS.' \
+            'The package io.github.majhaw.tangkey is distinct from debug. A future production signature cannot update it in place.' \
+            'Preserve and independently restore a complete encrypted backup and fallback before any migration.' > "$release_out/TEST-ONLY.txt"
+          (cd "$release_out"; sha256sum TangKey-test-release.apk > SHA256SUMS.txt)
       - name: Upload signed test APK
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: tangkey-test-signed
           path: ${{ runner.temp }}/test-signed/
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Upload signed release test APK
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tangkey-test-release-signed
+          path: ${{ runner.temp }}/test-release-signed/
           if-no-files-found: error
           retention-days: 3

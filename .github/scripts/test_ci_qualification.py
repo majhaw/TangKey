@@ -81,6 +81,16 @@ class QualificationTests(unittest.TestCase):
                   entry("docs/a.md", new="100755"), entry("docs/a.md", old="120000")):
             self.assertFalse(docs_only([e]))
 
+    def test_release_artifact_steps_required_for_full_proof(self):
+        pr, run, j = fixture()
+        for missing in ("Verify unsigned release APK and checksum", "Upload unsigned release APK"):
+            changed = copy.deepcopy(j)
+            changed["steps"] = [s for s in changed["steps"] if s["name"] != missing]
+            self.assertIsNone(proof(pr, run, changed))
+            spr, srun, sj, commit = signing_fixture()
+            sj["steps"] = [s for s in sj["steps"] if s["name"] != missing]
+            self.assertFalse(signing_proof(spr, srun, sj, commit))
+
     def test_exact_full_and_docs_proof(self):
         pr, run, j = fixture()
         self.assertEqual(1, proof(pr, run, j))

@@ -204,6 +204,38 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 3
+      - name: Verify unsigned release APK and checksum
+        if: steps.plan.outputs.mode == 'full'
+        run: |
+          mkdir -p release-artifacts
+          apk=android-app/build/outputs/apk/release/android-app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/release-badging.txt"
+          grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"
+          ! grep -Fx application-debuggable "$RUNNER_TEMP/release-badging.txt"
+          if "$tools/apksigner" verify "$apk"; then
+            echo "Expected unsigned release candidate" >&2
+            exit 1
+          fi
+          cp "$apk" release-artifacts/TangKey-release-unsigned.apk
+          cp android-app/build/reports/tangkey/release-packaged-native.json release-artifacts/RELEASE-NATIVE-AUDIT.json
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("release-artifacts")
+          digest = hashlib.sha256((root/"TangKey-release-unsigned.apk").read_bytes()).hexdigest()
+          assert json.loads((root/"RELEASE-NATIVE-AUDIT.json").read_text())["apkSha256"] == digest
+          (root/"SHA256SUMS.txt").write_text(digest + "  TangKey-release-unsigned.apk\n")
+          PY
+      - name: Upload unsigned release APK
+        if: steps.plan.outputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tangkey-qualified-release-unsigned
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 3
       - name: Qualified ${{ steps.plan.outputs.mode }} tree ${{ steps.plan.outputs.tree }}
         if: steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'reuse' || (github.event_name == 'pull_request' && steps.plan.outputs.mode == 'docs')
         run: echo 'Qualification completed for the checked-out tree.'

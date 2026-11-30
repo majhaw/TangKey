@@ -28,3 +28,5 @@ Unqualified development build. Follow the exact-artifact physical campaign only 
 For Temporary or Biometric, review the observed SSID/BSSID shown before Enable test recovery. A changed observation is never substituted for the reviewed epoch; only the configured trusted profile is accepted. If the observation is unavailable, review Settings. No authorization is created by opening the review.
 
 Home → Setup guide opens the guided first-use checklist. Manage keys and Open secure key management route to existing identity and protected backup workflows; Configure network opens Settings. Refresh setup status rereads advisory state without enabling recovery. The guide never claims an independent backup restore has passed or that the current network is authorized.
+
+A separately named release-variant test APK may be signed with the dedicated nonproduction certificate only after exact-tree qualification. It has the product package ID but cannot be upgraded in place to a differently signed production APK. Preserve an independently verified complete backup and fallback and plan migration explicitly; never treat it as a production release.

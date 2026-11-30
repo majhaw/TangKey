@@ -36,6 +36,8 @@ FULL_STEPS = (
     "Run Android API 29 instrumentation smoke tests",
     "Verify debug APK and checksum",
     "Upload debug APK",
+    "Verify unsigned release APK and checksum",
+    "Upload unsigned release APK",
 )
 COMMON_STEPS = (
     "Verify development continuity",
