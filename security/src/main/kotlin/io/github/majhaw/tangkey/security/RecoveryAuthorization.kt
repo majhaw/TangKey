@@ -19,6 +19,7 @@ class RecoveryBinding internal constructor(
 ) {
     val interfaceName: String? get() = link.interfaceName
     val prefixLength: Int get() = link.subnet.prefixLength
+    val ssid: String get() = link.profile.ssid
 }
 
 /**
@@ -99,13 +100,16 @@ class RecoveryAuthorization(
     }
 
     /** A new explicit grant replaces the old one, including when the new request fails. */
-    @Synchronized fun grantTemporary(durationMillis: Long, expectedLink: WifiLink? = null): Boolean {
+    @Synchronized fun grantTemporary(durationMillis: Long, expectedLink: WifiLink? = null, authorizedAtMillis: Long? = null): Boolean {
         invalidate()
         if (generation == 0L || mode != RecoveryMode.TEMPORARY ||
             durationMillis !in MIN_GRANT_MS..MAX_GRANT_MS) return false
         val link = refresh() ?: return false
         if (expectedLink != null && link != expectedLink) return false
-        val start = now() ?: return false
+        val time = now() ?: return false
+        val start = authorizedAtMillis ?: time
+        if (start < 0 || start > time || time - start >= durationMillis ||
+            start > Long.MAX_VALUE - durationMillis) return false
         grant = Grant(start, durationMillis)
         grantEnd = null
         return true

@@ -18,6 +18,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
+import io.github.majhaw.tangkey.security.SettingsPanelActions
+import io.github.majhaw.tangkey.security.SettingsState
+import io.github.majhaw.tangkey.security.NetworkPrerequisites
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -102,7 +105,8 @@ internal fun VariantDiagnostics() {
                             RecoveryServicePanel()
                             DashboardCard {
                                 Text("Setup", style = MaterialTheme.typography.titleMedium)
-                                Text("Initialize and back up your identity, then authorize a private Wi-Fi profile and grant required permissions. Recovery never starts during setup.")
+                                SetupOverview()
+                                Text("Recovery never starts during setup.")
                                 Button(onClick = { destination = Destination.KEYS.name }) { Text("Manage keys") }
                                 OutlinedButton(onClick = { destination = Destination.SETTINGS.name }) { Text("Configure network") }
                             }
@@ -132,4 +136,42 @@ internal fun VariantDiagnostics() {
             }
         }
     }
+}
+
+/** A fresh advisory setup snapshot. Never asserts backup durability or enables recovery. */
+@Composable
+private fun SetupOverview() {
+    val app = LocalContext.current.applicationContext
+    var identity by remember { mutableStateOf<IdentityState?>(null) }
+    var settings by remember { mutableStateOf<SettingsState?>(null) }
+    var permissions by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(app) {
+        val snapshot = withContext(Dispatchers.IO) {
+            Triple(IdentityPanelActions.forContext(app).refresh(),
+                SettingsPanelActions.forContext(app).refresh(),
+                NetworkPrerequisites.read(app).complete)
+        }
+        identity = snapshot.first
+        settings = snapshot.second
+        permissions = snapshot.third
+    }
+    Text("1. Identity: " + when (identity) {
+        is IdentityState.Ready -> "Available"
+        IdentityState.Uninitialized -> "Initialize or restore"
+        IdentityState.Unavailable -> "Unavailable"
+        null -> "Checking..."
+    })
+    Text("2. Backup: independently restore and verify a complete archive. Not inferred from identity status.")
+    Text("3. Trusted Wi-Fi: " + when (val value = settings) {
+        is SettingsState.Ready -> if (value.settings.profiles.isEmpty()) "No trusted profile" else "Profiles saved"
+        SettingsState.Missing -> "Save settings"
+        SettingsState.Unavailable -> "Settings unavailable"
+        null -> "Checking..."
+    })
+    Text("4. Network permissions: " + when (permissions) {
+        true -> "Available at last check"
+        false -> "Review in Settings"
+        null -> "Checking..."
+    })
+    Text("5. Keep a separately tested fallback. Start only on disposable test data.")
 }

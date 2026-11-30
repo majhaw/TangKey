@@ -129,6 +129,19 @@ class RecoveryAuthorizationTest {
         assertNotNull(policy.authorize(peer))
     }
 
+    @Test fun delayedHandoffCannotExtendAuthorization() {
+        temporary()
+        time = 800L
+        assertTrue(policy.grantTemporary(1000, link, 100L))
+        assertEquals(1100L, policy.temporaryDeadlineMillis())
+        time = 1100L
+        assertNull(policy.authorize(peer))
+        assertFalse(policy.grantTemporary(1000, link, 100L))
+        assertFalse(policy.grantTemporary(1000, link, 1101L))
+        assertFalse(policy.grantTemporary(1000, link, -1L))
+        assertNull(policy.authorize(peer))
+    }
+
     @Test fun displayDeadlineNeverExtendsOrResurrectsGrant() {
         temporary()
         assertTrue(policy.grantTemporary(1000))

@@ -169,7 +169,11 @@ internal class TangRecoveryService : Service() {
             if (mode == RecoveryMode.TEMPORARY) {
                 val original = prepared?.link
                 if (stopRequested.get()) return
-                if (original == null || !policy.grantTemporary(duration, original)) {
+                val authorizedAt = prepared?.authorizedAtMillis
+                val now = SystemClock.elapsedRealtime()
+                if (original == null || authorizedAt == null || authorizedAt < 0L ||
+                    now < authorizedAt || now - authorizedAt >= StartTicketSlot.TTL_MS ||
+                    !policy.grantTemporary(duration, original, authorizedAt)) {
                     reason = RecoveryStopReason.TEMPORARY_GRANT_REFUSED; return
                 }
             }
@@ -231,7 +235,8 @@ internal class TangRecoveryService : Service() {
                             continue
                         }
                         publish(State.LISTENING("http://" + local.localAddress.hostAddress + ":" +
-                            local.localPort, initial.identity.signingKid, mode, deadline, prepared?.biometric == true))
+                            local.localPort, initial.identity.signingKid, mode, deadline, prepared?.biometric == true,
+                            local.binding.ssid))
                     }
                     ListenerState.WAITING_FOR_AUTHORIZATION -> {
                         discovery?.close()
@@ -342,7 +347,8 @@ internal class TangRecoveryService : Service() {
         data object STARTING : State
         data object WAITING : State
         data class LISTENING(val url: String, val signingKid: String, val mode: RecoveryMode,
-                             val deadlineMillis: Long? = null, val biometric: Boolean = false) : State
+                             val deadlineMillis: Long? = null, val biometric: Boolean = false,
+                             val ssid: String? = null) : State
         data object STOPPING : State
         data object FAILED : State
     }

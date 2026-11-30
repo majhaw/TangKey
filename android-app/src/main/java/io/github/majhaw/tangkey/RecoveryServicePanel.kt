@@ -264,6 +264,7 @@ internal fun RecoveryServicePanel() {
         if (available && listening != null) {
             Text(listening.url, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
             Text("Verified trusted Wi-Fi · exact interface")
+            listening.ssid?.let { Text("SSID: $it") }
             Text(if (listening.biometric) "Biometric" else if (listening.mode == RecoveryMode.TEMPORARY) "Temporary" else "Automatic")
             remaining?.let { Text("${it / 60}:${(it % 60).toString().padStart(2, '0')} remaining") }
         } else if (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED) {

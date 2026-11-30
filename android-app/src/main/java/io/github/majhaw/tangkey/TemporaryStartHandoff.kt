@@ -13,7 +13,8 @@ internal class PreparedTemporaryStart(
     val link: WifiLink,
     val duration: Long,
     val discover: Boolean,
-    val biometric: Boolean
+    val biometric: Boolean,
+    val authorizedAtMillis: Long = SystemClock.elapsedRealtime()
 ) : AutoCloseable {
     override fun close() { monitor.close() }
 }
