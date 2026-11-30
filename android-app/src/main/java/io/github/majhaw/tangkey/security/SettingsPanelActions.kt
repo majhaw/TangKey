@@ -10,11 +10,13 @@ internal data class SettingsDraft(
     val port: String,
     val profiles: String,
     val restrictClients: Boolean,
-    val clients: String
+    val clients: String,
+    val vpnLocal: String = "",
+    val vpnClients: String = ""
 ) {
     fun parse(): ServerSettings {
         require(port.matches(Regex("[0-9]{1,5}")))
-        require(profiles.length <= 4096 && clients.length <= 1024)
+        require(profiles.length <= 4096 && clients.length <= 1024 && vpnLocal.length <= 15 && vpnClients.length <= 1024)
         val trusted = linkedSetOf<WifiProfile>()
         for (line in if (profiles.isEmpty()) emptyList() else profiles.split('\n')) {
             require(line.length >= 19 && line[17] == ' ')
@@ -26,16 +28,22 @@ internal data class SettingsDraft(
             null
         } else linkedSetOf<Inet4Address>().also { set ->
             for (line in if (clients.isEmpty()) emptyList() else clients.split('\n')) {
-                val parts = line.split('.')
-                require(parts.size == 4 && parts.all { it.matches(Regex("0|[1-9][0-9]{0,2}")) })
-                val numbers = parts.map { it.toInt() }
-                require(numbers.all { it in 0..255 })
-                val address = InetAddress.getByAddress(numbers.map { it.toByte() }.toByteArray()) as Inet4Address
-                require(address.isSiteLocalAddress && set.add(address))
+                require(set.add(privateIpv4(line)))
                 require(set.size <= 64)
             }
         }
-        return ServerSettings(port.toInt(), trusted, allowed)
+        val vpn = if (vpnLocal.isEmpty()) {
+            require(vpnClients.isEmpty())
+            null
+        } else {
+            val peers = linkedSetOf<Inet4Address>()
+            for (line in vpnClients.split('\n')) {
+                require(peers.add(privateIpv4(line)))
+                require(peers.size <= 64)
+            }
+            VpnProfile(privateIpv4(vpnLocal), peers)
+        }
+        return ServerSettings(port.toInt(), trusted, allowed, vpn)
     }
 
     /** Add only the explicitly displayed profile if a fresh observation agrees.
@@ -54,12 +62,24 @@ internal data class SettingsDraft(
     }
 
     companion object {
+        private fun privateIpv4(line: String): Inet4Address {
+            val parts = line.split('.')
+            require(parts.size == 4 && parts.all { it.matches(Regex("0|[1-9][0-9]{0,2}")) })
+            val numbers = parts.map { it.toInt() }
+            require(numbers.all { it in 0..255 })
+            val address = InetAddress.getByAddress(numbers.map { it.toByte() }.toByteArray()) as Inet4Address
+            require(address.isSiteLocalAddress)
+            return address
+        }
+
         fun from(settings: ServerSettings) = SettingsDraft(
             settings.port.toString(),
             settings.profiles.sortedWith(compareBy(WifiProfile::bssid, WifiProfile::ssid))
                 .joinToString("\n") { "${it.bssid} ${it.ssid}" },
             settings.allowedClients != null,
-            settings.allowedClients.orEmpty().map { requireNotNull(it.hostAddress) }.sorted().joinToString("\n")
+            settings.allowedClients.orEmpty().map { requireNotNull(it.hostAddress) }.sorted().joinToString("\n"),
+            settings.vpnProfile?.localAddress?.hostAddress.orEmpty(),
+            settings.vpnProfile?.clients.orEmpty().map { requireNotNull(it.hostAddress) }.sorted().joinToString("\n")
         )
     }
 }
