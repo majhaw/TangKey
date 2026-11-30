@@ -4,6 +4,7 @@ package io.github.majhaw.tangkey.security
 import java.net.Inet4Address
 import java.net.InetAddress
 import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Persistent profile candidate: addresses are selectors, not VPN or peer identity. */
 class VpnProfile(val localAddress: Inet4Address, clients: Set<Inet4Address>) {
@@ -60,7 +61,10 @@ class VpnSessionGate : AutoCloseable {
     private var active: Session? = null
 
     class Review internal constructor(val profile: VpnProfile, val evidence: VpnEvidence)
-    class Session internal constructor(val profile: VpnProfile, val evidence: VpnEvidence)
+    class Session internal constructor(val profile: VpnProfile, val evidence: VpnEvidence) {
+        private val claimed = AtomicBoolean()
+        internal fun claimForRecovery(): Boolean = claimed.compareAndSet(false, true)
+    }
 
     private fun replace(evidence: VpnEvidence?) {
         state = State(evidence)

@@ -116,4 +116,17 @@ class VpnRecoveryAuthorizationTest {
         assertEquals(1, closes)
         lifecycle.close()
     }
+
+    @Test fun confirmedSessionCannotCreateTwoRecoveryPolicies() {
+        gate.observe(evidence)
+        val review = requireNotNull(gate.review(profile) { evidence })
+        val session = requireNotNull(gate.confirm(review) { evidence })
+        fun policy() = VpnRecoveryAuthorization(session, { gate.current(it) { evidence } },
+            { now }, RecoveryMode.AUTOMATIC, now)
+        val first = policy()
+        assertNotNull(first.openBinding())
+        assertNull(policy().openBinding())
+        first.stop()
+        assertNull(policy().openBinding())
+    }
 }

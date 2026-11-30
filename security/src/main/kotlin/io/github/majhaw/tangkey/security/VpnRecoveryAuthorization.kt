@@ -17,7 +17,7 @@ class VpnRecoveryAuthorization(
     private val authorizedAtMillis: Long,
     private val durationMillis: Long = 0L
 ) : ListenerAuthorization {
-    private var revoked = false
+    private var revoked = !session.claimForRecovery()
     private var lastClock = authorizedAtMillis
     private var end: TemporaryGrantEnd? = null
     private val deadline = if (mode == RecoveryMode.TEMPORARY &&
