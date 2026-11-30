@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey.security
+
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import java.net.Inet4Address
+import java.net.InetAddress
+
+class VpnCapabilityObservationTest {
+    private val first = VpnCapabilityObservation(setOf(12, 21), setOf(4, 1),
+        -1, null, null, emptySet(), emptySet(), 1000, 10000, -60)
+
+    @Test fun changingMetricsDoNotRevokeKnownUnchangedPublicFields() {
+        for (next in listOf(first.copy(upstream = 10), first.copy(downstream = 200),
+            first.copy(signal = -80), first.copy(upstream = 0, downstream = 0, signal = Int.MIN_VALUE))) {
+            assertTrue(first.corroborates(next, false))
+            assertTrue(next.corroborates(first, false))
+        }
+        assertTrue(first.corroborates(first, true))
+        assertFalse(first.corroborates(first, false))
+    }
+
+    @Test fun anyExposedNonMetricChangeDeniesEvenWhenMetricsAlsoChange() {
+        for (next in listOf(first.copy(capabilities = setOf(12)), first.copy(capabilities = setOf(12,21,99)),
+            first.copy(transports = setOf(4,0)), first.copy(ownerUid = 123),
+            first.copy(specifier = "different"), first.copy(transportInfo = "different"),
+            first.copy(enterpriseIds = setOf(1)), first.copy(subscriptionIds = setOf(2)))) {
+            assertFalse(first.corroborates(next.copy(signal = -90), false))
+            assertFalse(first.corroborates(next, true))
+        }
+    }
+
+    @Test fun repeatedMetricChangesDoNotCreateOrRefreshSessionAndLossIsTerminal() {
+        fun ip(a: Int,b: Int,c: Int,d: Int) = InetAddress.getByAddress(
+            byteArrayOf(a.toByte(),b.toByte(),c.toByte(),d.toByte())) as Inet4Address
+        val local = ip(10,8,0,2)
+        val peer = ip(192,168,1,20)
+        val profile = VpnProfile(local, setOf(peer))
+        val evidence = VpnEvidence(42,VpnEndpoint("tun0",local,32),setOf(peer))
+        val gate = VpnSessionGate()
+        gate.observe(evidence)
+        val session = requireNotNull(gate.confirm(requireNotNull(gate.review(profile) { evidence })) { evidence })
+        var old = first
+        repeat(600) { i ->
+            val next = first.copy(upstream = i, signal = -50 - i % 30)
+            assertTrue(old.corroborates(next, old == next))
+            gate.observe(evidence)
+            assertTrue(gate.current(session) { evidence })
+            old = next
+        }
+        assertFalse(old.corroborates(old.copy(capabilities = setOf(12), signal = -91), false))
+        gate.invalidate()
+        gate.observe(evidence)
+        assertFalse(gate.current(session) { evidence })
+    }
+}

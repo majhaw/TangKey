@@ -44,11 +44,11 @@ class VpnEvidence(val handle: Long, val endpoint: VpnEndpoint, routedClients: Se
 }
 
 /**
- * Isolated, not yet connected to the Android listener or recovery modes.
+ * Session gate used by the Android VPN observer and recovery modes.
  *
  * Android does not disclose the identity of another app's VPN peer/configuration.
  * Each live session therefore requires explicit review and confirmation. The
- * adapter must invalidate on availability/loss, changed/incomplete capabilities,
+ * adapter must invalidate on availability/loss, changed/incomplete security evidence,
  * link properties/routes, block/permission changes and any observation gap, even
  * if the next complete snapshot looks identical. An independent live probe must
  * corroborate the same complete evidence on every use. No platform calls under lock.

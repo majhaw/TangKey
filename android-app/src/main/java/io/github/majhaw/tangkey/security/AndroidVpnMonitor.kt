@@ -3,6 +3,7 @@ package io.github.majhaw.tangkey.security
 
 import android.Manifest
 import android.annotation.TargetApi
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -51,6 +52,12 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         val blocked: Boolean? = null
     )
     private var observation = Observation()
+    private var securityEpoch = Any()
+
+    private fun invalidateEvidence() {
+        securityEpoch = Any()
+        gate.invalidate()
+    }
     private var registered = false
     private var closed = false
 
@@ -99,14 +106,14 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         if (closed) return
         observation = Observation(network = network)
         note(VpnObservationEnd.AVAILABLE)
-        gate.invalidate()
+        invalidateEvidence()
     }
 
     @Synchronized private fun lost(network: Network) {
         if (closed || observation.network != network) return
         observation = Observation()
         note(VpnObservationEnd.LOST)
-        gate.invalidate()
+        invalidateEvidence()
     }
 
     @Synchronized private fun update(network: Network, reason: VpnObservationEnd, transform: (Observation) -> Observation) {
@@ -115,14 +122,18 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         if (next == null) {
             note(VpnObservationEnd.CALLBACK_UNAVAILABLE)
             observation = Observation(network = network)
-            gate.invalidate()
+            invalidateEvidence()
             return
         }
         if (next != observation) {
-            note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
-                metricChanged(observation.capabilities, next.capabilities))
-                VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE else reason)
-            gate.invalidate()
+            val benignMetrics = reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
+                equivalentCapabilities(observation.capabilities, next.capabilities)
+            if (!benignMetrics) {
+                note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
+                    metricChanged(observation.capabilities, next.capabilities))
+                    VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE else reason)
+                invalidateEvidence()
+            }
             observation = next
         }
         gate.observe(evidence(observation))
@@ -133,6 +144,18 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             previous.linkUpstreamBandwidthKbps != next.linkUpstreamBandwidthKbps ||
             previous.linkDownstreamBandwidthKbps != next.linkDownstreamBandwidthKbps ||
             previous.signalStrength != next.signalStrength)
+
+    // Do not infer VPN identity from metrics or addresses. Retain all publicly
+    // exposed non-metric fields; only a known metric delta can explain a
+    // difference in the opaque framework object's equality. If metrics are
+    // identical, an unexplained framework inequality still revokes.
+    private fun equivalentCapabilities(previous: NetworkCapabilities?, next: NetworkCapabilities?): Boolean =
+        if (previous == null || next == null) previous == null && next == null
+        else safe {
+            val a = capabilityObservation(previous)
+            val b = capabilityObservation(next)
+            a.corroborates(b, previous == next)
+        } == true
 
     private fun eligible(caps: NetworkCapabilities): Boolean =
         caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
@@ -160,9 +183,9 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
      * comes from the callback; Android does not expose a synchronous equivalent. */
     private fun live(): VpnEvidence? {
         return try {
-        val before = synchronized(this) {
+        val (before, epoch) = synchronized(this) {
             if (closed || !registered) return deny(VpnObservationEnd.MONITOR_UNAVAILABLE)
-            observation
+            observation to securityEpoch
         }
         if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
         if (connectivity.boundNetworkForProcess != null) return deny(VpnObservationEnd.PROCESS_BOUND)
@@ -171,15 +194,22 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         val caps = connectivity.getNetworkCapabilities(network) ?: return deny(VpnObservationEnd.LIVE_CAPABILITIES_MISSING)
         val properties = connectivity.getLinkProperties(network) ?: return deny(VpnObservationEnd.LIVE_LINK_MISSING)
         val fresh = Observation(network, caps, LinkSnapshot.from(properties), before.blocked)
-        if (fresh.capabilities != before.capabilities) return deny(
+        if (!equivalentCapabilities(fresh.capabilities, before.capabilities)) return deny(
             if (metricChanged(before.capabilities, fresh.capabilities)) VpnObservationEnd.LIVE_CAPABILITIES_WITH_METRIC_CHANGE
             else VpnObservationEnd.LIVE_CAPABILITIES_CHANGED)
         if (fresh.link != before.link) return deny(VpnObservationEnd.LIVE_LINK_CHANGED)
-        if (fresh != before || connectivity.activeNetwork != network)
+        if (connectivity.activeNetwork != network)
             return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
         if (connectivity.boundNetworkForProcess != null) return deny(VpnObservationEnd.PROCESS_BOUND)
         if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
-        if (synchronized(this) { closed || observation !== before }) return deny(VpnObservationEnd.OBSERVATION_CHANGED)
+        // A metric-only callback may interleave with a live read. It does not
+        // change the security epoch. Compare again against the latest callback;
+        // every other callback transition (even changed then restored) denies.
+        if (synchronized(this) {
+                closed || securityEpoch !== epoch || observation.network != fresh.network ||
+                    observation.link != fresh.link || observation.blocked != fresh.blocked ||
+                    !equivalentCapabilities(observation.capabilities, fresh.capabilities)
+            }) return deny(VpnObservationEnd.OBSERVATION_CHANGED)
         evidence(fresh) ?: deny(VpnObservationEnd.INELIGIBLE_EVIDENCE)
     } catch (_: Exception) { deny(VpnObservationEnd.PROBE_FAILED) }
       catch (_: LinkageError) { deny(VpnObservationEnd.PROBE_FAILED) }
@@ -198,6 +228,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
     @Synchronized override fun close() {
         if (closed) return
         closed = true
+        securityEpoch = Any()
         gate.close()
         observation = Observation()
         if (registered) safe { connectivity.unregisterNetworkCallback(callback) }
@@ -217,4 +248,26 @@ private fun ipv4Routes(routes: Collection<RouteInfo>): List<VpnRoute> {
         VpnRoute(destination, route.destination.prefixLength, route.`interface`,
             route.type == RouteInfo.RTN_UNICAST && !route.hasGateway())
     }
+}
+
+/** Public SDK observation only; no reflection, hidden builder or parcel surgery. */
+@TargetApi(33)
+@SuppressLint("WrongConstant")
+private fun capabilityObservation(caps: NetworkCapabilities): VpnCapabilityObservation {
+    // All transport bit positions in current AOSP's 32-bit mask, including
+    // reserved positions. hasTransport returns false for invalid values on
+    // AOSP; an exception on a vendor implementation denies via safe().
+    val transports = (0..31).filter { caps.hasTransport(it) }.toSet()
+    return VpnCapabilityObservation(
+        capabilities = caps.capabilities.toSet(),
+        transports = transports,
+        ownerUid = caps.ownerUid,
+        specifier = caps.networkSpecifier,
+        transportInfo = caps.transportInfo,
+        enterpriseIds = caps.enterpriseIds.toSet(),
+        subscriptionIds = if (Build.VERSION.SDK_INT >= 35) caps.subscriptionIds.toSet() else emptySet(),
+        upstream = caps.linkUpstreamBandwidthKbps,
+        downstream = caps.linkDownstreamBandwidthKbps,
+        signal = caps.signalStrength
+    )
 }
