@@ -253,7 +253,7 @@ private fun ipv4Routes(routes: Collection<RouteInfo>): List<VpnRoute> {
 /** Public SDK observation only; no reflection, hidden builder or parcel surgery. */
 @TargetApi(33)
 @SuppressLint("WrongConstant")
-private fun capabilityObservation(caps: NetworkCapabilities): VpnCapabilityObservation {
+internal fun capabilityObservation(caps: NetworkCapabilities): VpnCapabilityObservation {
     // All transport bit positions in current AOSP's 32-bit mask, including
     // reserved positions. hasTransport returns false for invalid values on
     // AOSP; an exception on a vendor implementation denies via safe().

@@ -89,4 +89,20 @@ class NetworkMonitorTest {
         assertFalse(outcome.detail.contains(local.hostAddress.orEmpty()))
         assertFalse(outcome.detail.contains(peer.hostAddress.orEmpty()))
     }
+
+    @Test fun publicVpnCapabilityProjectionHandlesRealSdkObjectAndCopy() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val connectivity = requireNotNull(context.getSystemService(android.net.ConnectivityManager::class.java))
+        val active = connectivity.activeNetwork
+        val original = active?.let { connectivity.getNetworkCapabilities(it) }
+            ?: android.net.NetworkCapabilities()
+        val copy = android.net.NetworkCapabilities(original)
+        val a = io.github.majhaw.tangkey.security.capabilityObservation(original)
+        val b = io.github.majhaw.tangkey.security.capabilityObservation(copy)
+        assertTrue(a.corroborates(b, original == copy))
+        assertEquals(original.capabilities.toSet(), a.capabilities)
+        assertEquals(original.linkUpstreamBandwidthKbps, a.upstream)
+        assertEquals(original.linkDownstreamBandwidthKbps, a.downstream)
+        assertEquals(original.signalStrength, a.signal)
+    }
 }
