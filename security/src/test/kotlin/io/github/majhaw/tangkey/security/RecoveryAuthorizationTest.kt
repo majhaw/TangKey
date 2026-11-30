@@ -119,6 +119,71 @@ class RecoveryAuthorizationTest {
         assertNull(policy.authorize(peer))
     }
 
+    @Test fun grantHandoffRequiresOriginalLinkEpoch() {
+        temporary()
+        val original = requireNotNull(current)
+        current = original.copy(sessionId = original.sessionId + 1)
+        assertFalse(policy.grantTemporary(1000, original))
+        assertNull(policy.authorize(peer))
+        assertTrue(policy.grantTemporary(1000, requireNotNull(current)))
+        assertNotNull(policy.authorize(peer))
+    }
+
+    @Test fun delayedHandoffCannotExtendAuthorization() {
+        temporary()
+        time = 800L
+        assertTrue(policy.grantTemporary(1000, link, 100L))
+        assertEquals(1100L, policy.temporaryDeadlineMillis())
+        time = 1100L
+        assertNull(policy.authorize(peer))
+        assertFalse(policy.grantTemporary(1000, link, 100L))
+        assertFalse(policy.grantTemporary(1000, link, 1101L))
+        assertFalse(policy.grantTemporary(1000, link, -1L))
+        assertNull(policy.authorize(peer))
+    }
+
+    @Test fun displayDeadlineNeverExtendsOrResurrectsGrant() {
+        temporary()
+        assertTrue(policy.grantTemporary(1000))
+        assertEquals(1100L, policy.temporaryDeadlineMillis())
+        time += 999
+        assertEquals(1100L, policy.temporaryDeadlineMillis())
+        time++
+        assertNull(policy.authorize(peer))
+        assertNull(policy.temporaryDeadlineMillis())
+        assertEquals(TemporaryGrantEnd.EXPIRED, policy.temporaryGrantEnd())
+    }
+
+    @Test fun terminationReasonIsStickyUntilNewGrant() {
+        temporary()
+        assertTrue(policy.grantTemporary(1000))
+        assertNull(policy.temporaryGrantEnd())
+        time += 1000
+        assertNull(policy.authorize(peer))
+        assertEquals(TemporaryGrantEnd.EXPIRED, policy.temporaryGrantEnd())
+        policy.networkChanged()
+        policy.stop()
+        assertEquals(TemporaryGrantEnd.EXPIRED, policy.temporaryGrantEnd())
+        policy.selectMode(RecoveryMode.TEMPORARY)
+        assertTrue(policy.grantTemporary(1000))
+        assertNull(policy.temporaryGrantEnd())
+        policy.networkChanged()
+        assertEquals(TemporaryGrantEnd.NETWORK_CHANGED, policy.temporaryGrantEnd())
+        assertNull(policy.authorize(peer))
+    }
+
+    @Test fun clockFailureAndExplicitStopHaveDistinctReasons() {
+        temporary()
+        assertTrue(policy.grantTemporary(1000))
+        clockError = true
+        assertNull(policy.authorize(peer))
+        assertEquals(TemporaryGrantEnd.CLOCK_INVALID, policy.temporaryGrantEnd())
+        clockError = false
+        assertTrue(policy.grantTemporary(1000))
+        policy.stop()
+        assertEquals(TemporaryGrantEnd.REVOKED, policy.temporaryGrantEnd())
+    }
+
     @Test fun grantReplacementInvalidatesOldPermit() {
         temporary()
         assertTrue(policy.grantTemporary(1000))

@@ -77,15 +77,25 @@ jobs:
       - name: Verify HTTP protocol and Debian 13 Clevis interoperability
         if: steps.plan.outputs.mode == 'full'
         run: |
-          gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :interop-tests:installDist
+          gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :transport-qualification:test :interop-tests:installDist
           bash interop-tests/test-clevis.sh
           TANGKEY_HTTP_ENGINE=netty bash interop-tests/test-clevis.sh
       - name: Run unit tests, lint and debug build
         if: steps.plan.outputs.mode == 'full'
         run: |
-          gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest || {
+          gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest :android-app:lintRelease :android-app:assembleRelease :android-app:collectReleaseRuntimeInventory || {
             status=$?
             find android-app/build -type f -name 'lint-results*.txt' -print -exec cat {} \; || true
+            # Diagnostic evidence from a failed build is not an APK audit.
+            report=android-app/build/reports/tangkey/failed-build
+            mkdir -p "$report"
+            for kind in merged_manifest merged_manifests packaged_manifests; do
+              if test -d "android-app/build/intermediates/$kind/release"; then
+                find "android-app/build/intermediates/$kind/release" -type f -name AndroidManifest.xml \
+                  -exec cp --parents {} "$report" \;
+              fi
+            done
+            find android-app/build/reports -maxdepth 1 -type f -name 'lint-results*.sarif' -exec cp {} "$report" \;
             exit "$status"
           }
       - name: Verify that unit tests executed
@@ -97,8 +107,8 @@ jobs:
           files = glob.glob('android-app/build/test-results/testDebugUnitTest/TEST-*.xml')
           roots = [ET.parse(path).getroot() for path in files]
           count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in roots)
-          if count < 2:
-              raise SystemExit(f'Expected at least two executed tests, got {count}')
+          if count < 6:
+              raise SystemExit(f'Expected at least six executed Android JVM tests, got {count}')
           print(f'Executed Android unit tests: {count}')
           core = [ET.parse(path).getroot() for path in glob.glob('tang-core/build/test-results/test/TEST-*.xml')]
           core_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in core)
@@ -112,14 +122,18 @@ jobs:
           print(f'Executed server tests: {server_count}')
           policy = [ET.parse(path).getroot() for path in glob.glob('security/build/test-results/test/TEST-*.xml')]
           policy_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in policy)
-          if policy_count < 58:
-              raise SystemExit(f'Expected at least fifty-eight executed policy tests, got {policy_count}')
+          if policy_count < 73:
+              raise SystemExit(f'Expected at least seventy-three executed policy tests, got {policy_count}')
           print(f'Executed policy tests: {policy_count}')
           transport = [ET.parse(path).getroot() for path in glob.glob('transport-netty/build/test-results/test/TEST-*.xml')]
           transport_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in transport)
-          if transport_count < 13:
-              raise SystemExit(f'Expected at least thirteen executed transport tests, got {transport_count}')
-          print(f'Executed transport tests: {transport_count}')
+          if transport_count < 3:
+              raise SystemExit(f'Expected at least three executed native HTTP codec tests, got {transport_count}')
+          qualification = [ET.parse(path).getroot() for path in glob.glob('transport-qualification/build/test-results/test/TEST-*.xml')]
+          qualification_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in qualification)
+          if qualification_count < 10:
+              raise SystemExit(f'Expected at least ten executed loopback transport tests, got {qualification_count}')
+          print(f'Executed transport tests: {transport_count + qualification_count} ({transport_count} codec, {qualification_count} qualification)')
           PY
       - name: Verify APK native libraries and alignment
         if: steps.plan.outputs.mode == 'full'
@@ -157,6 +171,20 @@ jobs:
               print('Netty artifacts with attribution:', len(inventory))
               print('All four ABI libraries and attribution verified')
           PY
+      - name: Verify release packaging and inventory
+        if: steps.plan.outputs.mode == 'full'
+        run: |
+          python3 .github/scripts/test_verify_release_manifest.py
+          python3 tang-core/native/test_rebind.py
+          bash .github/scripts/audit-release-apk.sh
+      - name: Upload release audit evidence
+        if: always() && steps.plan.outputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tangkey-release-audit
+          path: android-app/build/reports/tangkey/
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Run Android API 29 instrumentation smoke tests
         if: steps.plan.outputs.mode == 'full'
         run: bash tang-core/native/test-android.sh
@@ -176,6 +204,41 @@ jobs:
           path: artifacts/
           if-no-files-found: error
           retention-days: 3
+      - name: Verify unsigned release APK and checksum
+        if: steps.plan.outputs.mode == 'full'
+        run: |
+          mkdir -p release-artifacts
+          apk=android-app/build/outputs/apk/release/android-app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/37.0.0"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/release-badging.txt"
+          grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"
+          if grep -Fx application-debuggable "$RUNNER_TEMP/release-badging.txt"; then
+            echo "Debuggable release input refused" >&2
+            exit 1
+          fi
+          if "$tools/apksigner" verify "$apk"; then
+            echo "Expected unsigned release candidate" >&2
+            exit 1
+          fi
+          cp "$apk" release-artifacts/TangKey-release-unsigned.apk
+          cp android-app/build/reports/tangkey/release-packaged-native.json release-artifacts/RELEASE-NATIVE-AUDIT.json
+          python3 - <<'PY'
+          import hashlib, json
+          from pathlib import Path
+          root = Path("release-artifacts")
+          digest = hashlib.sha256((root/"TangKey-release-unsigned.apk").read_bytes()).hexdigest()
+          assert json.loads((root/"RELEASE-NATIVE-AUDIT.json").read_text())["apkSha256"] == digest
+          (root/"SHA256SUMS.txt").write_text(digest + "  TangKey-release-unsigned.apk\n")
+          PY
+      - name: Upload unsigned release APK
+        if: steps.plan.outputs.mode == 'full'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: tangkey-qualified-release-unsigned
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 3
       - name: Qualified ${{ steps.plan.outputs.mode }} tree ${{ steps.plan.outputs.tree }}
-        if: steps.plan.outputs.mode == 'full' || (github.event_name == 'pull_request' && steps.plan.outputs.mode == 'docs')
+        if: steps.plan.outputs.mode == 'full' || steps.plan.outputs.mode == 'reuse' || (github.event_name == 'pull_request' && steps.plan.outputs.mode == 'docs')
         run: echo 'Qualification completed for the checked-out tree.'

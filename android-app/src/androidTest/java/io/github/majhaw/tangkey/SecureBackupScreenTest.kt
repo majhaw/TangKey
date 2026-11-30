@@ -80,6 +80,28 @@ class SecureBackupScreenTest {
             assertFalse(session.writeArchive { error("cancelled") })
         } finally { payload.fill(0) }
     }
+    @Test fun credentialFilePresentationIsConsumedAndMustBeSelectedAgain() {
+        val selection = CredentialFileSelection()
+        val uri = android.net.Uri.parse("content://test/credential")
+        selection.select(uri)
+        assertEquals(uri, selection.take())
+        assertNull(selection.selected)
+        assertNull(selection.take())
+        selection.select(uri)
+        assertEquals(uri, selection.take())
+        assertNull(selection.take())
+    }
+
+    @Test fun cancelledCredentialFileSelectionCannotBeReused() {
+        val selection = CredentialFileSelection()
+        selection.select(android.net.Uri.parse("content://test/credential"))
+        selection.clear()
+        assertNull(selection.take())
+        selection.select(android.net.Uri.parse("content://test/credential"))
+        selection.select(null)
+        assertNull(selection.take())
+    }
+
     @Test fun restoreCancellationClearsQueuedCredentialWithoutWaitingForIo() {
         val gate = RestoreCredentialGate()
         val input = CharArray(64) { 'a' }

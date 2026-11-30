@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.DisposableEffect
 import io.github.majhaw.tangkey.security.DebugActivityJournal
+import io.github.majhaw.tangkey.security.tcp
 import io.github.majhaw.tangkey.security.WifiListenerDiagnostic
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,7 +33,7 @@ import kotlinx.coroutines.withContext
 
 /** Debug-only local identity panel and diagnostics. No network recovery. */
 @Composable
-internal fun VariantDiagnostics() {
+internal fun QualificationDiagnostics() {
     val context = LocalContext.current
     val serviceState by LoopbackQualificationService.state.collectAsState()
     val scope = rememberCoroutineScope()
@@ -56,13 +57,6 @@ internal fun VariantDiagnostics() {
         }
     }
 
-    RecoveryServicePanel()
-    IdentityPanel()
-    Button(onClick = { context.startActivity(Intent(context, SecureBackupActivity::class.java)) }) {
-        Text("Open secure identity backup")
-    }
-    SettingsPanel()
-    NetworkReadinessPanel()
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
     Text("These diagnostics do not serve recovery requests. Use the separate recovery service controls.")
     Button(enabled = !running, onClick = {
@@ -99,7 +93,7 @@ internal fun VariantDiagnostics() {
                     val result = try { WifiBindDiagnostic.forContext(context).run() }
                     catch (_: Exception) { WifiBindDiagnostic.Result(WifiBindDiagnostic.Status.FAILED) }
                     catch (_: LinkageError) { WifiBindDiagnostic.Result(WifiBindDiagnostic.Status.FAILED) }
-                    "Wi-Fi bind status: ${result.status}\nStage: ${result.stage}; errno: ${result.errno}\nLAN recovery: disabled (no listening socket)"
+                    "Wi-Fi bind status: ${result.status}\nStage: ${result.stage}; errno: ${result.errno}\nDiagnostic only: no listening socket"
                 }
             } finally { running = false }
         }
@@ -130,7 +124,7 @@ internal fun VariantDiagnostics() {
                                 appendLine("Native operation: ${wifiFailureOperation(result.stage)}")
                             appendLine("Revocation observed: ${result.revocationObserved}")
                         }
-                        append("LAN recovery: disabled")
+                        append("Diagnostic only: no recovery requests served")
                     }
                 } catch (e: CancellationException) {
                     throw e
@@ -172,8 +166,6 @@ internal fun VariantDiagnostics() {
     Button(enabled = serviceState != LoopbackQualificationService.State.STOPPED, onClick = {
         context.stopService(Intent(context, LoopbackQualificationService::class.java))
     }) { Text("Stop local service") }
-    ActivityJournalPanel()
-    LicensePanel()
 }
 
 internal fun probeReport(
@@ -188,7 +180,7 @@ internal fun probeReport(
         appendLine("Status: ${result.status}")
         appendLine("Stage: ${result.stage}; errno: ${result.errno}")
     }
-    append("LAN recovery: disabled (diagnostic only)")
+    append("Diagnostic only: no recovery requests served")
 }
 
 internal fun wifiFailureOperation(stage: Int): String = when (stage) {

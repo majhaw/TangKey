@@ -7,6 +7,9 @@ import java.net.InetAddress
 
 enum class RecoveryMode { DISABLED, AUTOMATIC, TEMPORARY }
 
+/** First observed termination of a granted temporary capability. Advisory only. */
+enum class TemporaryGrantEnd { EXPIRED, NETWORK_CHANGED, CLOCK_INVALID, REVOKED }
+
 /** Internal-process listener capability. Not a bearer token or proof of ingress interface. */
 class RecoveryBinding internal constructor(
     val localAddress: Inet4Address,
@@ -16,6 +19,7 @@ class RecoveryBinding internal constructor(
 ) {
     val interfaceName: String? get() = link.interfaceName
     val prefixLength: Int get() = link.subnet.prefixLength
+    val ssid: String get() = link.profile.ssid
 }
 
 /**
@@ -38,9 +42,11 @@ class RecoveryAuthorization(
     private var generation = 1L
     private var lastClock: Long? = null
     private var grant: Grant? = null
+    private var grantEnd: TemporaryGrantEnd? = null
     private data class Grant(val started: Long, val duration: Long)
 
-    private fun invalidate() {
+    private fun invalidate(reason: TemporaryGrantEnd = TemporaryGrantEnd.REVOKED) {
+        if (grant != null) grantEnd = reason
         grant = null
         // Never reuse an old generation, even in the theoretical overflow case.
         if (generation == Long.MAX_VALUE) {
@@ -64,7 +70,7 @@ class RecoveryAuthorization(
     /** Call for all network/permission changes, even if the next snapshot looks identical. */
     @Synchronized fun networkChanged() {
         observed = null
-        invalidate()
+        invalidate(TemporaryGrantEnd.NETWORK_CHANGED)
     }
 
     /** Emergency stop clears all outstanding permits and requires explicit mode selection again. */
@@ -77,7 +83,7 @@ class RecoveryAuthorization(
         val current = try { networkProbe() } catch (_: Exception) { null }
         if (current != observed) {
             observed = current
-            invalidate()
+            invalidate(TemporaryGrantEnd.NETWORK_CHANGED)
         }
         return current?.takeIf { generation != 0L && config?.trusts(it) == true }
     }
@@ -86,7 +92,7 @@ class RecoveryAuthorization(
         val value = try { elapsedMillis() } catch (_: Exception) { -1L }
         val previous = lastClock
         if (value < 0 || (previous != null && value < previous)) {
-            invalidate()
+            invalidate(TemporaryGrantEnd.CLOCK_INVALID)
             return null
         }
         lastClock = value
@@ -94,14 +100,27 @@ class RecoveryAuthorization(
     }
 
     /** A new explicit grant replaces the old one, including when the new request fails. */
-    @Synchronized fun grantTemporary(durationMillis: Long): Boolean {
+    @Synchronized fun grantTemporary(durationMillis: Long, expectedLink: WifiLink? = null, authorizedAtMillis: Long? = null): Boolean {
         invalidate()
         if (generation == 0L || mode != RecoveryMode.TEMPORARY ||
-            durationMillis !in MIN_GRANT_MS..MAX_GRANT_MS || refresh() == null) return false
-        val start = now() ?: return false
+            durationMillis !in MIN_GRANT_MS..MAX_GRANT_MS) return false
+        val link = refresh() ?: return false
+        if (expectedLink != null && link != expectedLink) return false
+        val time = now() ?: return false
+        val start = authorizedAtMillis ?: time
+        if (start < 0 || start > time || time - start >= durationMillis ||
+            start > Long.MAX_VALUE - durationMillis) return false
         grant = Grant(start, durationMillis)
+        grantEnd = null
         return true
     }
+
+    /** Does not refresh or extend authorization; preserves the first observed end. */
+    @Synchronized fun temporaryGrantEnd(): TemporaryGrantEnd? = grantEnd
+
+    /** Advisory monotonic deadline for display; never a permission or renewal. */
+    @Synchronized fun temporaryDeadlineMillis(): Long? =
+        grant?.let { if (it.started <= Long.MAX_VALUE - it.duration) it.started + it.duration else null }
 
     /** Address is advisory for the future transport; never substitute a wildcard. */
     @Synchronized fun bindingAddress(): Inet4Address? {
@@ -116,7 +135,7 @@ class RecoveryAuthorization(
             val current = grant ?: return null
             val time = now() ?: return null
             if (time - current.started >= current.duration) {
-                invalidate()
+                invalidate(TemporaryGrantEnd.EXPIRED)
                 return null
             }
         }

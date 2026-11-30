@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.material3.Checkbox
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import io.github.majhaw.tangkey.security.DebugActivityJournal
+import io.github.majhaw.tangkey.security.IdentityPanelActions
+import io.github.majhaw.tangkey.security.IdentityState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Experimental local identity management. No network or recovery activation. */
+@Composable
+internal fun IdentityPanel() {
+    val context = LocalContext.current
+    val app = context.applicationContext
+    val activity = LocalActivity.current as? ComponentActivity
+    val recovery by TangRecoveryService.state.collectAsState()
+    val mutationAllowed = recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED
+    val actions = remember(app) { IdentityPanelActions.forContext(app) }
+    val scope = rememberCoroutineScope()
+    var state by remember { mutableStateOf<IdentityState?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var refreshPending by remember { mutableStateOf(true) }
+    var confirm by remember { mutableStateOf(false) }
+
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    refreshPending = true
+                    if (!busy) state = null
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    confirm = false
+                }
+                else -> Unit
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+
+    fun run(provision: Boolean = false, operation: (() -> IdentityState)? = null) {
+        if (busy) return
+        busy = true
+        state = null
+        scope.launch {
+            try {
+                state = withContext(Dispatchers.IO) {
+                    when {
+                        operation != null -> operation()
+                        provision -> actions.provision(confirmed = true)
+                        else -> actions.refresh()
+                    }
+                }
+                if (operation == null) DebugActivityJournal.identity(provision, state)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    // Queue a refresh if an operation is already running. Never let an older
+    // foreground read override an explicit mutation; all UI actions serialize.
+    LaunchedEffect(refreshPending, busy) {
+        if (refreshPending && !busy) {
+            refreshPending = false
+            run()
+        }
+    }
+
+    Text("Cryptographic identity", style = MaterialTheme.typography.titleLarge)
+    Text("Stop recovery before changing identity. Candidate build: use disposable test data only.")
+    when (val observed = state) {
+        null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
+        IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
+        IdentityState.Unavailable -> Text("Identity unavailable. Existing keys will not be replaced. Do not clear app data to repair an identity.",
+            color = MaterialTheme.colorScheme.error)
+        is IdentityState.Ready -> {
+            Text("Identity available (last local check).")
+            Text("Android Keystore protection", style = MaterialTheme.typography.titleMedium)
+            Text(if (observed.hardwareBacked) "AES wrapping key: hardware-backed"
+                else "AES wrapping key: hardware backing not reported")
+            Text("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
+            SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
+            SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
+            Text("Retained key generations: ${observed.retained.size}")
+            observed.retained.forEachIndexed { index, retained ->
+                Text("Retained generation ${index + 1} (not advertised by default)")
+                SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
+                SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
+            }
+            Text("Encrypted export, pristine-target restore, rotation and retained-key retirement are available in secure key management. Changes require a complete verified backup.")
+        }
+    }
+    Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
+    Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
+        onClick = { confirm = true }) { Text("Initialize identity") }
+
+    VariantIdentityReset(state as? IdentityState.Ready,
+        !busy && !refreshPending && !confirm && mutationAllowed, actions) { action -> run(operation = action) }
+
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            title = { Text("Create identity?") },
+            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Back up the identity; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
+            confirmButton = {
+                TextButton(enabled = mutationAllowed, onClick = {
+                    confirm = false
+                    run(true)
+                }) { Text("Create identity") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirm = false }) { Text("Cancel") }
+            }
+        )
+    }
+}

@@ -26,10 +26,29 @@ class BoundWifiListenerTest {
         }
         override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? = error("not requested")
     }
-    private fun listener(executor: Executor = Executor { it.run() }): BoundWifiListener {
+    private fun listener(executor: Executor = Executor { it.run() }, finished: (Boolean) -> Unit = {}): BoundWifiListener {
         policy.configure(TrustConfiguration(setOf(profile), setOf(peer)))
         policy.selectMode(RecoveryMode.AUTOMATIC)
-        return BoundWifiListener(policy, requireNotNull(policy.openBinding()), 9090, keys, RecoveryBudget(), { true }, executor)
+        return BoundWifiListener(policy, requireNotNull(policy.openBinding()), 9090, keys, RecoveryBudget(), { true }, executor, onRequestFinished = finished)
+    }
+
+    @Test fun countsOneFramedRequestOnlyAfterClose() {
+        val results = mutableListOf<Boolean>()
+        val cb = listener(finished = { results += it }).callbacks
+        assertTrue(cb.accepted(peer.address))
+        assertEquals(1, cb.received("GET /adv HTTP/1.1\r\nHost: tang\r\n\r\n".toByteArray()))
+        assertTrue(results.isEmpty())
+        cb.childClosed(true)
+        cb.childClosed(true)
+        assertEquals(listOf(true), results)
+        assertTrue(cb.accepted(peer.address))
+        assertEquals(1, cb.received("GET /adv HTTP/1.1\r\nHost: tang\r\n\r\n".toByteArray()))
+        cb.childClosed(false)
+        assertEquals(listOf(true, false), results)
+        assertTrue(cb.accepted(peer.address))
+        assertEquals(0, cb.received("GET /adv HTTP/1.1\r\n".toByteArray()))
+        cb.childClosed(false)
+        assertEquals(listOf(true, false), results)
     }
 
     @Test fun fragmentedAdvertisementAndRevocationBeforeSend() {

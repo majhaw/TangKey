@@ -1,3 +1,10 @@
+import groovy.json.JsonOutput
+import java.security.MessageDigest
+import org.gradle.api.artifacts.component.ComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -17,8 +24,8 @@ android {
         minSdk = 29
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 800
-        versionName = "0.8.0-alpha"
+        versionCode = 900
+        versionName = "0.9.0-dev"
     }
     buildTypes {
         debug {
@@ -27,8 +34,9 @@ android {
         }
     }
     sourceSets["debug"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/jniLibs").get().asFile)
-    sourceSets["debug"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
-    sourceSets["debug"].assets.srcDir(project(":transport-netty").layout.buildDirectory.dir("generated/netty-notices/assets").get().asFile)
+    sourceSets["release"].jniLibs.srcDir(layout.buildDirectory.dir("generated/tangkey-native/productJniLibs").get().asFile)
+    sourceSets["main"].assets.srcDir(layout.buildDirectory.dir("generated/tangkey-native/assets").get().asFile)
+    sourceSets["main"].assets.srcDir(project(":transport-netty").layout.buildDirectory.dir("generated/netty-notices/assets").get().asFile)
     packaging {
         resources {
             merges += setOf("META-INF/LICENSE*", "META-INF/NOTICE*", "META-INF/DEPENDENCIES", "META-INF/io.netty.versions.properties")
@@ -51,12 +59,15 @@ kotlin {
 }
 
 dependencies {
-    debugImplementation(project(":tang-core"))
-    debugImplementation(project(":tang-server"))
-    debugImplementation(project(":security"))
-    debugImplementation(project(":transport-netty"))
+    implementation(project(":tang-core"))
+    implementation(project(":tang-server"))
+    implementation(project(":security"))
+    implementation(project(":transport-netty"))
+    debugImplementation(project(":transport-qualification"))
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     implementation(platform("androidx.compose:compose-bom:2026.11.01"))
     implementation("androidx.activity:activity-compose:1.13.0")
     implementation("androidx.compose.ui:ui")
@@ -70,16 +81,103 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
     useJUnitPlatform()
 }
 
-// Native sources are built only for the experimental debug variant.
-val buildExperimentalNative by tasks.registering(Exec::class) {
+// A single native build produces diagnostic/debug and product-only ABI directories.
+val buildTangNative by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
     commandLine("bash", "tang-core/native/build-android.sh")
-    inputs.files(rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"), rootProject.file("tang-core/native/ingress_probe.c"), rootProject.file("tang-core/native/ingress_exports.map"))
+    inputs.files(rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"), rootProject.file("tang-core/native/ingress_probe.c"), rootProject.file("tang-core/native/ingress_exports.map"), rootProject.file("tang-core/native/ingress_product_exports.map"))
     outputs.dir(layout.buildDirectory.dir("generated/tangkey-native"))
     // Do not reuse outputs after a toolchain change; the script verifies the source digest.
     outputs.upToDateWhen { false }
 }
 
-tasks.matching { it.name == "preDebugBuild" }.configureEach {
-    dependsOn(buildExperimentalNative, ":transport-netty:extractNettyNotices")
+tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(buildTangNative, ":transport-netty:extractNettyNotices")
+}
+
+
+// Preliminary release runtime inventory. Resolve actual artifacts, not just
+// declared dependencies. No repository URL, credential, local path or key in
+// the output. The production source-set promotion is a separate review gate.
+androidComponents.onVariants(androidComponents.selector().withName("release")) { variant ->
+    val releaseRuntime = variant.runtimeConfiguration
+    val releaseInventory = layout.buildDirectory.file("reports/tangkey/release-runtime-inventory.json")
+    tasks.register("collectReleaseRuntimeInventory") {
+    inputs.files(releaseRuntime)
+    outputs.file(releaseInventory)
+    outputs.upToDateWhen { false }
+    doLast {
+        fun sha256(file: java.io.File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { stream ->
+                val buffer = ByteArray(65536)
+                while (true) {
+                    val count = stream.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        }
+        fun identity(component: ComponentIdentifier): Map<String, String> = when (component) {
+            is ModuleComponentIdentifier -> mapOf("kind" to "maven",
+                "group" to component.group, "name" to component.module, "version" to component.version,
+                "ref" to "maven:${component.group}:${component.module}:${component.version}")
+            is ProjectComponentIdentifier -> mapOf("kind" to "project", "name" to component.projectPath,
+                "ref" to "project:${component.projectPath}")
+            else -> error("Unreviewed release dependency component type")
+        }
+        val incoming = releaseRuntime.incoming
+        val graph = incoming.resolutionResult
+        val root = identity(graph.rootComponent.get().id).getValue("ref")
+        val components = graph.allComponents.map { component ->
+            val children = component.dependencies.map { dependency ->
+                check(dependency is ResolvedDependencyResult) { "Unresolved release graph dependency" }
+                identity(dependency.selected.id).getValue("ref")
+            }.distinct().sorted()
+            identity(component.id) + mapOf("dependsOn" to children)
+        }.sortedBy { it["ref"].toString() }
+        check(components.map { it["ref"] }.distinct().size == components.size) { "Duplicate graph component" }
+        val resolved = incoming.artifacts.artifacts
+        check(resolved.isNotEmpty()) { "No resolved release artifacts" }
+        val occurrences = resolved.map { artifact ->
+            val identity = identity(artifact.id.componentIdentifier)
+            val file = artifact.file
+            check(file.isFile && file.length() > 0) { "Missing resolved artifact file" }
+            identity + mapOf("file" to file.name, "sha256" to sha256(file))
+        }.sortedWith(compareBy({ it["kind"] }, { it["group"] ?: "" },
+            { it["name"] }, { it["version"] ?: "" }, { it["file"] }, { it["sha256"] }))
+        // AGP/Gradle may expose the same resolved file through more than one
+        // variant. Collapse only byte-identical component/file observations,
+        // record their multiplicity, and refuse conflicting content.
+        val grouped = occurrences.groupBy { it.getValue("ref") to it.getValue("file") }
+        val duplicates = mutableListOf<Map<String, Any>>()
+        val entries = grouped.map { (key, copies) ->
+            check(copies.distinct().size == 1) {
+                "Conflicting release artifact bytes: ${key.first} / ${key.second}"
+            }
+            if (copies.size > 1) duplicates += mapOf(
+                "ref" to key.first, "file" to key.second,
+                "sha256" to copies.first().getValue("sha256"), "occurrences" to copies.size)
+            copies.first()
+        }
+        check(entries.isNotEmpty() && entries.distinct().size == entries.size)
+        val data = mapOf("format" to "tangkey-runtime-inventory-v2",
+            "scope" to "resolved release runtime classpath graph and artifacts",
+            "root" to root, "components" to components, "artifacts" to entries,
+            "resolvedArtifactOccurrences" to occurrences.size,
+            "identicalArtifactDuplicates" to duplicates,
+            "nativeSourceCandidate" to mapOf(
+                "name" to "OpenSSL", "version" to "4.1.0", "license" to "Apache-2.0",
+                "source" to "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz",
+                "sourceSha256" to "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd",
+                "note" to "Pinned source candidate; verify actual compiled and packaged native code separately"))
+        val output = releaseInventory.get().asFile
+        output.parentFile.mkdirs()
+        output.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(data)) + "\n", Charsets.UTF_8)
+        println("Release runtime artifacts inventoried: " + entries.size +
+            " from " + occurrences.size + " resolved observations; duplicate groups: " + duplicates.size)
+    }
+}
+
 }

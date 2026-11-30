@@ -27,6 +27,7 @@ static int failure(int stage, int code) {
     return stage * 1000 + (code > 0 && code < 1000 ? code : EIO);
 }
 
+#ifndef TANGKEY_PRODUCT_ONLY
 static int device_is_loopback(int fd, int stage) {
     char name[IFNAMSIZ] = {0};
     socklen_t length = sizeof(name);
@@ -164,6 +165,8 @@ cleanup:
 /* A debug-only, single-owner listener. A successful TCP handshake is not
  * authentication or proof of rejection on other physical interfaces.
  * No recv/send, no protocol handler, no keys, no descriptor escapes JNI. */
+#endif /* diagnostic loopback/bind */
+
 static int64_t boot_ms(void) {
     struct timespec ts;
     if (clock_gettime(CLOCK_BOOTTIME, &ts) != 0) return -1;
@@ -185,6 +188,7 @@ static int current_probe(JNIEnv *env, jobject callbacks, jmethodID method) {
     return !(*env)->ExceptionCheck(env) && allowed == JNI_TRUE;
 }
 
+#ifndef TANGKEY_PRODUCT_ONLY
 JNIEXPORT jint JNICALL
 Java_io_github_majhaw_tangkey_security_IngressCapabilityProbe_probeWifiListenerNative(
     JNIEnv *env, jobject self, jbyteArray device, jbyteArray ipv4, jint prefix, jobject callbacks)
@@ -319,9 +323,11 @@ cleanup:
  * device binding is checked here; policy is independently checked in Kotlin.
  * A peer failure closes only its child; listener/cleanup failures are terminal.
  */
+#endif /* diagnostic Wi-Fi handshake */
+
 enum {
     LAN_BAD_INPUT = 20, LAN_CLOCK = 21, LAN_CALLBACK = 22,
-    LAN_LISTEN = 23, LAN_ACCEPT = 24, LAN_CLOSE = 25
+    LAN_LISTEN = 23, LAN_ACCEPT = 24, LAN_CLOSE = 25, LAN_REUSE_ADDRESS = 26
 };
 #define LAN_CHUNK 4096
 #define LAN_RESPONSE_MAX (65536 + 1024)
@@ -349,7 +355,7 @@ static int lan_methods_init(JNIEnv *env, jobject cb, struct lan_methods *methods
     if (!methods->response) goto bad;
     methods->delivery = (*env)->GetMethodID(env, cls, "deliveryCurrent", "()Z");
     if (!methods->delivery) goto bad;
-    methods->closed = (*env)->GetMethodID(env, cls, "childClosed", "()V");
+    methods->closed = (*env)->GetMethodID(env, cls, "childClosed", "(Z)V");
 bad:
     (*env)->DeleteLocalRef(env, cls);
     return methods->closed != NULL && !(*env)->ExceptionCheck(env);
@@ -389,62 +395,62 @@ static int lan_poll(int fd, short events) {
 
 /* All paths return to the caller, which closes the child. Callback exceptions
  * are propagated after native cleanup; no response is emitted on uncertainty. */
-static void lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
+static int lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
                          int fd, const struct sockaddr_in *endpoint,
                          const struct sockaddr_in *peer, const char *device,
                          size_t device_size) {
     int64_t start = boot_ms();
-    if (start < 0) return;
+    if (start < 0) return 0;
     int64_t deadline = start + LAN_CHILD_MS;
-    if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+    if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
     jbyteArray ip = (*env)->NewByteArray(env, 4);
-    if (!ip) return;
+    if (!ip) return 0;
     (*env)->SetByteArrayRegion(env, ip, 0, 4, (const jbyte *)&peer->sin_addr.s_addr);
     jboolean accepted = JNI_FALSE;
     if (!(*env)->ExceptionCheck(env))
         accepted = (*env)->CallBooleanMethod(env, cb, m->accepted, ip);
     (*env)->DeleteLocalRef(env, ip);
-    if ((*env)->ExceptionCheck(env) || accepted != JNI_TRUE) return;
+    if ((*env)->ExceptionCheck(env) || accepted != JNI_TRUE) return 0;
     unsigned char buffer[LAN_CHUNK];
     for (;;) {
-        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
         int ready = lan_poll(fd, POLLIN);
-        if (ready < 0) return;
+        if (ready < 0) return 0;
         if (!ready) continue;
-        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
         ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
         if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-        if (n <= 0) return;
+        if (n <= 0) return 0;
         jbyteArray chunk = (*env)->NewByteArray(env, (jsize)n);
-        if (!chunk) return;
+        if (!chunk) return 0;
         (*env)->SetByteArrayRegion(env, chunk, 0, (jsize)n, (const jbyte *)buffer);
         jint result = -1;
         if (!(*env)->ExceptionCheck(env))
             result = (*env)->CallIntMethod(env, cb, m->received, chunk);
         (*env)->DeleteLocalRef(env, chunk);
-        if ((*env)->ExceptionCheck(env) || result < 0) return;
+        if ((*env)->ExceptionCheck(env) || result < 0) return 0;
         if (result == 1) break;
-        if (result != 0) return;
+        if (result != 0) return 0;
     }
     /* A crypto result is provisional until the final live delivery check.
      * Poll rather than blocking the I/O owner on the provider. */
     for (;;) {
-        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
         jint status = (*env)->CallIntMethod(env, cb, m->status);
-        if ((*env)->ExceptionCheck(env) || status < 0) return;
+        if ((*env)->ExceptionCheck(env) || status < 0) return 0;
         if (status == 1) break;
-        if (status != 0) return;
+        if (status != 0) return 0;
         struct pollfd item = {.fd = fd, .events = 0, .revents = 0};
         int ready = poll(&item, 1, LAN_POLL_MS);
-        if (ready < 0 && errno != EINTR) return;
-        if (ready > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL))) return;
+        if (ready < 0 && errno != EINTR) return 0;
+        if (ready > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL))) return 0;
     }
     jbyteArray response = (jbyteArray)(*env)->CallObjectMethod(env, cb, m->response);
-    if ((*env)->ExceptionCheck(env) || !response) return;
+    if ((*env)->ExceptionCheck(env) || !response) return 0;
     jsize length = (*env)->GetArrayLength(env, response);
     if (length <= 0 || length > LAN_RESPONSE_MAX) {
         (*env)->DeleteLocalRef(env, response);
-        return;
+        return 0;
     }
     /* Copy each bounded portion. Never hold a critical JVM array while
      * performing I/O or calling Java. Revocation is checked before every send.
@@ -471,6 +477,7 @@ static void lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
     }
     memset(buffer, 0, sizeof(buffer));
     (*env)->DeleteLocalRef(env, response);
+    return offset == length;
 }
 
 JNIEXPORT jint JNICALL
@@ -521,9 +528,25 @@ Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
     }
     result = verify_device(listener, name, (size_t)size, STAGE_READ_DEVICE);
     if (result) goto cleanup_lan;
+    /* Allow exact-endpoint restart after orderly TCP closure/TIME_WAIT.
+     * Never SO_REUSEPORT, wildcard, or fallback to an unbound socket. */
+    int reuse = 1;
+    if (setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) != 0) {
+        result = failure(LAN_REUSE_ADDRESS, errno); goto cleanup_lan;
+    }
+    reuse = 0;
+    socklen_t reuse_length = sizeof(reuse);
+    if (getsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &reuse, &reuse_length) != 0) {
+        result = failure(LAN_REUSE_ADDRESS, errno); goto cleanup_lan;
+    }
+    if (reuse_length != sizeof(reuse) || reuse != 1) {
+        result = failure(LAN_REUSE_ADDRESS, EIO); goto cleanup_lan;
+    }
     if (bind(listener, (struct sockaddr *)&endpoint, sizeof(endpoint)) != 0) {
         result = failure(STAGE_BIND, errno); goto cleanup_lan;
     }
+    result = verify_device(listener, name, (size_t)size, STAGE_READ_DEVICE);
+    if (result) goto cleanup_lan;
     if (!lan_endpoint(listener, &endpoint)) { result = failure(STAGE_BIND, EIO); goto cleanup_lan; }
     if (!lan_current(env, callbacks, &methods)) goto cleanup_lan;
     if (listen(listener, 8) != 0) { result = failure(LAN_LISTEN, errno); goto cleanup_lan; }
@@ -543,18 +566,19 @@ Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative(
         child = accept4(listener, (struct sockaddr *)&peer, &length, SOCK_CLOEXEC | SOCK_NONBLOCK);
         if (child < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
         if (child < 0) { result = failure(LAN_ACCEPT, errno); break; }
+        int written = 0;
         uint32_t remote = ntohl(peer.sin_addr.s_addr);
         if (length == (socklen_t)sizeof(peer) && peer.sin_family == AF_INET &&
             (remote & mask) == network && remote != network && remote != broadcast &&
             remote != local && verify_device(child, name, (size_t)size, STAGE_CHILD_DEVICE) == 0 &&
             lan_endpoint(child, &endpoint)) {
-            lan_exchange(env, callbacks, &methods, child, &endpoint, &peer, name, (size_t)size);
+            written = lan_exchange(env, callbacks, &methods, child, &endpoint, &peer, name, (size_t)size);
         }
         int close_status = close(child);
         child = -1;
         if (close_status != 0) { result = failure(LAN_CLOSE, errno); break; }
         if ((*env)->ExceptionCheck(env)) { result = failure(LAN_CALLBACK, EIO); break; }
-        (*env)->CallVoidMethod(env, callbacks, methods.closed);
+        (*env)->CallVoidMethod(env, callbacks, methods.closed, written ? JNI_TRUE : JNI_FALSE);
         if ((*env)->ExceptionCheck(env)) { result = failure(LAN_CALLBACK, EIO); break; }
     }
 cleanup_lan:

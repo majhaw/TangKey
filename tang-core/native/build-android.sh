@@ -29,7 +29,7 @@ awk -v fp="$fingerprint" '$2=="VALIDSIG" && ($3==fp || $NF==fp) { ok=1 } END {ex
 # Publish generated directories only once all architectures have built and
 # passed the ELF checks. A failure never substitutes a host or platform crypto library.
 stage="$work/stage"
-mkdir -p "$stage/jniLibs" "$stage/assets/licenses"
+mkdir -p "$stage/jniLibs" "$stage/productJniLibs" "$stage/assets/licenses"
 for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   case "$abi" in
     arm64-v8a) target=android-arm64; cc=aarch64-linux-android29-clang ;;
@@ -38,7 +38,7 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
     x86) target=android-x86; cc=i686-linux-android29-clang ;;
   esac
   src="$work/$abi"
-  mkdir -p "$src" "$stage/jniLibs/$abi"
+  mkdir -p "$src" "$stage/jniLibs/$abi" "$stage/productJniLibs/$abi"
   tar -xzf "$archive" --strip-components=1 -C "$src"
   (
     cd "$src"
@@ -64,6 +64,7 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   awk '{print $NF}' "$work/exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_(multiplyNative|versionNative)$' > "$work/unexpected-$abi.txt" || true
   test ! -s "$work/unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$lib"
+  cp "$lib" "$stage/productJniLibs/$abi/libtangkey_ecmr.so"
   probe="$stage/jniLibs/$abi/libtangkey_ingress_probe.so"
   "$toolchain/$cc" -std=c17 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
     -fstack-protector-strong -D_FORTIFY_SOURCE=2 -shared \
@@ -80,6 +81,19 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   awk '{print $NF}' "$work/probe-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_(IngressCapabilityProbe_(probeLoopbackNative|probeWifiBindNative|probeWifiListenerNative)|BoundWifiNative_runNative)$' > "$work/probe-unexpected-$abi.txt" || true
   test ! -s "$work/probe-unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$probe"
+  product="$stage/productJniLibs/$abi/libtangkey_ingress_probe.so"
+  "$toolchain/$cc" -std=c17 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
+    -fstack-protector-strong -D_FORTIFY_SOURCE=2 -DTANGKEY_PRODUCT_ONLY -shared \
+    "$repo/tang-core/native/ingress_probe.c" \
+    -Wl,--version-script="$repo/tang-core/native/ingress_product_exports.map" \
+    -Wl,-z,relro,-z,now,-z,max-page-size=16384,--no-undefined \
+    -Wl,-soname,libtangkey_ingress_probe.so -o "$product"
+  "$toolchain/llvm-readelf" -lW "$product" | gawk '$1=="LOAD" {n++; if (strtonum($NF)<16384) bad=1} END {exit (n==0 || bad)}'
+  "$toolchain/llvm-nm" -D --defined-only "$product" > "$work/product-exports-$abi.txt"
+  grep -q 'Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative$' "$work/product-exports-$abi.txt"
+  awk '{print $NF}' "$work/product-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative$' > "$work/product-unexpected-$abi.txt" || true
+  test ! -s "$work/product-unexpected-$abi.txt"
+  "$toolchain/llvm-strip" --strip-unneeded "$product"
   cp "$src/LICENSE.txt" "$stage/assets/licenses/OpenSSL-LICENSE.txt"
   echo "Verified native ABI: $abi"
   rm -rf "$src"

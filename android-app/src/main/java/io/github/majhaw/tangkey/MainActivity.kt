@@ -4,43 +4,46 @@ package io.github.majhaw.tangkey
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
+import androidx.compose.material3.Shapes
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+private val Dark = darkColorScheme(
+    primary = Color(0xFF79DFB2), onPrimary = Color(0xFF103927),
+    primaryContainer = Color(0xFF23553F), onPrimaryContainer = Color(0xFFB3F5D6),
+    background = Color(0xFF11171F), onBackground = Color(0xFFE6EDF5),
+    surface = Color(0xFF1B2530), onSurface = Color(0xFFE6EDF5),
+    surfaceVariant = Color(0xFF253342), onSurfaceVariant = Color(0xFFB8C7D7),
+    outline = Color(0xFF718295), error = Color(0xFFFFB4AB)
+)
+private val Light = lightColorScheme(
+    primary = Color(0xFF126B48), onPrimary = Color.White,
+    primaryContainer = Color(0xFFB9F3D6), onPrimaryContainer = Color(0xFF082D1D),
+    background = Color(0xFFF3F6F8), onBackground = Color(0xFF172431),
+    surface = Color.White, onSurface = Color(0xFF172431),
+    surfaceVariant = Color(0xFFE4EBF1), onSurfaceVariant = Color(0xFF435463),
+    outline = Color(0xFF74828F)
+)
+
+@Composable
+internal fun TangKeyTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp),
+            large = RoundedCornerShape(22.dp)),
+        content = content
+    )
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent {
-            MaterialTheme {
-                BootstrapScreen()
-            }
-        }
-    }
-}
-
-@Composable
-private fun BootstrapScreen() {
-    Scaffold { padding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineLarge)
-            Text(stringResource(R.string.bootstrap_status))
-            Text(stringResource(R.string.default_port, ServerDefaults.PORT))
-            Text(stringResource(R.string.bootstrap_warning), color = MaterialTheme.colorScheme.error)
-            VariantDiagnostics()
-        }
+        setContent { TangKeyTheme { VariantDiagnostics() } }
     }
 }

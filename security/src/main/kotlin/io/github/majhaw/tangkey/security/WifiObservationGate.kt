@@ -10,9 +10,11 @@ data class WifiInterface(val name: String, val subnet: PrivateIpv4Subnet) {
 data class FreshWifiEvidence(val handle: Long, val profile: WifiProfile, val link: WifiInterface)
 
 /**
- * Callback state and independent live read must agree. Every relevant callback advances
- * the epoch, even with identical values. A failed live read discards accumulated evidence.
- * No locks are held across platform calls, and late callbacks cannot reopen a closed gate.
+ * Callback state and independent live read must agree. On API31+ only, a positive
+ * observation identical to complete callback evidence is a no-op. Availability,
+ * loss, changed/incomplete evidence and all legacy callbacks still advance the
+ * epoch. Every probe still performs an independent live read; failure discards
+ * evidence. No locks are held across platform calls; close is irreversible.
  */
 class WifiObservationGate(private val requireCallbackProfile: Boolean) : AutoCloseable {
     private data class State(
@@ -26,11 +28,21 @@ class WifiObservationGate(private val requireCallbackProfile: Boolean) : AutoClo
     )
     private val state = AtomicReference(State())
 
-    private fun update(transform: (State) -> State?) {
+    private fun State.completePositive(): Boolean =
+        handle != null && wifi && profile != null && link != null && blocked == false
+
+    private fun update(skipIdenticalPositive: Boolean = false, transform: (State) -> State?) {
         while (true) {
             val old = state.get()
             if (old.closed) return
             val candidate = transform(old) ?: return
+            // Only modern, complete callback identity evidence can classify a
+            // positive duplicate. CAS linearizes even a no-op against a change.
+            if (skipIdenticalPositive && requireCallbackProfile &&
+                old.completePositive() && candidate == old) {
+                if (state.compareAndSet(old, old)) return
+                continue
+            }
             val next = if (old.epoch == Long.MAX_VALUE) State(closed = true)
                        else candidate.copy(epoch = old.epoch + 1)
             if (state.compareAndSet(old, next)) return
@@ -39,13 +51,13 @@ class WifiObservationGate(private val requireCallbackProfile: Boolean) : AutoClo
 
     fun available(handle: Long) = update { State(handle = handle) }
     fun lost(handle: Long) = update { if (it.handle == handle) State() else null }
-    fun capabilities(handle: Long, wifi: Boolean, profile: WifiProfile?) = update {
+    fun capabilities(handle: Long, wifi: Boolean, profile: WifiProfile?) = update(skipIdenticalPositive = true) {
         if (it.handle == handle) it.copy(wifi = wifi, profile = profile) else null
     }
-    fun link(handle: Long, link: WifiInterface?) = update {
+    fun link(handle: Long, link: WifiInterface?) = update(skipIdenticalPositive = true) {
         if (it.handle == handle) it.copy(link = link) else null
     }
-    fun blocked(handle: Long, blocked: Boolean) = update {
+    fun blocked(handle: Long, blocked: Boolean) = update(skipIdenticalPositive = true) {
         if (it.handle == handle) it.copy(blocked = blocked) else null
     }
 

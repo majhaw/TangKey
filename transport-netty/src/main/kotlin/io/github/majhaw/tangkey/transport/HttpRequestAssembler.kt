@@ -6,7 +6,8 @@ import io.github.majhaw.tangkey.server.TangRequest
 import io.netty.handler.codec.http.*
 import java.net.InetAddress
 
-internal fun strictHttpConfig() = HttpDecoderConfig()
+/** Decoder configuration shared with the debug/reference loopback adapter. */
+fun strictHttpConfig() = HttpDecoderConfig()
     .setMaxInitialLineLength(256)
     .setMaxHeaderSize(8192)
     .setMaxChunkSize(2048)
@@ -16,14 +17,14 @@ internal fun strictHttpConfig() = HttpDecoderConfig()
     .setValidateHeaders(true)
     .setUseRfc9112TransferEncoding(true)
 
-internal sealed interface RequestRead {
+sealed interface RequestRead {
     data object Pending : RequestRead
     data class Rejected(val status: Int) : RequestRead
     data class Complete(val request: TangRequest) : RequestRead
 }
 
-/** Shared, one-request HTTP framing rules for loopback and native socket transport. */
-internal class HttpRequestAssembler {
+/** Shared one-request framing only. Owns no socket, key or authorization permit. */
+class HttpRequestAssembler {
     private var method: String? = null
     private var path = ""
     private var contentType: String? = null
