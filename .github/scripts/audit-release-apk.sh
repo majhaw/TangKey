@@ -71,3 +71,5 @@ print("Packaged product native exports and license presence verified; unsigned c
 PY
 python3 .github/scripts/test_create_sbom.py
 python3 .github/scripts/create_sbom.py "$report/release-runtime-inventory.json" "$report/release-packaged-native.json" "$report/release-runtime.cdx.json"
+python3 .github/scripts/test_scan_runtime_advisories.py
+python3 .github/scripts/scan_runtime_advisories.py "$report/release-runtime-inventory.json" "$report/release-runtime-advisories.json"
