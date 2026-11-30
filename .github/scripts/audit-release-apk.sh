@@ -19,6 +19,7 @@ python3 - <<'PY'
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import tempfile
@@ -32,27 +33,46 @@ for name in ("LoopbackQualificationService", "IngressCapabilityProbe", "WifiBind
 for name in ("TangRecoveryService", "SecureRestoreActivity", "SecureBackupActivity"):
     if name not in dex:
         raise SystemExit("Missing product class: " + name)
-nm = Path(os.environ["ANDROID_HOME"])/"ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+toolchain = Path(os.environ["ANDROID_HOME"])/"ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin"
+nm = toolchain/"llvm-nm"
+readelf = toolchain/"llvm-readelf"
 symbols = {
     "libtangkey_ingress_probe.so": {"Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative"},
     "libtangkey_ecmr.so": {"Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_multiplyNative",
                           "Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_versionNative"},
 }
 abis = ("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
-expected = {f"lib/{abi}/{name}" for abi in abis for name in symbols}
+product = {f"lib/{abi}/{name}" for abi in abis for name in symbols}
+# Observed in the exact sixth-run release APK. Review any future native
+# addition explicitly rather than silently extending the allowlist.
+graphics = {f"lib/{abi}/libandroidx.graphics.path.so" for abi in abis}
+expected = product | graphics
+system_libraries = {"libc.so", "libm.so", "libdl.so", "liblog.so", "libandroid.so",
+                    "libjnigraphics.so", "libz.so"}
 apk = Path("android-app/build/outputs/apk/release/android-app-release-unsigned.apk")
 records = []
 with zipfile.ZipFile(apk) as z, tempfile.TemporaryDirectory() as tmp:
     names = z.namelist()
     assert len(names) == len(set(names)), "Duplicate ZIP entry"
     actual = {n for n in names if n.startswith("lib/") and n.endswith(".so")}
-    assert expected <= actual, "Missing product native library"
+    assert expected == actual, "Native library set mismatch: " + str(sorted(expected ^ actual))
     for n in sorted(actual):
         raw = z.read(n)
         record = {"path": n, "sha256": hashlib.sha256(raw).hexdigest()}
-        if n in expected:
-            target = Path(tmp)/Path(n).name
-            target.write_bytes(raw)
+        target = Path(tmp)/Path(n).name
+        target.write_bytes(raw)
+        program = subprocess.check_output([str(readelf), "-lW", str(target)], text=True)
+        segments = [line.split() for line in program.splitlines() if line.strip().startswith("LOAD ")]
+        assert segments, "Missing ELF LOAD segment: " + n
+        alignments = [int(line[-1], 0) for line in segments]
+        assert all(a >= 16384 and a & (a - 1) == 0 for a in alignments), "Invalid ELF page alignment: " + n
+        dynamic = subprocess.check_output([str(readelf), "-dW", str(target)], text=True)
+        needed = re.findall(r"\(NEEDED\).*?\[([^\]]+)\]", dynamic)
+        assert len(needed) == len(set(needed)) and set(needed) <= system_libraries, "Unreviewed native dependencies: " + n + " " + str(needed)
+        record["loadAlignment"] = alignments
+        record["needed"] = sorted(needed)
+        record["originClass"] = "TangKey" if n in product else "AndroidX graphics (observed)"
+        if n in product:
             output = subprocess.check_output([str(nm), "-D", "--defined-only", str(target)], text=True)
             exports = {line.split()[-1] for line in output.splitlines() if line.strip()}
             assert exports == symbols[target.name], "Unexpected exports: " + n
@@ -68,7 +88,7 @@ assert not any(node["ref"] == "project::transport-qualification" for node in inv
 (root/"release-packaged-native.json").write_text(json.dumps({
     "apkSha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "libraries": records
 }, indent=2) + "\n")
-print("Packaged product native exports and license presence verified; unsigned candidate only.")
+print("Exact packaged native library set, ELF alignment, reviewed system linkage, product exports and license presence verified; unsigned candidate only.")
 PY
 python3 .github/scripts/test_create_sbom.py
 python3 .github/scripts/create_sbom.py "$report/release-runtime-inventory.json" "$report/release-packaged-native.json" "$report/release-runtime.cdx.json"
