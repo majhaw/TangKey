@@ -78,3 +78,5 @@ python3 .github/scripts/audit_packaged_licenses.py "$apk" "$report/release-packa
   --native-assets android-app/build/generated/tangkey-native/assets \
   --netty-assets transport-netty/build/generated/netty-notices/assets \
   --inventory "$report/release-runtime-inventory.json"
+python3 .github/scripts/test_verify_runtime_origins.py
+python3 .github/scripts/verify_runtime_origins.py "$report/release-runtime-inventory.json" "$report/release-runtime-origins.json"

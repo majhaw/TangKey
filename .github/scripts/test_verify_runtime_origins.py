@@ -1,0 +1,67 @@
+# SPDX-License-Identifier: GPL-3.0-only
+import hashlib
+import json
+import unittest
+from verify_runtime_origins import CENTRAL, GOOGLE, artifact_origin, verify
+
+DATA = b"fixture artifact"
+H = hashlib.sha256(DATA).hexdigest()
+
+
+def entry(group="example", name="lib", filename="lib-1.jar"):
+    return {"kind": "maven", "group": group, "name": name, "version": "1",
+            "ref": f"maven:{group}:{name}:1", "file": filename, "sha256": H}
+
+
+def metadata(files):
+    return json.dumps({"component": {"group": "androidx.example", "module": "lib-android", "version": "1"},
+                       "variants": [{"files": files}]}).encode()
+
+
+class RuntimeOriginsTest(unittest.TestCase):
+    def test_canonical_file(self):
+        def fetch(url, limit):
+            self.assertEqual(url, CENTRAL + "example/lib/1/lib-1.jar")
+            return DATA
+        self.assertEqual(artifact_origin(entry(), fetch)["sha256"], H)
+
+    def test_renamed_android_file_uses_exact_metadata_mapping(self):
+        item = entry("androidx.example", "lib-android", "lib.aar")
+        root = GOOGLE + "androidx/example/lib-android/1/"
+        def fetch(url, limit):
+            if url == root + "lib-android-1.module":
+                return metadata([{"name": "lib.aar", "url": "lib-android-1.aar", "sha256": H}])
+            self.assertEqual(url, root + "lib-android-1.aar")
+            return DATA
+        result = artifact_origin(item, fetch)
+        self.assertEqual(result["source"], root + "lib-android-1.aar")
+        self.assertIsNotNone(result["moduleMetadataSha256"])
+
+    def test_mismatch_and_unsafe_coordinates_fail(self):
+        with self.assertRaises(ValueError):
+            artifact_origin(entry(), lambda *_: b"different")
+        with self.assertRaises(ValueError):
+            artifact_origin(entry(filename="../lib.jar"), lambda *_: self.fail("download"))
+
+    def test_ambiguous_or_unsafe_metadata_mapping_fails(self):
+        item = entry("androidx.example", "lib-android", "lib.aar")
+        for files in ([{"name": "lib.aar", "url": "../outside.aar"}],
+                      [{"name": "lib.aar", "url": "one.aar"}, {"name": "lib.aar", "url": "two.aar"}],
+                      [{"name": "lib.aar", "url": "lib-android-1.aar", "sha256": "0" * 64}], []):
+            with self.assertRaises(ValueError):
+                artifact_origin(item, lambda *_: metadata(files))
+
+    def test_graph_only_nodes_are_explicit(self):
+        item = entry()
+        bom = entry(name="bom", filename="bom-1.jar")
+        inv = {"format": "tangkey-runtime-inventory-v2", "components": [item, bom], "artifacts": [item]}
+        result = verify(inv, lambda *_: DATA)
+        self.assertEqual(len(result["artifacts"]), 1)
+        self.assertEqual(result["graphOnlyMavenComponents"], [bom["ref"]])
+        inv["artifacts"].append(item)
+        with self.assertRaises(ValueError):
+            verify(inv, lambda *_: self.fail("download"))
+
+
+if __name__ == "__main__":
+    unittest.main()
