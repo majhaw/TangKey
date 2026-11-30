@@ -28,6 +28,13 @@ COMPONENTS = {
     ("service", PACKAGE + ".TangRecoveryService"): False,
     ("receiver", PACKAGE + ".RecoveryBootReceiver"): False,
 }
+STARTUP = ("provider", "androidx.startup.InitializationProvider")
+STARTUP_METADATA = {
+    "androidx.emoji2.text.EmojiCompatInitializer",
+    "androidx.lifecycle.ProcessLifecycleInitializer",
+    "androidx.profileinstaller.ProfileInstallerInitializer",
+}
+DYNAMIC_PERMISSION = PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
 DOMAINS = {"root", "file", "database", "sharedpref", "external",
            "device_root", "device_file", "device_database", "device_sharedpref"}
 
@@ -58,8 +65,19 @@ def check_manifest(root):
             "Unexpected SDK baseline")
     permissions = [x.get(A + "name") for x in root.findall("uses-permission")]
     expected = {"android.permission." + p for p in PERMISSIONS}
-    require(len(set(permissions)) == len(permissions) and set(permissions) == expected,
+    actual = set(permissions)
+    require(len(actual) == len(permissions) and expected <= actual <= expected | {DYNAMIC_PERMISSION},
             "Unexpected permissions; review actual merged manifest")
+    declared = root.findall("permission")
+    if DYNAMIC_PERMISSION in actual:
+        item = one(declared, "AndroidX signature permission")
+        require(item.get(A + "name") == DYNAMIC_PERMISSION and
+                item.get(A + "protectionLevel") == "signature",
+                "Unexpected dynamic receiver permission")
+    else:
+        require(not declared, "Unexpected declared permission")
+    require(not root.findall("permission-group") and not root.findall("permission-tree"),
+            "Unexpected declared permission group or tree")
     require(not root.findall("uses-permission-sdk-23"), "Unexpected conditional permissions")
     require(not root.findall("instrumentation"), "Instrumentation in production APK")
     app = one(root.findall("application"), "application")
@@ -77,14 +95,26 @@ def check_manifest(root):
         if child.tag not in {"activity", "activity-alias", "service", "receiver", "provider"}:
             continue
         key = (child.tag, absolute_name(child.get(A + "name", "")))
-        require(key in COMPONENTS and key not in found, "Unexpected component: " + str(key))
-        require(child.get(A + "exported") == str(COMPONENTS[key]).lower(),
+        require((key in COMPONENTS or key == STARTUP) and key not in found,
+                "Unexpected component: " + str(key))
+        require(child.get(A + "exported") == str(COMPONENTS.get(key, False)).lower(),
                 "Unexpected exposure: " + str(key))
         for attr in ("directBootAware", "isolatedProcess"):
             require(child.get(A + attr, "false") == "false", "Unexpected component flag: " + attr)
         require(child.get(A + "process") is None, "Unexpected component process")
+        if key == STARTUP:
+            require(child.get(A + "authorities") == PACKAGE + ".androidx-startup" and
+                    child.get(A + "grantUriPermissions", "false") == "false" and
+                    child.get(A + "multiprocess", "false") == "false",
+                    "Unexpected AndroidX startup authority or flags")
+            require(all(c.tag == "meta-data" and c.get(A + "name") in STARTUP_METADATA and
+                        c.get(A + "value") == "androidx.startup" for c in child),
+                    "Unreviewed AndroidX initializer")
+            names = [c.get(A + "name") for c in child]
+            require(len(names) == len(set(names)), "Duplicate AndroidX initializer")
         found[key] = child
-    require(set(found) == set(COMPONENTS), "Missing production component")
+    require(set(COMPONENTS) <= set(found) <= set(COMPONENTS) | {STARTUP},
+            "Missing production component")
     service = found[("service", PACKAGE + ".TangRecoveryService")]
     require(set(service.get(A + "foregroundServiceType", "").split("|")) ==
             {"connectedDevice", "location"}, "Unexpected foreground-service types")

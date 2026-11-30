@@ -42,7 +42,7 @@ class DashboardNavigationTest {
             awaitText("Settings", true)
             awaitText("Network readiness")
             awaitText("Activity", true)
-            awaitText("Local activity")
+            awaitText("Recovery activity")
             awaitText("Home", true)
             awaitText("RECOVERY MODE")
             assertFalse(TangRecoveryService.state.value is TangRecoveryService.State.LISTENING)

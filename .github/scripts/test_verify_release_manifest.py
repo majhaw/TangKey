@@ -38,6 +38,26 @@ class ReleaseManifestTest(unittest.TestCase):
     def test_expected_manifest(self):
         check_manifest(manifest())
 
+    def test_exact_androidx_private_startup_and_signature_permission(self):
+        root = manifest()
+        name = PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        ET.SubElement(root, "uses-permission", {A+"name": name})
+        permission = ET.SubElement(root, "permission", {A+"name": name, A+"protectionLevel": "signature"})
+        provider = ET.SubElement(root.find("application"), "provider", {
+            A+"name":"androidx.startup.InitializationProvider", A+"exported":"false",
+            A+"authorities":PACKAGE+".androidx-startup"})
+        meta = ET.SubElement(provider, "meta-data", {
+            A+"name":"androidx.lifecycle.ProcessLifecycleInitializer", A+"value":"androidx.startup"})
+        check_manifest(root)
+        permission.set(A+"protectionLevel", "normal")
+        with self.assertRaises(ValueError): check_manifest(root)
+        permission.set(A+"protectionLevel", "signature")
+        provider.set(A+"exported", "true")
+        with self.assertRaises(ValueError): check_manifest(root)
+        provider.set(A+"exported", "false")
+        meta.set(A+"name", "unreviewed.Initializer")
+        with self.assertRaises(ValueError): check_manifest(root)
+
     def test_debug_identity_and_flags_denied(self):
         root = manifest()
         root.set("package", PACKAGE+".debug")
