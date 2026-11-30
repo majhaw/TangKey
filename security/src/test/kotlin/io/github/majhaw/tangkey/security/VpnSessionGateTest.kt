@@ -123,4 +123,26 @@ class VpnSessionGateTest {
         assertFalse(gate.current(s) { evidence })
         assertNull(gate.review(profile) { evidence })
     }
+
+    @Test fun longestPrefixDeniesExclusionsAndAlternateIngress() {
+        val direct = VpnRoute(ip(192, 168, 1, 0), 24, "tun0", true)
+        assertTrue(directVpnRoute("tun0", pi, listOf(direct)))
+        val excluded = VpnRoute(pi, 32, "tun0", false)
+        val otherDevice = VpnRoute(pi, 32, "wlan0", true)
+        for (bad in listOf(excluded, otherDevice))
+            assertFalse(directVpnRoute("tun0", pi, listOf(direct, bad)))
+        assertFalse(directVpnRoute("tun0", pi, listOf(direct, direct)))
+        assertFalse(directVpnRoute("tun0", pi, emptyList()))
+        assertFalse(directVpnRoute("tun0", ip(8, 8, 8, 8), listOf(VpnRoute(ip(0, 0, 0, 0), 0, "tun0", true))))
+    }
+
+    @Test fun defaultRouteAndExactHostRouteMustBeCanonical() {
+        val default = VpnRoute(ip(0, 0, 0, 0), 0, "tun0", true)
+        assertTrue(directVpnRoute("tun0", pi, listOf(default)))
+        val host = VpnRoute(pi, 32, "tun0", true)
+        assertTrue(directVpnRoute("tun0", pi, listOf(host)))
+        assertFalse(directVpnRoute("tun0", other, listOf(host)))
+        assertThrows(IllegalArgumentException::class.java) { VpnRoute(pi, 24, "tun0", true) }
+        assertThrows(IllegalArgumentException::class.java) { VpnRoute(pi, 33, "tun0", true) }
+    }
 }

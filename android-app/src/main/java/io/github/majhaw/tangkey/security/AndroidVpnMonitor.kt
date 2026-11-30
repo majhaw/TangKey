@@ -13,7 +13,6 @@ import android.net.NetworkCapabilities
 import android.net.RouteInfo
 import android.os.Build
 import java.net.Inet4Address
-import java.net.InetAddress
 
 /** Read-only candidate observer. No socket, VPN control, grant persistence or mode selection. */
 internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfile) : AutoCloseable {
@@ -119,7 +118,8 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             ?: return@safe null
         val endpoint = VpnEndpoint(name, address.address as Inet4Address, address.prefixLength)
         if (endpoint.localAddress != profile.localAddress) return@safe null
-        val routed = profile.clients.filterTo(linkedSetOf()) { directVpnRoute(name, it, link.routes) }
+        val routes = ipv4Routes(link.routes)
+        val routed = profile.clients.filterTo(linkedSetOf()) { directVpnRoute(name, it, routes) }
         if (routed != profile.clients) return@safe null
         VpnEvidence(network.networkHandle, endpoint, routed)
     }
@@ -160,13 +160,13 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         try { block() } catch (_: Exception) { null } catch (_: LinkageError) { null }
 }
 
-/** Longest-prefix route selection, including more-specific exclusions. Never
- * fall back to a less-specific route or an alternate interface on ambiguity. */
+/** Public API 33+ exposes the route type, including exclusions. */
 @TargetApi(33)
-internal fun directVpnRoute(device: String, peer: InetAddress, routes: Collection<RouteInfo>): Boolean {
-    if (Build.VERSION.SDK_INT < 33 || peer !is Inet4Address || !peer.isSiteLocalAddress) return false
-    val matching = routes.filter { it.destination.address is Inet4Address && it.matches(peer) }
-    val longest = matching.maxOfOrNull { it.destination.prefixLength } ?: return false
-    val selected = matching.filter { it.destination.prefixLength == longest }.singleOrNull() ?: return false
-    return selected.type == RouteInfo.RTN_UNICAST && selected.`interface` == device && !selected.hasGateway()
+private fun ipv4Routes(routes: Collection<RouteInfo>): List<VpnRoute> {
+    check(Build.VERSION.SDK_INT >= 33)
+    return routes.mapNotNull { route ->
+        val destination = route.destination.address as? Inet4Address ?: return@mapNotNull null
+        VpnRoute(destination, route.destination.prefixLength, route.`interface`,
+            route.type == RouteInfo.RTN_UNICAST && !route.hasGateway())
+    }
 }
