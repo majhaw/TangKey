@@ -102,6 +102,7 @@ internal fun VariantDiagnostics() {
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (selected) {
                         Destination.HOME -> {
+                            Text("Recovery overview", style = MaterialTheme.typography.titleMedium)
                             RecoveryServicePanel()
                             DashboardCard {
                                 Text("Setup", style = MaterialTheme.typography.titleMedium)

@@ -110,6 +110,10 @@ internal fun RecoveryOptionsPanel() {
     message?.let { Text(it) }
 }
 
+/** UI review holds the exact monitored epoch; never a persisted authorization. */
+private data class TemporaryReview(val monitor: AndroidNetworkMonitor, val link: WifiLink,
+                                   val duration: Long, val discover: Boolean, val biometric: Boolean)
+
 @Composable
 internal fun RecoveryServicePanel() {
     val context = LocalContext.current
@@ -125,6 +129,7 @@ internal fun RecoveryServicePanel() {
     var preparationJob by remember { mutableStateOf<Job?>(null) }
     var preparingMonitor by remember { mutableStateOf<AndroidNetworkMonitor?>(null) }
     var preparing by remember { mutableStateOf(false) }
+    var review by remember { mutableStateOf<TemporaryReview?>(null) }
     var biometricSignal by remember { mutableStateOf<CancellationSignal?>(null) }
     var discover by remember { mutableStateOf(false) }
     var duration by remember { mutableStateOf<Long?>(null) }
@@ -145,6 +150,8 @@ internal fun RecoveryServicePanel() {
         }
     }
     fun cancelBiometric() {
+        confirm = null
+        review = null
         biometricGate.cancel()
         biometricSignal?.cancel()
         biometricSignal = null
@@ -155,8 +162,11 @@ internal fun RecoveryServicePanel() {
         preparing = false
     }
 
+    fun idleService(): Boolean = TangRecoveryService.state.value.let {
+        it == TangRecoveryService.State.STOPPED || it == TangRecoveryService.State.FAILED
+    }
     fun startService(action: String, millis: Long, useDiscovery: Boolean, ticket: Long = 0L) {
-        if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) {
+        if (!idleService() || activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) {
             if (ticket != 0L) TemporaryStartHandoff.cancel(ticket)
             return
         }
@@ -171,33 +181,77 @@ internal fun RecoveryServicePanel() {
         }
     }
 
-    fun dispatchTemporary(monitor: AndroidNetworkMonitor, link: WifiLink, millis: Long,
-                          useDiscovery: Boolean, biometric: Boolean) {
-        if (preparingMonitor !== monitor || !resumed ||
+    fun dispatchTemporary(approved: TemporaryReview) {
+        val monitor = approved.monitor
+        if (preparingMonitor !== monitor) return
+        if (!resumed || !idleService() ||
             activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) {
             cancelBiometric()
             return
         }
+        // Authorization time is the foreground approval event, not worker start.
+        val authorizedAt = SystemClock.elapsedRealtime()
         preparingMonitor = null
         preparing = false
+        review = null
         try {
-            val ticket = TemporaryStartHandoff.offer(PreparedTemporaryStart(monitor, link, millis, useDiscovery, biometric))
-            startService(TangRecoveryService.TEMPORARY, millis, useDiscovery, ticket)
+            val ticket = TemporaryStartHandoff.offer(PreparedTemporaryStart(monitor, approved.link,
+                approved.duration, approved.discover, approved.biometric, authorizedAt))
+            startService(TangRecoveryService.TEMPORARY, approved.duration, approved.discover, ticket)
         } catch (_: Exception) {
             monitor.close()
             message = "Recovery authorization could not be transferred."
         }
     }
 
-    fun prepareTemporary(millis: Long, useDiscovery: Boolean, biometric: Boolean) {
+    fun approveTemporary(approved: TemporaryReview) {
         val visible = activity ?: return
-        if (!resumed || (biometric && Build.VERSION.SDK_INT < 30)) return
+        if (review !== approved || preparingMonitor !== approved.monitor) return
+        if (!resumed || !idleService() || !visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            cancelBiometric()
+            return
+        }
+        confirm = null
+        review = null
+        if (!approved.biometric) {
+            dispatchTemporary(approved)
+            return
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            cancelBiometric()
+            return
+        }
+        val token = biometricGate.begin()
+        val signal = CancellationSignal()
+        biometricSignal = signal
+        try {
+            StrongBiometricPrompt.authenticate(visible, signal, {
+                if (biometricGate.consume(token, visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
+                    biometricSignal = null
+                    dispatchTemporary(approved)
+                }
+            }, {
+                if (biometricGate.consume(token, resumed)) {
+                    cancelBiometric()
+                    message = "Biometric authorization cancelled or unavailable."
+                }
+            })
+        } catch (_: Exception) {
+            cancelBiometric()
+            message = "Strong biometric authorization unavailable."
+        }
+    }
+
+    fun prepareTemporary(millis: Long, useDiscovery: Boolean, biometric: Boolean) {
+        if (activity == null || !resumed || !idleService() ||
+            (biometric && Build.VERSION.SDK_INT < 30)) return
         cancelBiometric()
+        val monitor = try { AndroidNetworkMonitor(context.applicationContext) }
+        catch (_: Exception) { message = "Wi-Fi observation unavailable."; return }
+        preparingMonitor = monitor
         preparing = true
         preparationJob = scope.launch {
             try {
-                val monitor = AndroidNetworkMonitor(context.applicationContext)
-                preparingMonitor = monitor
                 check(monitor.start())
                 var link: WifiLink? = null
                 for (attempt in 0 until 20) {
@@ -206,34 +260,22 @@ internal fun RecoveryServicePanel() {
                     delay(100)
                 }
                 val original = requireNotNull(link)
-                if (!resumed || preparingMonitor !== monitor) {
+                if (preparingMonitor !== monitor) return@launch
+                if (!resumed || !idleService()) {
                     cancelBiometric()
                     return@launch
                 }
-                if (!biometric) {
-                    dispatchTemporary(monitor, original, millis, useDiscovery, false)
-                } else {
-                    val token = biometricGate.begin()
-                    val signal = CancellationSignal()
-                    biometricSignal = signal
-                    StrongBiometricPrompt.authenticate(visible, signal, {
-                        if (biometricGate.consume(token, visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
-                            biometricSignal = null
-                            dispatchTemporary(monitor, original, millis, useDiscovery, true)
-                        }
-                    }, {
-                        if (biometricGate.consume(token, resumed)) {
-                            cancelBiometric()
-                            message = "Biometric authorization cancelled or unavailable."
-                        }
-                    })
-                }
+                review = TemporaryReview(monitor, original, millis, useDiscovery, biometric)
+                confirm = if (biometric) "BIOMETRIC" else TangRecoveryService.TEMPORARY
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) {
-                cancelBiometric()
-                message = "Verified Wi-Fi or strong biometric authorization unavailable."
+                if (preparingMonitor === monitor) {
+                    cancelBiometric()
+                    message = "Verified Wi-Fi unavailable. Review Settings."
+                }
             } finally {
-                preparationJob = null
+                // A cancelled predecessor cannot clear or cancel a replacement job.
+                if (preparingMonitor === monitor) preparationJob = null
             }
         }
     }
@@ -304,10 +346,14 @@ internal fun RecoveryServicePanel() {
         Button(enabled = canStart, onClick = { confirm = TangRecoveryService.AUTOMATIC }, modifier = Modifier.fillMaxWidth()) {
             Text("Automatic")
         }
-        OutlinedButton(enabled = canStart, onClick = { confirm = TangRecoveryService.TEMPORARY }, modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(enabled = canStart, onClick = {
+            duration?.let { prepareTemporary(it, discover, false) }
+        }, modifier = Modifier.fillMaxWidth()) {
             Text("Temporary · ${(duration ?: 0L) / 1000}s")
         }
-        if (Build.VERSION.SDK_INT >= 30) OutlinedButton(enabled = canStart, onClick = { confirm = "BIOMETRIC" }, modifier = Modifier.fillMaxWidth()) {
+        if (Build.VERSION.SDK_INT >= 30) OutlinedButton(enabled = canStart, onClick = {
+            duration?.let { prepareTemporary(it, discover, true) }
+        }, modifier = Modifier.fillMaxWidth()) {
             Text("Biometric · ${(duration ?: 0L) / 1000}s")
         }
         if (Build.VERSION.SDK_INT >= 33) Row(verticalAlignment = Alignment.CenterVertically) {
@@ -315,6 +361,7 @@ internal fun RecoveryServicePanel() {
             Text("Advertise via local DNS-SD on this verified Wi-Fi (optional)")
         }
     }
+    if (preparing && review == null && biometricSignal == null) Text("Checking current Wi-Fi…")
     if (preparing) OutlinedButton(onClick = { cancelBiometric() }) { Text("Cancel authorization") }
     Button(enabled = preparing || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED),
         onClick = { cancelBiometric(); requestRecoveryStop(context) }, modifier = Modifier.fillMaxWidth(),
@@ -339,18 +386,23 @@ internal fun RecoveryServicePanel() {
         Text("Use disposable data and a separately verified fallback. No real disk use.")
     }
     confirm?.let { action ->
-        val millis = duration ?: return@let
-        AlertDialog(onDismissRequest = { confirm = null },
+        val approved = review
+        val automatic = action == TangRecoveryService.AUTOMATIC
+        val millis = if (automatic) duration ?: return@let else approved?.duration ?: return@let
+        AlertDialog(onDismissRequest = { cancelBiometric() },
             title = { Text("Enable test recovery?") },
-            text = { Text(if (action == TangRecoveryService.AUTOMATIC)
+            text = { Text(if (automatic)
                 "Allow recovery on trusted Wi-Fi until stopped, including while locked if Android permits it. Tang does not authenticate individual clients."
-                else "Authorize recovery for at most ${millis / 1000} seconds on the verified trusted Wi-Fi. Network changes and restart revoke the grant.") },
-            confirmButton = { TextButton(enabled = canStart, onClick = {
-                confirm = null
-                if (action == TangRecoveryService.AUTOMATIC) startService(action, millis, discover)
-                else prepareTemporary(millis, discover, action == "BIOMETRIC")
-            }) { Text("Enable test recovery") } },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
+                else "Authorize recovery for at most ${millis / 1000} seconds on this observed Wi-Fi access point:\n\nSSID: ${approved?.link?.profile?.ssid}\nBSSID: ${approved?.link?.profile?.bssid}\n\nThe service must verify that this exact network is trusted and unchanged. Network changes and restart revoke the grant.") },
+            confirmButton = { TextButton(enabled = resumed && idleService() &&
+                (if (automatic) canStart else approved != null && preparingMonitor === approved.monitor),
+                onClick = {
+                    if (automatic) {
+                        confirm = null
+                        startService(action, millis, discover)
+                    } else if (approved != null) approveTemporary(approved)
+                }) { Text("Enable test recovery") } },
+            dismissButton = { TextButton(onClick = { cancelBiometric() }) { Text("Cancel") } })
     }
     message?.let { Text(it) }
 }

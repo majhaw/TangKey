@@ -36,7 +36,7 @@ class DashboardNavigationTest {
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
-            awaitText("RECOVERY MODE")
+            awaitText("Recovery overview")
             awaitText("Keys", true)
             awaitText("Cryptographic identity")
             awaitText("Settings", true)
@@ -44,7 +44,7 @@ class DashboardNavigationTest {
             awaitText("Activity", true)
             awaitText("Recovery activity")
             awaitText("Home", true)
-            awaitText("RECOVERY MODE")
+            awaitText("Recovery overview")
             assertFalse(TangRecoveryService.state.value is TangRecoveryService.State.LISTENING)
         } finally {
             instrumentation.runOnMainSync { activity.finish() }

@@ -24,3 +24,5 @@ Debug and release have different Android package IDs and Keystore/storage bounda
 ## Qualification status
 
 Unqualified development build. Follow the exact-artifact physical campaign only after successful automated qualification and a verified nonproduction signed candidate. Production signing and release require explicit maintainer approval.
+
+For Temporary or Biometric, review the observed SSID/BSSID shown before Enable test recovery. A changed observation is never substituted for the reviewed epoch; only the configured trusted profile is accepted. If the observation is unavailable, review Settings. No authorization is created by opening the review.
