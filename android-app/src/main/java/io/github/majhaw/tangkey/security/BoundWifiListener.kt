@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicReference
  * before closing sockets. A stuck provider can deny later work, not emit late.
  */
 internal class BoundWifiListener internal constructor(
-    private val policy: RecoveryAuthorization,
+    private val policy: ListenerAuthorization,
     internal val binding: RecoveryBinding,
     override val localPort: Int,
     keys: TangKeyOperations,
@@ -205,7 +205,7 @@ internal class BoundWifiListener internal constructor(
             SynchronousQueue<Runnable>(), { work -> Thread(work, "TangKey-bound-crypto").apply { isDaemon = true } },
             ThreadPoolExecutor.AbortPolicy())
 
-        fun open(policy: RecoveryAuthorization, binding: RecoveryBinding, port: Int,
+        fun open(policy: ListenerAuthorization, binding: RecoveryBinding, port: Int,
                  keys: TangKeyOperations, budget: RecoveryBudget,
                  onNativeResult: (Int) -> Unit = {},
                  onRequestFinished: (Boolean) -> Unit = {},

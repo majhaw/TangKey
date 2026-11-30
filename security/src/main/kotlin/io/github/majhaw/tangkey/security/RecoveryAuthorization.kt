@@ -10,16 +10,32 @@ enum class RecoveryMode { DISABLED, AUTOMATIC, TEMPORARY }
 /** First observed termination of a granted temporary capability. Advisory only. */
 enum class TemporaryGrantEnd { EXPIRED, NETWORK_CHANGED, CLOCK_INVALID, REVOKED }
 
+/** The common socket-owner and dispatcher boundary; neither transport may bypass it. */
+interface ListenerAuthorization {
+    fun stop()
+    fun networkChanged()
+    fun openBinding(): RecoveryBinding?
+    fun bindingCurrent(binding: RecoveryBinding): Boolean
+    fun connectionCurrent(binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress): Boolean
+    fun connectionPolicy(binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress): RecoveryPolicy
+}
+
 /** Internal-process listener capability. Not a bearer token or proof of ingress interface. */
 class RecoveryBinding internal constructor(
     val localAddress: Inet4Address,
-    internal val owner: RecoveryAuthorization,
-    internal val link: WifiLink,
-    internal val generation: Long
+    internal val owner: ListenerAuthorization,
+    internal val link: WifiLink?,
+    internal val generation: Long,
+    internal val vpnSession: VpnSessionGate.Session? = null
 ) {
-    val interfaceName: String? get() = link.interfaceName
-    val prefixLength: Int get() = link.subnet.prefixLength
-    val ssid: String get() = link.profile.ssid
+    init {
+        require((link == null) != (vpnSession == null))
+        require(localAddress == (link?.subnet?.localAddress ?: vpnSession?.evidence?.endpoint?.localAddress))
+    }
+    val interfaceName: String? get() = link?.interfaceName ?: vpnSession?.evidence?.endpoint?.interfaceName
+    val prefixLength: Int get() = link?.subnet?.prefixLength ?: requireNotNull(vpnSession).evidence.endpoint.prefixLength
+    val ssid: String? get() = link?.profile?.ssid
+    val vpnClients: Set<Inet4Address>? get() = vpnSession?.profile?.clients
 }
 
 /**
@@ -35,7 +51,7 @@ class RecoveryBinding internal constructor(
 class RecoveryAuthorization(
     private val elapsedMillis: () -> Long,
     private val networkProbe: () -> WifiLink?
-) : RecoveryPolicy {
+) : RecoveryPolicy, ListenerAuthorization {
     private var mode = RecoveryMode.DISABLED
     private var config: TrustConfiguration? = null
     private var observed: WifiLink? = null
@@ -68,13 +84,13 @@ class RecoveryAuthorization(
     }
 
     /** Call for all network/permission changes, even if the next snapshot looks identical. */
-    @Synchronized fun networkChanged() {
+    @Synchronized override fun networkChanged() {
         observed = null
         invalidate(TemporaryGrantEnd.NETWORK_CHANGED)
     }
 
     /** Emergency stop clears all outstanding permits and requires explicit mode selection again. */
-    @Synchronized fun stop() {
+    @Synchronized override fun stop() {
         invalidate()
         mode = RecoveryMode.DISABLED
     }
@@ -151,7 +167,7 @@ class RecoveryAuthorization(
      * The transport must close stale listeners and their children; never reuse a
      * binding across policy or network generations, even at the same address.
      */
-    @Synchronized fun openBinding(): RecoveryBinding? {
+    @Synchronized override fun openBinding(): RecoveryBinding? {
         val link = activeLink() ?: return null
         return RecoveryBinding(link.subnet.localAddress, this, link, generation)
     }
@@ -162,14 +178,14 @@ class RecoveryAuthorization(
         return link.takeIf { generation == binding.generation && it == binding.link }
     }
 
-    @Synchronized fun bindingCurrent(binding: RecoveryBinding): Boolean =
+    @Synchronized override fun bindingCurrent(binding: RecoveryBinding): Boolean =
         matchingLink(binding) != null
 
     /**
      * Both addresses must be obtained from the accepted socket, never HTTP metadata.
      * Also use this check for advertisement dispatch and before committing its response.
      */
-    @Synchronized fun connectionCurrent(
+    @Synchronized override fun connectionCurrent(
         binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress
     ): Boolean {
         if (actualLocal != binding.localAddress) return false
@@ -187,7 +203,7 @@ class RecoveryAuthorization(
      * capability to a newer generation. The transport still owns socket lifecycle,
      * ingress/interface qualification and final synchronous response emission.
      */
-    fun connectionPolicy(
+    override fun connectionPolicy(
         binding: RecoveryBinding, actualLocal: InetAddress, actualPeer: InetAddress
     ): RecoveryPolicy = object : RecoveryPolicy {
         override fun authorize(peer: InetAddress): Long? =
