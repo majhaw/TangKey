@@ -69,16 +69,16 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         override fun onUnavailable() = recordWitness { continuity.unavailable() }
     }
 
-    private fun startContinuity() {
+    private fun startContinuity(): Boolean =
         try {
             // Clear implicit NOT_VPN, TRUSTED, NOT_RESTRICTED constraints.
             // Observe only applicable VPNs; no requestNetwork, no binding,
             // no other-UID visibility, no INTERNET/VALIDATED requirement.
             connectivity.registerNetworkCallback(vpnContinuityRequest(), continuityCallback)
             continuityRegistered = true
-        } catch (_: Exception) { continuity.unavailable() }
-          catch (_: LinkageError) { continuity.unavailable() }
-    }
+            true
+        } catch (_: Exception) { continuity.unavailable(); false }
+          catch (_: LinkageError) { continuity.unavailable(); false }
     private val firstEnd = AtomicReference<VpnObservationEnd?>(null)
     fun observationEnd(): VpnObservationEnd? = firstEnd.get()
     private fun note(reason: VpnObservationEnd) { firstEnd.compareAndSet(null, reason) }
@@ -136,6 +136,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             update(network, VpnObservationEnd.LINK_CHANGED) { it.copy(link = LinkSnapshot.from(properties)) }
         override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
             update(network, VpnObservationEnd.BLOCKED_CHANGED) { it.copy(blocked = blocked) }
+        override fun onUnavailable() = defaultUnavailable()
     }
 
     @Synchronized fun start(): Boolean {
@@ -148,10 +149,15 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         }
         if (registered) return true
         return try {
-            startContinuity()
-            connectivity.registerDefaultNetworkCallback(callback)
-            registered = true
-            true
+            if (!startContinuity()) {
+                note(VpnObservationEnd.WITNESS_UNAVAILABLE)
+                close()
+                false
+            } else {
+                connectivity.registerDefaultNetworkCallback(callback)
+                registered = true
+                true
+            }
         } catch (_: Exception) {
             close()
             false
@@ -159,6 +165,14 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             close()
             false
         }
+    }
+
+    // Default callbacks normally have no request timeout. If the framework
+    // nevertheless reports unavailability, do not retain a stale observation.
+    @Synchronized private fun defaultUnavailable() {
+        if (closed) return
+        note(VpnObservationEnd.CALLBACK_UNAVAILABLE)
+        close()
     }
 
     @Synchronized private fun available(network: Network) {
