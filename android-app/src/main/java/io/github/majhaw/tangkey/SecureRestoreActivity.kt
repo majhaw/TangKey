@@ -80,6 +80,7 @@ class SecureRestoreActivity : Activity() {
     private val workflow by lazy { BackupWorkflow.forContext(applicationContext) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         // API 29 has activity-level capture control but no public View setter.

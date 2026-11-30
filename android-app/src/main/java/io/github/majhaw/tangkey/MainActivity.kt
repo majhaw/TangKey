@@ -11,6 +11,16 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -32,9 +42,9 @@ private val Light = lightColorScheme(
 )
 
 @Composable
-internal fun TangKeyTheme(content: @Composable () -> Unit) {
+internal fun TangKeyTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) Dark else Light,
+        colorScheme = if (dark) Dark else Light,
         shapes = Shapes(small = RoundedCornerShape(10.dp), medium = RoundedCornerShape(16.dp),
             large = RoundedCornerShape(22.dp)),
         content = content
@@ -43,7 +53,35 @@ internal fun TangKeyTheme(content: @Composable () -> Unit) {
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        setContent { TangKeyTheme { VariantDiagnostics() } }
+        setContent {
+            var appearance by remember { mutableStateOf(AppearancePreferences.read(applicationContext)) }
+            var saving by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
+            val dark = appearance.isDark(isSystemInDarkTheme())
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
+            }
+            TangKeyTheme(dark) {
+                VariantDiagnostics(appearance) { next ->
+                    if (!saving && next != appearance) {
+                        saving = true
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                AppearancePreferences.save(applicationContext, next)
+                            }
+                            if (saved) appearance = next
+                            else android.widget.Toast.makeText(this@MainActivity,
+                                "Appearance could not be saved.", android.widget.Toast.LENGTH_SHORT).show()
+                            saving = false
+                        }
+                    }
+                }
+            }
+        }
     }
 }

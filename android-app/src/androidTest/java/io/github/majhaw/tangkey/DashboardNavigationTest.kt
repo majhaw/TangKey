@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Rule
@@ -47,6 +48,42 @@ class DashboardNavigationTest {
         navigate("Settings", "Network readiness")
         navigate("Activity", "Recovery activity")
         navigate("Home", "Recovery overview")
+    }
+
+    @Test fun guideCategoryReturnsWithAndroidBack() {
+        compose.onNodeWithText("Setup guide").performClick()
+        compose.onNodeWithText("Manage keys").performScrollTo().performClick()
+        compose.onNodeWithText("Keys").assertIsSelected()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.onNodeWithText("Configure network").performScrollTo().performClick()
+        compose.onNodeWithText("Settings").assertIsSelected()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.onNodeWithText("Close").performClick()
+        assertRecoveryInactive()
+    }
+
+    @Test fun appearanceSelectionPersistsWithoutChangingRecovery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val original = AppearancePreferences.read(context)
+        try {
+            compose.onNodeWithText("Settings").performClick()
+            for (mode in listOf(AppearanceMode.DARK, AppearanceMode.LIGHT, AppearanceMode.SYSTEM)) {
+                compose.onNodeWithText(mode.label).performScrollTo().performClick()
+                compose.waitUntil(5_000) { AppearancePreferences.read(context) == mode }
+                compose.onNodeWithText(mode.label).assertIsSelected()
+                assertRecoveryInactive()
+            }
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithText("System").performScrollTo().assertIsSelected()
+            assertFalse(AppearanceMode.LIGHT.isDark(true))
+            assertTrue(AppearanceMode.DARK.isDark(false))
+            assertTrue(AppearanceMode.SYSTEM.isDark(true))
+            assertFalse(AppearanceMode.SYSTEM.isDark(false))
+        } finally {
+            assertTrue(AppearancePreferences.save(context, original))
+        }
     }
 
     @Test fun secureIdentityActivitiesProtectWindowWithoutMutation() {

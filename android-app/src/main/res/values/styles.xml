@@ -8,4 +8,20 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
+    <style name="TangKeyPlatformLight" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">#F3F6F8</item>
+        <item name="android:colorAccent">#126B48</item>
+        <item name="android:statusBarColor">#F3F6F8</item>
+        <item name="android:navigationBarColor">#F3F6F8</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="TangKeyPlatformDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#11171F</item>
+        <item name="android:colorAccent">#79DFB2</item>
+        <item name="android:statusBarColor">#11171F</item>
+        <item name="android:navigationBarColor">#11171F</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
 </resources>
