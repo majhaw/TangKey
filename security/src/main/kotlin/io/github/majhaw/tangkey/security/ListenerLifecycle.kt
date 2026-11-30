@@ -12,6 +12,8 @@ interface ManagedRecoveryListener : AutoCloseable {
     val localPort: Int
     /** Native termination must not leave a stale LISTENING state. */
     fun healthy(): Boolean = true
+    /** Consult only after close returns successfully; hard failure is not revocation. */
+    fun failedAfterClose(): Boolean = false
     override fun close()
 }
 
@@ -66,12 +68,15 @@ class ListenerLifecycle(
         if (current != null) {
             if (policy.bindingCurrent(current.binding)) {
                 val healthy = try { current.listener.healthy() } catch (_: Exception) { false }
-                if (healthy) return ListenerState.LISTENING
-                fail()
-                closeActive()
-                return state
-            }
-            if (!closeActive()) return state
+                if (healthy && policy.bindingCurrent(current.binding)) return ListenerState.LISTENING
+                if (!closeActive()) return state
+                // Recheck after confirmed closure: a concurrent revocation can
+                // explain clean termination, but not an unchanged capability.
+                if (policy.bindingCurrent(current.binding)) {
+                    fail()
+                    return state
+                }
+            } else if (!closeActive()) return state
         }
         val binding = policy.openBinding()
         if (binding == null) {
@@ -129,7 +134,10 @@ class ListenerLifecycle(
         return try {
             current.listener.close()
             active = null
-            true
+            if (current.listener.failedAfterClose()) {
+                fail()
+                false
+            } else true
         } catch (_: Exception) {
             fail()
             false

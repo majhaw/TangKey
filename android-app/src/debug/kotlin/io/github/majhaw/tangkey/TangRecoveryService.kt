@@ -86,6 +86,7 @@ internal class TangRecoveryService : Service() {
         started = true
         mutableOutcome.value = null
         val mode = if (action == AUTOMATIC) RecoveryMode.AUTOMATIC else RecoveryMode.TEMPORARY
+        val biometric = action == TEMPORARY && intent?.getBooleanExtra(BIOMETRIC, false) == true
         val duration = intent?.getLongExtra(DURATION, 0L) ?: 0L
         val discover = intent?.getBooleanExtra(DISCOVERY, false) == true
         if (mode == RecoveryMode.TEMPORARY &&
@@ -111,7 +112,7 @@ internal class TangRecoveryService : Service() {
             return START_NOT_STICKY
         }
         try {
-            executor.execute { runService(mode, duration, discover) }
+            executor.execute { runService(mode, duration, discover, biometric) }
         } catch (_: Exception) {
             complete(RecoveryOutcome(RecoveryStopReason.INTERNAL_FAILURE))
         }
@@ -122,7 +123,7 @@ internal class TangRecoveryService : Service() {
         mutableState.update { old -> if (!stopRequested.get() && old != State.STOPPING) value else old }
     }
 
-    private fun runService(mode: RecoveryMode, duration: Long, discover: Boolean) {
+    private fun runService(mode: RecoveryMode, duration: Long, discover: Boolean, biometric: Boolean) {
         var lease: RecoveryServiceInterlock.Lease? = null
         var monitor: AndroidNetworkMonitor? = null
         var lifecycle: ListenerLifecycle? = null
@@ -218,8 +219,14 @@ internal class TangRecoveryService : Service() {
                                 } catch (_: Exception) { }
                             }
                         }
+                        val deadline = policy.temporaryDeadlineMillis()
+                        if (!local.isListening() || !policy.bindingCurrent(local.binding)) {
+                            publish(State.WAITING)
+                            status = controller.reconcile()
+                            continue
+                        }
                         publish(State.LISTENING("http://" + local.localAddress.hostAddress + ":" +
-                            local.localPort, initial.identity.signingKid, mode))
+                            local.localPort, initial.identity.signingKid, mode, deadline, biometric))
                     }
                     ListenerState.WAITING_FOR_AUTHORIZATION -> {
                         discovery?.close()
@@ -292,6 +299,7 @@ internal class TangRecoveryService : Service() {
         if (!ownsState || !destroyed) return
         ownsState = false
         mutableOutcome.value = result
+        RecoveryActivity.record(result)
         mutableState.value = if (result.reason.failed) State.FAILED else State.STOPPED
     }
 
@@ -328,7 +336,8 @@ internal class TangRecoveryService : Service() {
         data object STOPPED : State
         data object STARTING : State
         data object WAITING : State
-        data class LISTENING(val url: String, val signingKid: String, val mode: RecoveryMode) : State
+        data class LISTENING(val url: String, val signingKid: String, val mode: RecoveryMode,
+                             val deadlineMillis: Long? = null, val biometric: Boolean = false) : State
         data object STOPPING : State
         data object FAILED : State
     }
@@ -339,6 +348,7 @@ internal class TangRecoveryService : Service() {
         const val STOP = "io.github.majhaw.tangkey.debug.RECOVERY_STOP"
         const val DURATION = "duration_ms"
         const val DISCOVERY = "discovery"
+        const val BIOMETRIC = "biometric_display"
         private const val CHANNEL = "tangkey-recovery"
         private const val NOTIFICATION_ID = 9091
         private val mutableState = MutableStateFlow<State>(State.STOPPED)

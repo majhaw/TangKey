@@ -1,33 +1,47 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey
 
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import android.content.ClipData
+import android.content.ClipboardManager
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import io.github.majhaw.tangkey.security.DebugActivityJournal
 
 @Composable
 internal fun ActivityJournalPanel() {
+    val context = LocalContext.current
+    val events by RecoveryActivity.events.collectAsState()
     val journal = DebugActivityJournal.journal
-    val events by journal.events.collectAsState()
+    val actions by journal.events.collectAsState()
     var expanded by remember { mutableStateOf(false) }
-    Text("Local activity", style = MaterialTheme.typography.titleLarge)
-    Text("Debug history: at most 64 completed UI actions, in memory only. No network identifiers or key material. Not a security audit log.")
-    if (events.isEmpty()) Text("No recent activity.")
-    for (event in if (expanded) events else events.take(12)) {
-        Text("+${event.elapsedSeconds}s  ${event.kind.name}: ${event.outcome.name}",
-            style = MaterialTheme.typography.bodySmall)
+    var message by remember { mutableStateOf<String?>(null) }
+    Text("Recovery activity", style = MaterialTheme.typography.titleLarge)
+    Text("Local volatile history. No network identifiers or credentials. Not a security audit log.")
+    if (events.isEmpty()) Text("No completed recovery sessions.")
+    for (entry in if (expanded) events else events.take(12))
+        Text("+${entry.elapsedSeconds}s · ${entry.reason.name}" +
+            (entry.nativeCode?.let { " · native=$it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+    if (events.size > 12) TextButton(onClick = { expanded = !expanded }) {
+        Text(if (expanded) "Show latest 12" else "Show all recovery activity")
     }
-    if (events.size > 12) Button(onClick = { expanded = !expanded }) {
-        Text(if (expanded) "Show latest 12" else "Show all activity")
-    }
-    Button(enabled = events.isNotEmpty(), onClick = { journal.clear(); expanded = false }) {
-        Text("Clear local activity")
-    }
+    Text("Local actions", style = MaterialTheme.typography.titleMedium)
+    for (event in actions.take(12))
+        Text("+${event.elapsedSeconds}s · ${event.kind.name}: ${event.outcome.name}", style = MaterialTheme.typography.bodySmall)
+    OutlinedButton(enabled = events.isNotEmpty() || actions.isNotEmpty(), onClick = {
+        val report = buildString {
+            appendLine("TangKey sanitized local diagnostic")
+            events.forEach { appendLine("+${it.elapsedSeconds}s ${it.reason.name} native=${it.nativeCode ?: "none"}") }
+            actions.forEach { appendLine("+${it.elapsedSeconds}s ${it.kind.name} ${it.outcome.name}") }
+        }
+        try {
+            context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                ClipData.newPlainText("TangKey diagnostic", report))
+            message = "Sanitized report copied."
+        } catch (_: Exception) { message = "Clipboard unavailable." }
+    }) { Text("Copy diagnostic report") }
+    TextButton(enabled = events.isNotEmpty() || actions.isNotEmpty(), onClick = {
+        RecoveryActivity.clear(); journal.clear(); expanded = false; message = null
+    }) { Text("Clear local activity") }
+    message?.let { Text(it) }
 }

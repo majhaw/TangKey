@@ -112,6 +112,10 @@ class RecoveryAuthorization(
     /** Does not refresh or extend authorization; preserves the first observed end. */
     @Synchronized fun temporaryGrantEnd(): TemporaryGrantEnd? = grantEnd
 
+    /** Advisory monotonic deadline for display; never a permission or renewal. */
+    @Synchronized fun temporaryDeadlineMillis(): Long? =
+        grant?.let { if (it.started <= Long.MAX_VALUE - it.duration) it.started + it.duration else null }
+
     /** Address is advisory for the future transport; never substitute a wildcard. */
     @Synchronized fun bindingAddress(): Inet4Address? {
         val link = refresh() ?: return null

@@ -34,7 +34,7 @@ internal object StrongBiometricPrompt {
             BiometricManager.BIOMETRIC_SUCCESS)
         BiometricPrompt.Builder(activity)
             .setTitle("Authorize temporary Tang recovery")
-            .setSubtitle("Maximum five minutes on the current trusted Wi-Fi")
+            .setSubtitle("Bounded recovery on the verified trusted Wi-Fi")
             .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
             .setConfirmationRequired(true)
             .setNegativeButton("Cancel", activity.mainExecutor) { _, _ -> failure() }

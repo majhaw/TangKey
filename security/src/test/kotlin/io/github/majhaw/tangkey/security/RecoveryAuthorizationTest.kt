@@ -119,6 +119,18 @@ class RecoveryAuthorizationTest {
         assertNull(policy.authorize(peer))
     }
 
+    @Test fun displayDeadlineNeverExtendsOrResurrectsGrant() {
+        temporary()
+        assertTrue(policy.grantTemporary(1000))
+        assertEquals(1100L, policy.temporaryDeadlineMillis())
+        time += 999
+        assertEquals(1100L, policy.temporaryDeadlineMillis())
+        time++
+        assertNull(policy.authorize(peer))
+        assertNull(policy.temporaryDeadlineMillis())
+        assertEquals(TemporaryGrantEnd.EXPIRED, policy.temporaryGrantEnd())
+    }
+
     @Test fun terminationReasonIsStickyUntilNewGrant() {
         temporary()
         assertTrue(policy.grantTemporary(1000))

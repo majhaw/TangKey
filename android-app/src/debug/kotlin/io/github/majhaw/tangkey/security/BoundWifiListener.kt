@@ -176,6 +176,7 @@ internal class BoundWifiListener internal constructor(
 
     /** True only while the exact native listener is alive and not revoked. */
     override fun healthy(): Boolean = isListening()
+    override fun failedAfterClose(): Boolean = result.get() != 0
 
     fun isListening(): Boolean = listening.get() && !cancelled.get() && io.isAlive
 

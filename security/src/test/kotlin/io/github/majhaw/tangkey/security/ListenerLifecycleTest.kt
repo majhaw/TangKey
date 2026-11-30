@@ -148,6 +148,42 @@ class ListenerLifecycleTest {
         assertNull(policy.openBinding())
     }
 
+    @Test fun revocationDuringHealthCheckWithCleanClosureWaits() {
+        auto()
+        val controller = ListenerLifecycle(policy) { binding, port ->
+            object : ManagedRecoveryListener {
+                override val localAddress = binding.localAddress
+                override val localPort = port
+                override fun healthy(): Boolean {
+                    network = null
+                    return false
+                }
+                override fun close() { events += "close" }
+            }
+        }
+        assertEquals(ListenerState.LISTENING, controller.start(9090))
+        assertEquals(ListenerState.WAITING_FOR_AUTHORIZATION, controller.reconcile())
+        assertEquals(listOf("close"), events)
+    }
+
+    @Test fun hardNativeFailureAfterNetworkLossRemainsTerminal() {
+        auto()
+        val controller = ListenerLifecycle(policy) { binding, port ->
+            object : ManagedRecoveryListener {
+                override val localAddress = binding.localAddress
+                override val localPort = port
+                override fun close() {}
+                override fun failedAfterClose() = true
+            }
+        }
+        assertEquals(ListenerState.LISTENING, controller.start(9090))
+        network = null
+        assertEquals(ListenerState.FAILED, controller.reconcile())
+        network = link
+        assertEquals(ListenerState.FAILED, controller.reconcile())
+        assertNull(policy.openBinding())
+    }
+
     @Test fun bindFailureIsTerminal() {
         auto()
         failOpen = true

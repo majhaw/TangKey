@@ -2,27 +2,108 @@
 package io.github.majhaw.tangkey
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.CancellationSignal
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.Checkbox
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import io.github.majhaw.tangkey.security.IdentityPanelActions
+import io.github.majhaw.tangkey.security.IdentityState
+import io.github.majhaw.tangkey.security.RecoveryMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+internal fun requestRecoveryStop(context: Context) {
+    val stop = Intent(context, TangRecoveryService::class.java).setAction(TangRecoveryService.STOP)
+    try { context.startService(stop) }
+    catch (_: Exception) { context.stopService(stop) }
+}
+
+internal object RecoveryOptions {
+    fun duration(context: Context): Long = try {
+        context.getSharedPreferences("recovery_options", Context.MODE_PRIVATE)
+            .getLong("duration_ms", 300_000L).takeIf { it in 1000L..900_000L } ?: 300_000L
+    } catch (_: Exception) { 300_000L }
+
+    fun saveDuration(context: Context, seconds: Long): Boolean {
+        if (seconds !in 1L..900L) return false
+        return try {
+            context.getSharedPreferences("recovery_options", Context.MODE_PRIVATE)
+                .edit().putLong("duration_ms", seconds * 1000).commit() &&
+                duration(context) == seconds * 1000
+        } catch (_: Exception) { false }
+    }
+}
+
+@Composable
+internal fun RecoveryOptionsPanel() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by TangRecoveryService.state.collectAsState()
+    val editable = state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED
+    var duration by remember { mutableStateOf("") }
+    var boot by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        message = if (it) "Notifications allowed." else "Recovery requires notifications."
+    }
+    LaunchedEffect(context) {
+        val values = withContext(Dispatchers.IO) { RecoveryOptions.duration(context) to BootRecoveryOptions.enabled(context) }
+        duration = (values.first / 1000).toString()
+        boot = values.second
+        busy = false
+    }
+    Text("Recovery options", style = MaterialTheme.typography.titleLarge)
+    Text("Trusted Wi-Fi is mandatory. Android may limit operation while locked or after reboot.")
+    OutlinedTextField(duration, { if (it.length <= 3 && it.all(Char::isDigit)) duration = it },
+        enabled = editable && !busy, label = { Text("Temporary duration (1–900 seconds)") }, singleLine = true)
+    Button(enabled = editable && !busy && duration.toLongOrNull()?.let { it in 1L..900L } == true, onClick = {
+        val seconds = duration.toLongOrNull() ?: return@Button
+        busy = true
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) { RecoveryOptions.saveDuration(context, seconds) }
+            busy = false
+            message = if (saved) "Duration saved for the next explicit grant." else "Duration could not be saved."
+        }
+    }) { Text("Save duration") }
+    if (Build.VERSION.SDK_INT >= 33) OutlinedButton(onClick = {
+        try { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+        catch (_: Exception) { message = "Notification permission request unavailable." }
+    }) { Text("Allow recovery notifications") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = boot, enabled = editable && !busy, onCheckedChange = { value ->
+            busy = true
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) { BootRecoveryOptions.save(context, value) }
+                boot = withContext(Dispatchers.IO) { BootRecoveryOptions.enabled(context) }
+                busy = false
+                if (!saved) message = "Boot preference could not be saved."
+            }
+        })
+        Text(if (Build.VERSION.SDK_INT == 29)
+            "Attempt automatic recovery after reboot and first unlock (Android restrictions apply)"
+            else "Show a restart reminder after reboot")
+    }
+    message?.let { Text(it) }
+}
 
 @Composable
 internal fun RecoveryServicePanel() {
@@ -30,36 +111,44 @@ internal fun RecoveryServicePanel() {
     val activity = context as? ComponentActivity
     val state by TangRecoveryService.state.collectAsState()
     val outcome by TangRecoveryService.lastOutcome.collectAsState()
-    var resumed by remember { mutableStateOf(false) }
+    var resumed by remember { mutableStateOf(activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
     val biometricGate = remember { BiometricGrantGate() }
     var biometricSignal by remember { mutableStateOf<CancellationSignal?>(null) }
     var discover by remember { mutableStateOf(false) }
-    var bootEnabled by remember { mutableStateOf(false) }
-    var bootBusy by remember { mutableStateOf(true) }
-    LaunchedEffect(context) {
-        bootEnabled = withContext(Dispatchers.IO) { BootRecoveryOptions.enabled(context) }
-        bootBusy = false
+    var duration by remember { mutableStateOf<Long?>(null) }
+    var identity by remember { mutableStateOf<IdentityState?>(null) }
+    var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(resumed, state) {
+        if (resumed) {
+            duration = withContext(Dispatchers.IO) { RecoveryOptions.duration(context) }
+            if (state !is TangRecoveryService.State.LISTENING) {
+                identity = withContext(Dispatchers.IO) { IdentityPanelActions.forContext(context.applicationContext).refresh() }
+            }
+        }
+    }
+    LaunchedEffect(resumed, state) {
+        if (resumed && state is TangRecoveryService.State.LISTENING) while (true) {
+            now = SystemClock.elapsedRealtime()
+            delay(200)
+        }
     }
     fun cancelBiometric() {
         biometricGate.cancel()
         biometricSignal?.cancel()
         biometricSignal = null
     }
-    fun startService(action: String) {
+    fun startService(action: String, millis: Long, useDiscovery: Boolean, biometric: Boolean = false) {
         if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) return
         try {
-            // A visible activity can start a regular service; the service must promote
-            // successfully before dispatching the recovery worker. A refused start
-            // must not leave Android waiting for a mandatory foreground promotion.
             context.startService(Intent(context, TangRecoveryService::class.java)
-                .setAction(action).putExtra(TangRecoveryService.DURATION, 300_000L)
-                .putExtra(TangRecoveryService.DISCOVERY, discover))
+                .setAction(action).putExtra(TangRecoveryService.DURATION, millis)
+                .putExtra(TangRecoveryService.DISCOVERY, useDiscovery)
+                .putExtra(TangRecoveryService.BIOMETRIC, biometric))
         } catch (_: Exception) { message = "Android denied foreground service startup." }
     }
-    fun biometricStart() {
+    fun biometricStart(millis: Long, useDiscovery: Boolean) {
         if (Build.VERSION.SDK_INT < 30 || activity == null || !resumed) return
         cancelBiometric()
         val token = biometricGate.begin()
@@ -69,7 +158,7 @@ internal fun RecoveryServicePanel() {
             StrongBiometricPrompt.authenticate(activity, signal, {
                 if (biometricGate.consume(token, activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
                     biometricSignal = null
-                    startService(TangRecoveryService.TEMPORARY)
+                    startService(TangRecoveryService.TEMPORARY, millis, useDiscovery, true)
                 }
             }, {
                 if (biometricGate.consume(token, resumed)) {
@@ -82,9 +171,6 @@ internal fun RecoveryServicePanel() {
             message = "Strong biometric authentication is unavailable."
         }
     }
-    val permissions = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        message = if (granted) "Notifications allowed." else "Notification permission is required to start recovery."
-    }
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) resumed = true
@@ -93,75 +179,91 @@ internal fun RecoveryServicePanel() {
         activity?.lifecycle?.addObserver(observer)
         onDispose { cancelBiometric(); activity?.lifecycle?.removeObserver(observer) }
     }
-    val canStart = resumed && biometricSignal == null && (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
-    Text("Tang recovery service", style = MaterialTheme.typography.titleLarge)
-    Text("Experimental LAN recovery for disposable test data only. Never expose to the Internet or bind a real disk. Stop the service before changing identity or network settings.")
-    Text(when (val current = state) {
-        TangRecoveryService.State.STOPPED -> outcome?.detail ?: "Recovery disabled"
-        TangRecoveryService.State.STARTING -> "Starting and checking prerequisites"
-        TangRecoveryService.State.WAITING -> "Waiting for an authorized Wi-Fi network — no listener"
-        TangRecoveryService.State.STOPPING -> "Revoking and closing connections"
-        TangRecoveryService.State.FAILED -> outcome?.detail ?: "Recovery failed"
-        is TangRecoveryService.State.LISTENING -> "Listening on " + current.url + " (" + current.mode + ")"
-    })
-    if (Build.VERSION.SDK_INT >= 33) {
-        Button(enabled = resumed, onClick = {
-            permissions.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }) { Text("Allow recovery notifications") }
-    }
-    if (Build.VERSION.SDK_INT >= 33) Row {
-        Checkbox(checked = discover, enabled = canStart, onCheckedChange = { discover = it })
-        Text("Advertise via local DNS-SD on this verified Wi-Fi (optional)")
-    }
-    Row {
-        Checkbox(checked = bootEnabled, enabled = resumed && !bootBusy, onCheckedChange = { enabled ->
-            bootBusy = true
-            scope.launch {
-                val saved = withContext(Dispatchers.IO) { BootRecoveryOptions.save(context, enabled) }
-                bootEnabled = withContext(Dispatchers.IO) { BootRecoveryOptions.enabled(context) }
-                bootBusy = false
-                if (!saved) message = "Boot preference could not be saved."
-            }
+    val listening = state as? TangRecoveryService.State.LISTENING
+    val canStart = resumed && duration != null && biometricSignal == null &&
+        (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
+    val remaining = listening?.deadlineMillis?.let { ((it - now).coerceAtLeast(0) + 999) / 1000 }
+    val available = listening != null && remaining != 0L
+    DashboardCard {
+        Text(when (state) {
+            TangRecoveryService.State.STOPPED -> "Server disabled"
+            TangRecoveryService.State.STARTING -> "Starting server"
+            TangRecoveryService.State.WAITING -> "Waiting for trusted Wi-Fi"
+            TangRecoveryService.State.STOPPING -> "Stopping server"
+            TangRecoveryService.State.FAILED -> "Recovery unavailable"
+            is TangRecoveryService.State.LISTENING -> if (available) "Server active" else "Authorization ended"
+        }, style = MaterialTheme.typography.titleLarge,
+            color = if (available) MaterialTheme.colorScheme.primary else if (state == TangRecoveryService.State.FAILED)
+                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
+        if (available && listening != null) {
+            Text(listening.url, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+            Text("Verified trusted Wi-Fi · exact interface")
+            Text(if (listening.biometric) "Biometric" else if (listening.mode == RecoveryMode.TEMPORARY) "Temporary" else "Automatic")
+            remaining?.let { Text("${it / 60}:${(it % 60).toString().padStart(2, '0')} remaining") }
+        } else if (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED) {
+            outcome?.let { Text(it.detail) }
+        }
+        HorizontalDivider()
+        Text("Cryptographic identity: " + when {
+            available -> "Available"
+            identity is IdentityState.Ready -> "Available (last local check)"
+            identity == IdentityState.Uninitialized -> "Not initialized"
+            identity == IdentityState.Unavailable -> "Unavailable"
+            else -> "Not checked"
         })
-        Text(if (Build.VERSION.SDK_INT == 29)
-            "Automatically start trusted-Wi-Fi automatic mode after reboot and first unlock"
-            else "Show a restart reminder after reboot (Android requires a visible start)")
+        Text("Disposable test data only. Never expose to the Internet or bind a real disk.",
+            style = MaterialTheme.typography.bodySmall)
     }
-    Button(enabled = canStart, onClick = { confirm = TangRecoveryService.AUTOMATIC }) {
-        Text("Start automatic recovery")
+    Text("RECOVERY MODE", style = MaterialTheme.typography.labelLarge)
+    DashboardCard {
+        Button(enabled = canStart, onClick = { confirm = TangRecoveryService.AUTOMATIC }, modifier = Modifier.fillMaxWidth()) {
+            Text("Automatic")
+        }
+        OutlinedButton(enabled = canStart, onClick = { confirm = TangRecoveryService.TEMPORARY }, modifier = Modifier.fillMaxWidth()) {
+            Text("Temporary · ${(duration ?: 0L) / 1000}s")
+        }
+        if (Build.VERSION.SDK_INT >= 30) OutlinedButton(enabled = canStart, onClick = { confirm = "BIOMETRIC" }, modifier = Modifier.fillMaxWidth()) {
+            Text("Biometric · ${(duration ?: 0L) / 1000}s")
+        }
+        if (Build.VERSION.SDK_INT >= 33) Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = discover, enabled = canStart, onCheckedChange = { discover = it })
+            Text("Advertise via local DNS-SD on this verified Wi-Fi (optional)")
+        }
     }
-    Button(enabled = canStart, onClick = { confirm = TangRecoveryService.TEMPORARY }) {
-        Text("Start temporary recovery (5 minutes)")
-    }
-    if (Build.VERSION.SDK_INT >= 30) Button(enabled = canStart && biometricSignal == null,
-        onClick = { confirm = "BIOMETRIC" }) { Text("Start biometric recovery (5 minutes)") }
-    Button(enabled = state != TangRecoveryService.State.STOPPED, onClick = {
-        val stop = Intent(context, TangRecoveryService::class.java).setAction(TangRecoveryService.STOP)
-        try { context.startService(stop) }
-        catch (_: Exception) { context.stopService(stop) }
-    }) { Text("Stop recovery immediately") }
-    (state as? TangRecoveryService.State.LISTENING)?.let { current ->
-        val configuration = "{\"url\":\"" + current.url + "\",\"thp\":\"" + current.signingKid + "\"}"
-        Text("Pinned Clevis configuration (disposable test only)")
-        SelectionContainer { Text("clevis encrypt tang '" + configuration + "'") }
-        Text("LUKS binding requires a separately verified fallback passphrase and a disposable test device. No real disk use.")
-        SelectionContainer { Text("clevis luks bind -d <TEST_DEVICE> tang '" + configuration + "'") }
+    Button(enabled = state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED,
+        onClick = { requestRecoveryStop(context) }, modifier = Modifier.fillMaxWidth(),
+        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
+            contentColor = MaterialTheme.colorScheme.onError)) { Text("Stop server immediately") }
+    if (available && listening != null) DashboardCard {
+        val configuration = "{\"url\":\"" + listening.url + "\",\"thp\":\"" + listening.signingKid + "\"}"
+        val command = "clevis encrypt tang '" + configuration + "'"
+        Text("Pinned Clevis configuration", style = MaterialTheme.typography.titleMedium)
+        SelectionContainer { Text(command) }
+        OutlinedButton(onClick = {
+            // Read the current published snapshot, not an old composed command.
+            if (TangRecoveryService.state.value == listening &&
+                (listening.deadlineMillis?.let { SystemClock.elapsedRealtime() < it } != false)) {
+                try {
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
+                        ClipData.newPlainText("TangKey pinned Clevis command", command))
+                    message = "Command copied. Keep a tested fallback passphrase."
+                } catch (_: Exception) { message = "Clipboard unavailable." }
+            }
+        }) { Text("Copy Clevis command") }
+        Text("Use disposable data and a separately verified fallback. No real disk use.")
     }
     confirm?.let { action ->
-        AlertDialog(
-            onDismissRequest = { confirm = null },
-            title = { Text("Enable experimental network recovery?") },
+        val millis = duration ?: return@let
+        AlertDialog(onDismissRequest = { confirm = null },
+            title = { Text("Enable test recovery?") },
             text = { Text(if (action == TangRecoveryService.AUTOMATIC)
-                "Recovery will be available on trusted Wi-Fi until stopped, including while the screen is locked if Android permits it. Standard Tang does not authenticate individual clients."
-                else "Authorize recovery for at most five minutes on the current verified trusted Wi-Fi. Network changes and restart revoke the grant.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirm = null
-                    if (action == "BIOMETRIC") biometricStart() else startService(action)
-                }) { Text("Enable test recovery") }
-            },
-            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } }
-        )
+                "Allow recovery on trusted Wi-Fi until stopped, including while locked if Android permits it. Tang does not authenticate individual clients."
+                else "Authorize recovery for at most ${millis / 1000} seconds on the verified trusted Wi-Fi. Network changes and restart revoke the grant.") },
+            confirmButton = { TextButton(enabled = canStart, onClick = {
+                confirm = null
+                if (action == "BIOMETRIC") biometricStart(millis, discover) else startService(action, millis, discover)
+            }) { Text("Enable test recovery") } },
+            dismissButton = { TextButton(onClick = { confirm = null }) { Text("Cancel") } })
     }
     message?.let { Text(it) }
 }
