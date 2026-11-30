@@ -39,7 +39,11 @@ test -s "$config"
 sed -i -E '/^[[:space:]]*vm\.heapSize[[:space:]]*=/d' "$config"
 printf '\nvm.heapSize=512\n' >> "$config"
 grep -Fx 'vm.heapSize=512' "$config"
-"$emulator" -version
+# Read SDK package metadata instead of starting QEMU without -no-audio.
+# Version logging is advisory, never a new emulator launch or dependency.
+if [[ -r "$ANDROID_HOME/emulator/source.properties" ]]; then
+  grep -E '^Pkg\.Revision[[:space:]]*=' "$ANDROID_HOME/emulator/source.properties" || true
+fi
 free -m
 "$emulator" -list-avds | grep -Fx "$avd"
 "$emulator" -accel-check
