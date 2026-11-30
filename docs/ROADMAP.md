@@ -158,3 +158,5 @@ Implement guide-owned return path with Android BackHandler for Keys/Settings and
 
 - [x] Qualify Option C independent diagnostic witness and real emulator underlay experiment (#37); strict policy preserved. Main postmerge/signing pending.
 - [ ] Obtain one sanitized idle diagnostic from the exact signed #37 candidate before selecting the functional stabilization mechanism. Do not repeat full physical recipe until a stability correction exists.
+
+- [x] Verify exact postmerge full CI and automatic nonproduction signer for #37; signed diagnostic artifact 15402911369 available for D00 only.
