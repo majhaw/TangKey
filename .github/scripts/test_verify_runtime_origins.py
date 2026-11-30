@@ -37,6 +37,34 @@ class RuntimeOriginsTest(unittest.TestCase):
         self.assertEqual(result["source"], root + "lib-android-1.aar")
         self.assertIsNotNone(result["moduleMetadataSha256"])
 
+    def test_android_variant_reciprocal_metadata_owner(self):
+        item = entry("androidx.example", "lib-android", "lib.aar")
+        base = GOOGLE + "androidx/example/"
+        child = {"component": {"group": "androidx.example", "module": "lib", "version": "1",
+                               "url": "../../lib/1/lib-1.module"},
+                 "variants": [{"files": [{"name": "lib.aar", "url": "lib-android-1.aar", "sha256": H}]}]}
+        parent = {"component": {"group": "androidx.example", "module": "lib", "version": "1"},
+                  "variants": [{"available-at": {"group": "androidx.example", "module": "lib-android",
+                                                "version": "1", "url": "../../lib-android/1/lib-android-1.module"}}]}
+        def fetch(url, limit):
+            if url == base + "lib-android/1/lib-android-1.module":
+                return json.dumps(child).encode()
+            if url == base + "lib/1/lib-1.module":
+                return json.dumps(parent).encode()
+            self.assertEqual(url, base + "lib-android/1/lib-android-1.aar")
+            return DATA
+        graph = {"maven:androidx.example:lib:1"}
+        result = artifact_origin(item, fetch, graph)
+        self.assertEqual(result["moduleMetadataOwner"]["ref"], next(iter(graph)))
+        with self.assertRaises(ValueError):
+            artifact_origin(item, fetch)
+        parent["variants"][0]["available-at"]["url"] = "../../other/1/other-1.module"
+        with self.assertRaises(ValueError):
+            artifact_origin(item, fetch, graph)
+        child["component"]["url"] = "https://example.invalid/lib.module"
+        with self.assertRaises(ValueError):
+            artifact_origin(item, fetch, graph)
+
     def test_mismatch_and_unsafe_coordinates_fail(self):
         with self.assertRaises(ValueError):
             artifact_origin(entry(), lambda *_: b"different")

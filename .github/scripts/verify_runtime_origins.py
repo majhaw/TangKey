@@ -46,7 +46,41 @@ def download(url, limit):
         return data
 
 
-def artifact_origin(entry, fetch=download):
+def verify_metadata_owner(metadata, group, name, version, fetch, graph_refs):
+    """Gradle variant modules may point back to their root component.
+    Only the same-group/version AndroidX -android publication and its exact
+    reciprocal available-at reference are accepted. Never follow a raw URL.
+    """
+    identity = metadata["component"]
+    actual = (identity["group"], identity["module"], identity["version"])
+    expected = (group, name, version)
+    if actual == expected and "url" not in identity:
+        return None
+    ref = f"maven:{group}:{name}:{version}"
+    require(group.startswith("androidx.") and name.endswith("-android"),
+            "Unexpected metadata owner: " + ref)
+    parent = token(name[:-len("-android")])
+    parent_ref = f"maven:{group}:{parent}:{version}"
+    require(actual == (group, parent, version) and parent_ref in graph_refs,
+            "Unexpected metadata owner identity: " + ref)
+    parent_file = parent + "-" + version + ".module"
+    require(identity.get("url") == f"../../{parent}/{version}/{parent_file}",
+            "Unexpected metadata owner path: " + ref)
+    root_url = GOOGLE + group.replace(".", "/") + f"/{parent}/{version}/{parent_file}"
+    raw = fetch(root_url, 4 * 1024 * 1024)
+    root = json.loads(raw)
+    root_identity = root["component"]
+    require((root_identity["group"], root_identity["module"], root_identity["version"]) ==
+            (group, parent, version) and "url" not in root_identity,
+            "Root metadata identity mismatch: " + ref)
+    target = {"group": group, "module": name, "version": version,
+              "url": f"../../{name}/{version}/{name}-{version}.module"}
+    require(any(variant.get("available-at") == target for variant in root["variants"]),
+            "Root does not reference exact Android variant: " + ref)
+    return {"ref": parent_ref, "sha256": hashlib.sha256(raw).hexdigest()}
+
+
+def artifact_origin(entry, fetch=download, graph_refs=frozenset()):
     group, name, version, filename = (token(entry[key]) for key in ("group", "name", "version", "file"))
     ref = entry["ref"]
     require(ref == f"maven:{group}:{name}:{version}", "Inconsistent Maven identity")
@@ -57,14 +91,13 @@ def artifact_origin(entry, fetch=download):
     directory = origin + group.replace(".", "/") + f"/{name}/{version}/"
     canonical = name + "-" + version
     metadata_hash = None
+    owner = None
     if filename in (canonical + ".jar", canonical + ".aar"):
         published = filename
     else:
         raw = fetch(directory + canonical + ".module", 4 * 1024 * 1024)
         metadata = json.loads(raw)
-        identity = metadata["component"]
-        require((identity["group"], identity["module"], identity["version"]) == (group, name, version),
-                "Module metadata identity mismatch")
+        owner = verify_metadata_owner(metadata, group, name, version, fetch, graph_refs)
         matches = [file for variant in metadata["variants"] for file in variant.get("files", [])
                    if file.get("name") == filename]
         candidates = {(token(file["url"]), file.get("sha256")) for file in matches}
@@ -78,7 +111,8 @@ def artifact_origin(entry, fetch=download):
     actual = hashlib.sha256(content).hexdigest()
     require(actual == expected, "Official repository byte mismatch: " + ref)
     return {"ref": ref, "file": filename, "source": url, "sha256": actual,
-            "bytes": len(content), "moduleMetadataSha256": metadata_hash}
+            "bytes": len(content), "moduleMetadataSha256": metadata_hash,
+            "moduleMetadataOwner": owner}
 
 
 def verify(inventory, fetch=download):
@@ -103,7 +137,18 @@ def verify(inventory, fetch=download):
     require(binaries, "Empty Maven artifact inventory")
     binaries.sort(key=lambda e: (e["ref"], e["file"]))
     with ThreadPoolExecutor(max_workers=4) as pool:
-        records = list(pool.map(lambda entry: artifact_origin(entry, fetch), binaries))
+        def checked(entry):
+            try:
+                return artifact_origin(entry, fetch, frozenset(nodes))
+            except Exception as error:
+                # Identify the public Maven component, not a temporary URL,
+                # local filesystem path or HTTP response body.
+                raise ValueError("Origin verification failed for " + entry["ref"] +
+                                 " (" + type(error).__name__ + "): " +
+                                 (str(error) if isinstance(error, ValueError) and
+                                  not isinstance(error, json.JSONDecodeError) else
+                                  "repository response or metadata invalid")) from None
+        records = list(pool.map(checked, binaries))
     represented = {r["ref"] for r in records}
     graph_only = sorted(ref for ref, node in nodes.items() if node["kind"] == "maven" and ref not in represented)
     return {"format": "tangkey-runtime-origins-v1", "artifacts": records,
