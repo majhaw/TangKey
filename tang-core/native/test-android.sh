@@ -40,12 +40,31 @@ export ANDROID_SERIAL=emulator-5554
 "$emulator" -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -memory "$memory" -cores 2 > "$RUNNER_TEMP/tangkey-emulator-$api.log" 2>&1 &
 pid=$!
 cleanup() {
-  "$adb" emu kill >/dev/null 2>&1 || true
+  local original_status="$1"
+  if (( original_status != 0 )); then
+    # Collect before shutting down the device. Only ephemeral CI emulator
+    # diagnostics, never a maintainer's physical-device logs. A dead or
+    # unreachable system may yield no evidence; keep the original failure.
+    echo "::group::Android API $api failure diagnostics (exit $original_status)"
+    timeout 5 "$adb" get-state || true
+    timeout 5 "$adb" shell getprop sys.boot_completed || true
+    timeout 5 "$adb" shell pidof system_server || true
+    timeout 10 "$adb" logcat -b crash -d -t 200 -v threadtime || true
+    timeout 10 "$adb" logcat -b system -d -t 400 -v threadtime || true
+    timeout 10 "$adb" logcat -b events -d -t 400 -v threadtime || true
+    timeout 10 "$adb" logcat -b main -d -t 300 -v threadtime \
+      AndroidRuntime:V ActivityManager:W Watchdog:V '*:S' || true
+    ps -p "$pid" -o pid,stat,rss,etime || true
+    free -m || true
+    echo "::endgroup::"
+  fi
+  timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
   kill "$pid" >/dev/null 2>&1 || true
   wait "$pid" 2>/dev/null || true
   tail -n 30 "$RUNNER_TEMP/tangkey-emulator-$api.log" || true
+  return "$original_status"
 }
-trap cleanup EXIT
+trap 'cleanup "$?"' EXIT
 # Fail promptly if the emulator exits, rather than waiting for an absent device.
 deadline=$((SECONDS + 300))
 while true; do
