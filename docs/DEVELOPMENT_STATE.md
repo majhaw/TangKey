@@ -280,3 +280,7 @@ Add host-only OSV collection for all resolved Maven graph nodes, paginated with 
 
 ### Provider source review and local scanner verification
 Six OSV synthetic tests passed locally after matching both Git blob hashes exactly (4d5f76fb6e0091d8d01175f947049750423c568d and 2b6064672656fe14e1471e4fbacf628a1b258db9). No live OSV result or dependency clearance. Review actual native ECMR preconditions, cleanup and BC/JCA/Jackson call sites; document whole-path timing, secure heap and JVM limitations in CRYPTO_PROVIDER.md. Add Android n-1/n/n+1/all-ones boundary regression and require 146 instrumented tests on next snapshot; not executed. No provider acceptance, patched archive or production action.
+
+
+### Packaged license byte audit (develop, not yet executed)
+Add independent release APK notice audit: require every generated native and Netty license asset byte-for-byte, validate TangKey GPL against repository LICENSE, Netty upstream notices against versioned source tree and OpenSSL version/source/SHA-256 attribution against native source record. Inventory packaged META-INF license/notice/copying/dependency files and all license assets with bytes, SHA-256 and APK digest. Duplicate ZIP entries, missing, empty, oversized or changed required notices fail. Four synthetic tests added, pending execution. This improves packaged provenance but does not prove upstream license completeness, artifact-level license obligations or legal clearance; review actual Maven graph and BC/Jackson/AndroidX notices after build. No new runtime library or app network action.

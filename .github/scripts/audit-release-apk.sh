@@ -73,3 +73,8 @@ python3 .github/scripts/test_create_sbom.py
 python3 .github/scripts/create_sbom.py "$report/release-runtime-inventory.json" "$report/release-packaged-native.json" "$report/release-runtime.cdx.json"
 python3 .github/scripts/test_scan_runtime_advisories.py
 python3 .github/scripts/scan_runtime_advisories.py "$report/release-runtime-inventory.json" "$report/release-runtime-advisories.json"
+python3 .github/scripts/test_audit_packaged_licenses.py
+python3 .github/scripts/audit_packaged_licenses.py "$apk" "$report/release-packaged-licenses.json" \
+  --native-assets android-app/build/generated/tangkey-native/assets \
+  --netty-assets transport-netty/build/generated/netty-notices/assets \
+  --inventory "$report/release-runtime-inventory.json"
