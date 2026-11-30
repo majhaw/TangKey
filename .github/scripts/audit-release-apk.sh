@@ -27,7 +27,7 @@ import zipfile
 root = Path("android-app/build/reports/tangkey")
 dex = (root/"release-dex.txt").read_text()
 for name in ("LoopbackQualificationService", "IngressCapabilityProbe", "WifiBindDiagnostic",
-             "WifiListenerDiagnostic", "ExperimentalIdentityOperations", "QualificationActivityJournal", "NettyLoopbackServer"):
+             "WifiListenerDiagnostic", "ExperimentalIdentityOperations", "QualificationActivityJournal", "NettyLoopbackServer", "CryptoQualification"):
     if name in dex:
         raise SystemExit("Unexpected diagnostic class: " + name)
 for name in ("TangRecoveryService", "SecureRestoreActivity", "SecureBackupActivity"):

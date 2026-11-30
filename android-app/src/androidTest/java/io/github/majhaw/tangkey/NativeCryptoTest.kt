@@ -72,6 +72,25 @@ class NativeCryptoTest {
         } finally { last.fill(0); exact.fill(0); above.fill(0); oversized.fill(0) }
     }
 
+    @Test fun integratedSyntheticQualification() {
+        val report = CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8)
+        assertTrue(report, report.startsWith("Crypto qualification: PASS (functional)"))
+        assertTrue(report.contains("Round 1 fixed: n=8 "))
+        assertTrue(report.contains("Round 1 random: n=8 "))
+        assertTrue(report.contains("Not proof of constant time"))
+    }
+
+    @Test fun integratedQualificationRefusesBusyOrCancelled() {
+        val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
+        try {
+            assertTrue(CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8).startsWith("Crypto qualification: BUSY"))
+            assertEquals("Crypto qualification: CANCELLED",
+                CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(true), 1, 8))
+        } finally { lease.close() }
+        val again = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
+        again.close()
+    }
+
     @Test fun invalidScalarFailsClosed() {
         val public = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
         assertThrows(IllegalArgumentException::class.java) {

@@ -57,6 +57,23 @@ internal fun QualificationDiagnostics() {
         }
     }
 
+    Text("Cryptographic provider qualification", style = MaterialTheme.typography.titleLarge)
+    Text("Offline synthetic keys only. Stop Recovery first. No stored identity or disk access.")
+    Button(enabled = !running && activity != null, onClick = {
+        if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
+            running = true
+            report = null
+            cancellation.set(false)
+            scope.launch {
+                try {
+                    report = withContext(Dispatchers.Default) { CryptoQualification.run(cancellation) }
+                } finally {
+                    cancellation.set(true)
+                    running = false
+                }
+            }
+        }
+    }) { Text("Run crypto qualification") }
     Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
     Text("These diagnostics do not serve recovery requests. Use the separate recovery service controls.")
     Button(enabled = !running, onClick = {
@@ -151,6 +168,14 @@ internal fun QualificationDiagnostics() {
     }
     report?.let { value ->
         SelectionContainer { Text(value) }
+        if (value.startsWith("Crypto qualification:")) {
+            Button(onClick = {
+                try {
+                    context.getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(
+                        android.content.ClipData.newPlainText("TangKey crypto qualification", value))
+                } catch (_: Exception) { }
+            }) { Text("Copy crypto report") }
+        }
     }
     Text("Foreground service test", style = MaterialTheme.typography.titleLarge)
     Text("Local dummy server only. No real keys or recovery.")

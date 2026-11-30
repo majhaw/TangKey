@@ -257,14 +257,14 @@ internal class AndroidIdentityStore(
     }
 
     override fun advertisement(signingKid: String?): String? = synchronized(lock) {
-        safe { withRecord { payload, ring, _ ->
+        safe { withAuthenticatedRecord { payload, ring, _ ->
             if (ring) IdentityKeyring.advertisement(payload, signingKid)
             else IdentityMaterial.advertisement(payload, signingKid)
         } }
     }
 
     override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? = synchronized(lock) {
-        safe { withRecord { payload, ring, _ ->
+        safe { withAuthenticatedRecord { payload, ring, _ ->
             if (ring) IdentityKeyring.recover(payload, exchangeKid, request)
             else IdentityMaterial.recover(payload, exchangeKid, request)
         } }
@@ -273,7 +273,16 @@ internal class AndroidIdentityStore(
     private fun <T> safe(action: () -> T): T =
         try { action() } catch (_: Exception) { throw IdentityUnavailableException() }
 
-    private fun <T> withRecord(action: (ByteArray, Boolean, SecretKey) -> T): T {
+    private fun <T> withRecord(action: (ByteArray, Boolean, SecretKey) -> T): T =
+        withAuthenticatedRecord { payload, ring, key ->
+            if (ring) IdentityKeyring.metadata(payload) else IdentityMaterial.metadata(payload)
+            action(payload, ring, key)
+        }
+
+    /** Only the two protocol operations call this directly: both core entry
+     * points fully validate every pair before routing/signing/recovery.
+     * Other callers use withRecord. No plaintext retained between requests. */
+    private fun <T> withAuthenticatedRecord(action: (ByteArray, Boolean, SecretKey) -> T): T {
         check(unlocked())
         check(read(marker, MAGIC_V1.size).contentEquals(MAGIC_V1))
         val key = existingKey()
@@ -296,8 +305,6 @@ internal class AndroidIdentityStore(
         val payload = cipher.doFinal(blob, magic.size + IV_SIZE, blob.size - magic.size - IV_SIZE)
         try {
             check(payload.size == size)
-            // Even callers that only export must validate every generation.
-            if (ring) IdentityKeyring.metadata(payload) else IdentityMaterial.metadata(payload)
             return action(payload, ring, key)
         } finally { payload.fill(0) }
     }
