@@ -2,6 +2,10 @@
 package io.github.majhaw.tangkey
 
 import android.content.Intent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -102,15 +106,16 @@ internal fun VariantDiagnostics() {
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (selected) {
                         Destination.HOME -> {
-                            Text("Recovery overview", style = MaterialTheme.typography.titleMedium)
-                            RecoveryServicePanel()
-                            DashboardCard {
-                                Text("Setup", style = MaterialTheme.typography.titleMedium)
-                                SetupOverview()
-                                Text("Recovery never starts during setup.")
-                                Button(onClick = { destination = Destination.KEYS.name }) { Text("Manage keys") }
-                                OutlinedButton(onClick = { destination = Destination.SETTINGS.name }) { Text("Configure network") }
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Recovery overview", style = MaterialTheme.typography.titleMedium,
+                                    modifier = Modifier.weight(1f))
+                                SetupGuide(
+                                    openKeys = { destination = Destination.KEYS.name },
+                                    openSettings = { destination = Destination.SETTINGS.name },
+                                    openBackup = { context.startActivity(Intent(context, SecureBackupActivity::class.java)) }
+                                )
                             }
+                            RecoveryServicePanel()
                         }
                         Destination.KEYS -> {
                             DashboardCard { IdentityPanel() }
@@ -139,40 +144,92 @@ internal fun VariantDiagnostics() {
     }
 }
 
-/** A fresh advisory setup snapshot. Never asserts backup durability or enables recovery. */
+/** Guided, read-only setup. No setup action can create a grant or start a listener. */
 @Composable
-private fun SetupOverview() {
+private fun SetupGuide(openKeys: () -> Unit, openSettings: () -> Unit, openBackup: () -> Unit) {
     val app = LocalContext.current.applicationContext
+    val activity = LocalActivity.current as? ComponentActivity
+    var resumed by remember(activity) {
+        mutableStateOf(activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true)
+    }
+    var opened by remember { mutableStateOf(false) }
+    var refresh by remember { mutableStateOf(0) }
     var identity by remember { mutableStateOf<IdentityState?>(null) }
     var settings by remember { mutableStateOf<SettingsState?>(null) }
     var permissions by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(app) {
-        val snapshot = withContext(Dispatchers.IO) {
-            Triple(IdentityPanelActions.forContext(app).refresh(),
-                SettingsPanelActions.forContext(app).refresh(),
-                NetworkPrerequisites.read(app).complete)
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> resumed = true
+                Lifecycle.Event.ON_PAUSE -> { resumed = false; opened = false }
+                else -> Unit
+            }
         }
-        identity = snapshot.first
-        settings = snapshot.second
-        permissions = snapshot.third
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
     }
-    Text("1. Identity: " + when (identity) {
-        is IdentityState.Ready -> "Available"
-        IdentityState.Uninitialized -> "Initialize or restore"
-        IdentityState.Unavailable -> "Unavailable"
-        null -> "Checking..."
-    })
-    Text("2. Backup: independently restore and verify a complete archive. Not inferred from identity status.")
-    Text("3. Trusted Wi-Fi: " + when (val value = settings) {
-        is SettingsState.Ready -> if (value.settings.profiles.isEmpty()) "No trusted profile" else "Profiles saved"
-        SettingsState.Missing -> "Save settings"
-        SettingsState.Unavailable -> "Settings unavailable"
-        null -> "Checking..."
-    })
-    Text("4. Network permissions: " + when (permissions) {
-        true -> "Available at last check"
-        false -> "Review in Settings"
-        null -> "Checking..."
-    })
-    Text("5. Keep a separately tested fallback. Start only on disposable test data.")
+    LaunchedEffect(app, opened, resumed, refresh) {
+        identity = null
+        settings = null
+        permissions = null
+        if (opened && resumed) {
+            val snapshot = withContext(Dispatchers.IO) {
+                Triple(IdentityPanelActions.forContext(app).refresh(),
+                    SettingsPanelActions.forContext(app).refresh(),
+                    NetworkPrerequisites.read(app).complete)
+            }
+            identity = snapshot.first
+            settings = snapshot.second
+            permissions = snapshot.third
+        }
+    }
+    TextButton(enabled = resumed, onClick = { opened = true }) { Text("Setup guide") }
+    if (opened) AlertDialog(
+        onDismissRequest = { opened = false },
+        title = { Text("Set up TangKey") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Setup does not start or authorize recovery. Use Home to explicitly control the service.")
+                Text("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
+                Text(when (identity) {
+                    is IdentityState.Ready -> "Available at last check."
+                    IdentityState.Uninitialized -> "Initialize or restore a complete identity."
+                    IdentityState.Unavailable -> "Unavailable. Do not erase or replace existing keys."
+                    null -> "Checking identity…"
+                })
+                OutlinedButton(onClick = { opened = false; openKeys() }) { Text("Manage keys") }
+                HorizontalDivider()
+                Text("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
+                Text("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
+                OutlinedButton(onClick = { opened = false; openBackup() }) { Text("Open secure key management") }
+                HorizontalDivider()
+                Text("3. Android permissions", style = MaterialTheme.typography.titleMedium)
+                Text(when (permissions) {
+                    true -> "Network prerequisites available at last check."
+                    false -> "Review location and local network access."
+                    null -> "Checking permissions…"
+                })
+                Text("Allow recovery notifications as well; the service checks them before starting.")
+                HorizontalDivider()
+                Text("4. Trusted network", style = MaterialTheme.typography.titleMedium)
+                Text(when (val value = settings) {
+                    is SettingsState.Ready -> when {
+                        value.settings.profiles.isEmpty() -> "No trusted access point."
+                        value.settings.allowedClients?.isEmpty() == true -> "Client filter denies every client."
+                        else -> "Profiles saved; current network still needs verification."
+                    }
+                    SettingsState.Missing -> "Save a trusted Wi-Fi profile and server settings."
+                    SettingsState.Unavailable -> "Settings unavailable. Review without replacing identity."
+                    null -> "Checking settings…"
+                })
+                OutlinedButton(onClick = { opened = false; openSettings() }) { Text("Configure network") }
+                HorizontalDivider()
+                Text("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
+                Text("In Settings, use Check server readiness. Keep a separately tested fallback passphrase and use disposable test data only. Return to Home for an explicit recovery authorization.")
+                TextButton(onClick = { refresh++ }) { Text("Refresh setup status") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { opened = false }) { Text("Close") } }
+    )
 }

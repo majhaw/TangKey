@@ -28,3 +28,5 @@ Record phone API/version, exact artifact/hash, test client and timestamp without
 Report grouped outcomes together. Stop testing on unexpected key change, untrusted recovery, stale socket, unexplained crash or fallback failure; preserve evidence. The campaign is not authorization for production deployment.
 
 Additional cases for 11/12: switch between approved networks while the confirmation dialog is open (where topology permits), then confirm. The originally reviewed epoch must be refused, never substituted; cancel and explicitly review the new network to retry. Also navigate away or pause during preparation; the pending monitor and review must be discarded, with no service started.
+
+Add to case 01: Home → Setup guide, verify Set up TangKey and scroll through all five steps. Close, reopen, Refresh setup status; route to Keys or Settings, return Home. Guide must not provision an identity, persist settings, request a grant or start recovery; all mutations remain explicitly confirmed in their existing screens. Observe narrow layout and both themes.

@@ -37,6 +37,10 @@ class DashboardNavigationTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         try {
             awaitText("Recovery overview")
+            awaitText("Setup guide", true)
+            awaitText("Set up TangKey")
+            awaitText("Close", true)
+            assertFalse(TangRecoveryService.state.value is TangRecoveryService.State.LISTENING)
             awaitText("Keys", true)
             awaitText("Cryptographic identity")
             awaitText("Settings", true)

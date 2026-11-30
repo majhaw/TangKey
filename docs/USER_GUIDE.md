@@ -26,3 +26,5 @@ Debug and release have different Android package IDs and Keystore/storage bounda
 Unqualified development build. Follow the exact-artifact physical campaign only after successful automated qualification and a verified nonproduction signed candidate. Production signing and release require explicit maintainer approval.
 
 For Temporary or Biometric, review the observed SSID/BSSID shown before Enable test recovery. A changed observation is never substituted for the reviewed epoch; only the configured trusted profile is accepted. If the observation is unavailable, review Settings. No authorization is created by opening the review.
+
+Home → Setup guide opens the guided first-use checklist. Manage keys and Open secure key management route to existing identity and protected backup workflows; Configure network opens Settings. Refresh setup status rereads advisory state without enabling recovery. The guide never claims an independent backup restore has passed or that the current network is authorized.
