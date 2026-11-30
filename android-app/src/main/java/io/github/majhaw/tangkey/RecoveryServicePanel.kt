@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -112,7 +113,7 @@ internal fun RecoveryOptionsPanel() {
 @Composable
 internal fun RecoveryServicePanel() {
     val context = LocalContext.current
-    val activity = context as? ComponentActivity
+    val activity = LocalActivity.current as? ComponentActivity
     val state by TangRecoveryService.state.collectAsState()
     val outcome by TangRecoveryService.lastOutcome.collectAsState()
     val counts by RecoveryActivity.counts.collectAsState()

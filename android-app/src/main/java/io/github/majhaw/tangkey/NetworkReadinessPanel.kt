@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Button
@@ -37,7 +38,7 @@ import kotlinx.coroutines.withContext
 internal fun NetworkReadinessPanel() {
     val context = LocalContext.current
     val app = context.applicationContext
-    val activity = context as? ComponentActivity
+    val activity = LocalActivity.current as? ComponentActivity
     val scope = rememberCoroutineScope()
     var prerequisites by remember { mutableStateOf(NetworkPrerequisites.read(app)) }
     var result by remember { mutableStateOf<Readiness?>(null) }

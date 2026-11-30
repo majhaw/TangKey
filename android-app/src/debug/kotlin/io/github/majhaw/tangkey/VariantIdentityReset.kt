@@ -2,6 +2,7 @@
 package io.github.majhaw.tangkey
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.Row
@@ -25,7 +26,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
 import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
@@ -37,7 +37,7 @@ import kotlinx.coroutines.withContext
 @Composable
 internal fun VariantIdentityReset(ready: IdentityState.Ready?, enabled: Boolean,
                                   actions: IdentityPanelActions, dispatch: (() -> IdentityState) -> Unit) {
-    val activity = LocalContext.current as? ComponentActivity
+    val activity = LocalActivity.current as? ComponentActivity
     var resetExpected by remember { mutableStateOf<IdentityState.Ready?>(null) }
     var resetAcknowledged by remember { mutableStateOf(false) }
     DisposableEffect(activity) {

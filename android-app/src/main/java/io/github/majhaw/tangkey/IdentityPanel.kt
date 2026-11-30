@@ -2,6 +2,7 @@
 package io.github.majhaw.tangkey
 
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.Row
@@ -38,7 +39,7 @@ import kotlinx.coroutines.withContext
 internal fun IdentityPanel() {
     val context = LocalContext.current
     val app = context.applicationContext
-    val activity = context as? ComponentActivity
+    val activity = LocalActivity.current as? ComponentActivity
     val recovery by TangRecoveryService.state.collectAsState()
     val mutationAllowed = recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED
     val actions = remember(app) { IdentityPanelActions.forContext(app) }
