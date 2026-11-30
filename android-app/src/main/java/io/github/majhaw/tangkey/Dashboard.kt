@@ -3,6 +3,9 @@ package io.github.majhaw.tangkey
 
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -77,17 +80,28 @@ private fun TabIcon(destination: Destination) {
 }
 
 @Composable
-internal fun VariantDiagnostics() {
+internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged: (AppearanceMode) -> Unit) {
     var destination by rememberSaveable { mutableStateOf(Destination.HOME.name) }
+    var returnToGuide by rememberSaveable { mutableStateOf(false) }
+    var guideOpen by remember { mutableStateOf(false) }
     val selected = Destination.valueOf(destination)
     val context = LocalContext.current
     val state by TangRecoveryService.state.collectAsState()
+    fun reopenGuide() {
+        destination = Destination.HOME.name
+        returnToGuide = false
+        guideOpen = true
+    }
+    val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (returnToGuide) reopenGuide()
+    }
+    BackHandler(enabled = returnToGuide && selected != Destination.HOME) { reopenGuide() }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             NavigationBar {
                 Destination.entries.forEach { tab ->
-                    NavigationBarItem(selected = selected == tab, onClick = { destination = tab.name },
+                    NavigationBarItem(selected = selected == tab, onClick = { returnToGuide = false; guideOpen = false; destination = tab.name },
                         icon = { TabIcon(tab) }, label = { Text(tab.label) })
                 }
             }
@@ -109,11 +123,7 @@ internal fun VariantDiagnostics() {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Text("Recovery overview", style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f))
-                                SetupGuide(
-                                    openKeys = { destination = Destination.KEYS.name },
-                                    openSettings = { destination = Destination.SETTINGS.name },
-                                    openBackup = { context.startActivity(Intent(context, SecureBackupActivity::class.java)) }
-                                )
+                                TextButton(onClick = { guideOpen = true }) { Text("Setup guide") }
                             }
                             RecoveryServicePanel()
                         }
@@ -129,6 +139,7 @@ internal fun VariantDiagnostics() {
                         }
                         Destination.SETTINGS -> {
                             DashboardCard { NetworkReadinessPanel() }
+                            DashboardCard { AppearancePanel(appearance, onAppearanceChanged) }
                             DashboardCard { SettingsPanel() }
                             DashboardCard { RecoveryOptionsPanel() }
                             DashboardCard { LicensePanel() }
@@ -142,17 +153,29 @@ internal fun VariantDiagnostics() {
             }
         }
     }
+    if (guideOpen && selected == Destination.HOME) {
+        SetupGuide(
+            dismiss = { guideOpen = false },
+            openKeys = { guideOpen = false; returnToGuide = true; destination = Destination.KEYS.name },
+            openSettings = { guideOpen = false; returnToGuide = true; destination = Destination.SETTINGS.name },
+            openBackup = {
+                guideOpen = false
+                returnToGuide = true
+                try { backupLauncher.launch(Intent(context, SecureBackupActivity::class.java)) }
+                catch (_: Exception) { reopenGuide() }
+            }
+        )
+    }
 }
 
 /** Guided, read-only setup. No setup action can create a grant or start a listener. */
 @Composable
-private fun SetupGuide(openKeys: () -> Unit, openSettings: () -> Unit, openBackup: () -> Unit) {
+private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: () -> Unit, openBackup: () -> Unit) {
     val app = LocalContext.current.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
     var resumed by remember(activity) {
         mutableStateOf(activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true)
     }
-    var opened by remember { mutableStateOf(false) }
     var refresh by remember { mutableStateOf(0) }
     var identity by remember { mutableStateOf<IdentityState?>(null) }
     var settings by remember { mutableStateOf<SettingsState?>(null) }
@@ -161,18 +184,18 @@ private fun SetupGuide(openKeys: () -> Unit, openSettings: () -> Unit, openBacku
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> resumed = true
-                Lifecycle.Event.ON_PAUSE -> { resumed = false; opened = false }
+                Lifecycle.Event.ON_PAUSE -> { resumed = false; dismiss() }
                 else -> Unit
             }
         }
         activity?.lifecycle?.addObserver(observer)
         onDispose { activity?.lifecycle?.removeObserver(observer) }
     }
-    LaunchedEffect(app, opened, resumed, refresh) {
+    LaunchedEffect(app, resumed, refresh) {
         identity = null
         settings = null
         permissions = null
-        if (opened && resumed) {
+        if (resumed) {
             val snapshot = withContext(Dispatchers.IO) {
                 Triple(IdentityPanelActions.forContext(app).refresh(),
                     SettingsPanelActions.forContext(app).refresh(),
@@ -183,9 +206,8 @@ private fun SetupGuide(openKeys: () -> Unit, openSettings: () -> Unit, openBacku
             permissions = snapshot.third
         }
     }
-    TextButton(enabled = resumed, onClick = { opened = true }) { Text("Setup guide") }
-    if (opened) AlertDialog(
-        onDismissRequest = { opened = false },
+    if (resumed) AlertDialog(
+        onDismissRequest = dismiss,
         title = { Text("Set up TangKey") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),
@@ -198,11 +220,11 @@ private fun SetupGuide(openKeys: () -> Unit, openSettings: () -> Unit, openBacku
                     IdentityState.Unavailable -> "Unavailable. Do not erase or replace existing keys."
                     null -> "Checking identity…"
                 })
-                OutlinedButton(onClick = { opened = false; openKeys() }) { Text("Manage keys") }
+                OutlinedButton(onClick = openKeys) { Text("Manage keys") }
                 HorizontalDivider()
                 Text("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
                 Text("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
-                OutlinedButton(onClick = { opened = false; openBackup() }) { Text("Open secure key management") }
+                OutlinedButton(onClick = openBackup) { Text("Open secure key management") }
                 HorizontalDivider()
                 Text("3. Android permissions", style = MaterialTheme.typography.titleMedium)
                 Text(when (permissions) {
@@ -223,13 +245,13 @@ private fun SetupGuide(openKeys: () -> Unit, openSettings: () -> Unit, openBacku
                     SettingsState.Unavailable -> "Settings unavailable. Review without replacing identity."
                     null -> "Checking settings…"
                 })
-                OutlinedButton(onClick = { opened = false; openSettings() }) { Text("Configure network") }
+                OutlinedButton(onClick = openSettings) { Text("Configure network") }
                 HorizontalDivider()
                 Text("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
                 Text("In Settings, use Check server readiness. Keep a separately tested fallback passphrase and use disposable test data only. Return to Home for an explicit recovery authorization.")
                 TextButton(onClick = { refresh++ }) { Text("Refresh setup status") }
             }
         },
-        confirmButton = { TextButton(onClick = { opened = false }) { Text("Close") } }
+        confirmButton = { TextButton(onClick = dismiss) { Text("Close") } }
     )
 }

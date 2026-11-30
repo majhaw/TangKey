@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build-debug:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +58,7 @@ jobs:
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           "$SDK_MANAGER" --sdk_root="$SDK_ROOT" --list --channel=0 > "$RUNNER_TEMP/android-sdk-packages.txt"
           grep -E "platforms;android-(36|37)|build-tools;(36|37)\." "$RUNNER_TEMP/android-sdk-packages.txt" || true
-          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1" "build-tools;37.0.0" "ndk;30.0.16248370" "platform-tools" "emulator" "system-images;android-29;google_apis;x86_64"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37.1" "build-tools;37.0.0" "ndk;30.0.16248370" "platform-tools" "emulator" "system-images;android-29;google_apis;x86_64" "system-images;android-36;google_apis;x86_64"
       - name: Download and verify Gradle
         if: steps.plan.outputs.mode == 'full'
         shell: bash
@@ -78,6 +78,7 @@ jobs:
         if: steps.plan.outputs.mode == 'full'
         run: |
           gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :transport-qualification:test :interop-tests:installDist
+          python3 interop-tests/test_physical_smoke.py
           bash interop-tests/test-clevis.sh
           TANGKEY_HTTP_ENGINE=netty bash interop-tests/test-clevis.sh
       - name: Run unit tests, lint and debug build
@@ -187,7 +188,10 @@ jobs:
           retention-days: 3
       - name: Run Android API 29 instrumentation smoke tests
         if: steps.plan.outputs.mode == 'full'
-        run: bash tang-core/native/test-android.sh
+        run: bash tang-core/native/test-android.sh 29
+      - name: Run Android API 36 targeted instrumentation
+        if: steps.plan.outputs.mode == 'full'
+        run: bash tang-core/native/test-android.sh 36
       - name: Verify debug APK and checksum
         if: steps.plan.outputs.mode == 'full'
         run: |
