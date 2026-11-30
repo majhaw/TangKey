@@ -14,7 +14,7 @@ sealed interface SettingsState {
 
 /** Credential-protected, no-backup preferences. Never activates a policy on read. */
 internal class AndroidSettingsStore(context: Context, private val namespace: String = "primary") {
-    init { require(namespace.matches(Regex("[a-z0-9-]{1,64}"))) }
+    init { require(VariantRepositoryPolicy.accepts(namespace)) }
     private val app = context.applicationContext.also {
         require(!context.isDeviceProtectedStorage && !it.isDeviceProtectedStorage)
     }

@@ -7,6 +7,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.runtime.DisposableEffect
 import io.github.majhaw.tangkey.security.DebugActivityJournal
+import io.github.majhaw.tangkey.security.tcp
 import io.github.majhaw.tangkey.security.WifiListenerDiagnostic
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.flow.MutableStateFlow

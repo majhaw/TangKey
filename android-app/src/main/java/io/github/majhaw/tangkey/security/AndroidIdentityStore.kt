@@ -34,25 +34,25 @@ sealed interface IdentityState {
 class IdentityUnavailableException : IllegalStateException("Identity unavailable")
 
 /**
- * Debug-only, single-process repository. V1 identity remains readable unchanged.
+ * Single-process repository. V1 identity remains readable unchanged.
  * Explicit rotation upgrades the same authenticated AtomicFile to V2, retaining
  * all old pairs. No runtime server, auto-migration, retirement or automatic repair.
  * Call off the UI thread.
  */
 internal class AndroidIdentityStore(
     context: Context,
-    private val namespace: String = "primary"
+    internal val namespace: String = "primary"
 ) : TangKeyOperations {
-    init { require(namespace.matches(Regex("[a-z0-9-]{1,64}"))) }
+    init { require(VariantRepositoryPolicy.accepts(namespace)) }
     private val app = context.applicationContext.also {
         require(!context.isDeviceProtectedStorage && !it.isDeviceProtectedStorage) {
             "Credential-protected storage required"
         }
     }
-    private val directory = File(app.noBackupFilesDir, "tangkey-identity-$namespace")
+    internal val directory = File(app.noBackupFilesDir, "tangkey-identity-$namespace")
     private val marker = AtomicFile(File(directory, "initialized"))
     private val record = AtomicFile(File(directory, "identity.enc"))
-    private val alias = "io.github.majhaw.tangkey.identity.v1.$namespace"
+    internal val alias = "io.github.majhaw.tangkey.identity.v1.$namespace"
     // Preserve V1 AAD; the independently authenticated record header separates formats.
     private val aad = ("TangKey identity v1:" + app.packageName + ":" + namespace).toByteArray(Charsets.UTF_8)
 
@@ -94,12 +94,12 @@ internal class AndroidIdentityStore(
         }
     } }
 
-    /** Repository-only experiment. No UI or live service may call this yet.
+    /** Private rotation transaction; only the authenticated backup boundary invokes it.
      * Exact expected public snapshot prevents a stale operator from rotating.
      * Existing wrapping key and marker are retained; all generations are written
      * as one authenticated record. Never delete a generation to make room.
      */
-    fun rotate(confirmed: Boolean, expected: IdentityState.Ready): IdentityState.Ready = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
+    private fun rotate(confirmed: Boolean, expected: IdentityState.Ready): IdentityState.Ready = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         check(confirmed)
         safe {
             withRecord { payload, ring, key ->
@@ -118,7 +118,7 @@ internal class AndroidIdentityStore(
     } }
 
     /**
-     * Future rotation action boundary; not connected to the UI or server.
+     * Rotation action boundary.
      * Authenticate a freshly selected archive inside the same process lock as
      * the exact-snapshot rotation. The acknowledgement is an operator statement
      * of independent restore/fallback, not a cryptographic proof of that test.
@@ -176,38 +176,11 @@ internal class AndroidIdentityStore(
             }
         } }
 
-    /**
-     * Explicit debug-only deletion of the entire reviewed, readable identity.
-     * No replacement key is generated. A damaged store is not repairable here.
-     * Destroy wrapping key first; until directory removal, interrupted deletion
-     * leaves evidence and denies provisioning. No recursive deletion of unknown files.
+    /** Internal serialized mutation boundary, also used by debug-only reset.
+     * Never exposes plaintext; the release source set has no reset implementation.
      */
-    fun resetExperimental(confirmed: Boolean, expected: IdentityState.Ready): IdentityState =
-        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
-            check(confirmed)
-            safe {
-                check(unlocked())
-                withRecord { payload, ring, key ->
-                    check(publicState(payload, ring, key) == expected)
-                }
-                val known = setOf("initialized", "initialized.bak", "initialized.new",
-                    "identity.enc", "identity.enc.bak", "identity.enc.new")
-                check(directory.list()?.all { it in known } == true)
-                val ks = keyStore()
-                ks.deleteEntry(alias)
-                check(!keyStore().containsAlias(alias))
-                record.delete()
-                check(directory.list()?.none { it.startsWith("identity.enc") } == true)
-                marker.delete()
-                check(directory.delete())
-                check(empty())
-                IdentityState.Uninitialized
-            }
-        } }
-
-    /** Export all generations, never a lossy active-only backup. */
-    fun exportBackup(confirmed: Boolean): EncryptedIdentityBackup =
-        exportBackupChecked(confirmed, null)
+    internal fun <T> withExclusiveMutation(action: () -> T): T =
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) { action() } }
 
     /** UI-bound export must match every generation of the confirmed snapshot. */
     fun exportBackup(confirmed: Boolean, expected: IdentityState.Ready): EncryptedIdentityBackup =

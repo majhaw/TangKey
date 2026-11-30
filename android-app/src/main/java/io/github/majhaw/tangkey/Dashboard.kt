@@ -125,9 +125,7 @@ internal fun VariantDiagnostics() {
                         }
                         Destination.ACTIVITY -> {
                             DashboardCard { ActivityJournalPanel() }
-                            var tools by remember { mutableStateOf(false) }
-                            OutlinedButton(onClick = { tools = !tools }) { Text(if (tools) "Hide qualification tools" else "Show qualification tools") }
-                            if (tools) DashboardCard { QualificationDiagnostics() }
+                            VariantQualificationTools()
                         }
                     }
                 }

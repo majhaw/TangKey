@@ -47,8 +47,6 @@ internal fun IdentityPanel() {
     var busy by remember { mutableStateOf(false) }
     var refreshPending by remember { mutableStateOf(true) }
     var confirm by remember { mutableStateOf(false) }
-    var resetExpected by remember { mutableStateOf<IdentityState.Ready?>(null) }
-    var resetAcknowledged by remember { mutableStateOf(false) }
 
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
@@ -59,8 +57,6 @@ internal fun IdentityPanel() {
                 }
                 Lifecycle.Event.ON_PAUSE -> {
                     confirm = false
-                    resetExpected = null
-                    resetAcknowledged = false
                 }
                 else -> Unit
             }
@@ -69,7 +65,7 @@ internal fun IdentityPanel() {
         onDispose { activity?.lifecycle?.removeObserver(observer) }
     }
 
-    fun run(provision: Boolean = false, reset: IdentityState.Ready? = null) {
+    fun run(provision: Boolean = false, operation: (() -> IdentityState)? = null) {
         if (busy) return
         busy = true
         state = null
@@ -77,12 +73,12 @@ internal fun IdentityPanel() {
             try {
                 state = withContext(Dispatchers.IO) {
                     when {
-                        reset != null -> actions.resetExperimental(true, reset)
+                        operation != null -> operation()
                         provision -> actions.provision(confirmed = true)
                         else -> actions.refresh()
                     }
                 }
-                if (reset == null) DebugActivityJournal.identity(provision, state)
+                if (operation == null) DebugActivityJournal.identity(provision, state)
             } finally {
                 busy = false
             }
@@ -98,8 +94,8 @@ internal fun IdentityPanel() {
         }
     }
 
-    Text("Experimental identity", style = MaterialTheme.typography.titleLarge)
-    Text("Local debug keys only. Stop recovery before changing identity. Do not bind a real disk to this identity.")
+    Text("Cryptographic identity", style = MaterialTheme.typography.titleLarge)
+    Text("Stop recovery before changing identity. Candidate build: use disposable test data only.")
     when (val observed = state) {
         null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
         IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
@@ -119,58 +115,21 @@ internal fun IdentityPanel() {
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
                 SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
             }
-            Text("Experimental export and pristine-target restore are available in the separate secure backup screen. Rotation and retained-key retirement are experimental and require a complete verified backup.")
+            Text("Encrypted export, pristine-target restore, rotation and retained-key retirement are available in secure key management. Changes require a complete verified backup.")
         }
     }
-    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null, onClick = { run(false) }) { Text("Refresh identity status") }
-    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && mutationAllowed && state == IdentityState.Uninitialized,
-        onClick = { confirm = true }) { Text("Initialize experimental identity") }
+    Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
+    Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
+        onClick = { confirm = true }) { Text("Initialize identity") }
 
-    val ready = state as? IdentityState.Ready
-    Button(enabled = !busy && !refreshPending && !confirm && resetExpected == null && mutationAllowed && ready != null,
-        onClick = {
-            resetAcknowledged = false
-            resetExpected = ready
-        }) { Text("Reset experimental identity") }
-
-    resetExpected?.let { expected ->
-        AlertDialog(
-            onDismissRequest = { resetExpected = null; resetAcknowledged = false },
-            title = { Text("Delete experimental identity?") },
-            text = {
-                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("This permanently removes the local active and all retained private keys. An old archive is not deleted. No new identity will be created automatically. Any disk relying on these keys may become inaccessible. Only use with disposable debug identities.")
-                    Text("Active signing: ${expected.identity.signingKid}")
-                    Text("Active exchange: ${expected.identity.exchangeKid}")
-                    Text("Retained generations to delete: ${expected.retained.size}")
-                    expected.retained.forEachIndexed { index, generation ->
-                        Text("Retained ${index + 1} signing: ${generation.signingKid}")
-                        Text("Retained ${index + 1} exchange: ${generation.exchangeKid}")
-                    }
-                    Row {
-                        Checkbox(checked = resetAcknowledged, onCheckedChange = { resetAcknowledged = it })
-                        Text("I have a verified recoverable backup or do not need these experimental keys.")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = resetAcknowledged && mutationAllowed && !busy && !refreshPending, onClick = {
-                    resetExpected = null
-                    resetAcknowledged = false
-                    run(reset = expected)
-                }) { Text("Delete identity permanently") }
-            },
-            dismissButton = {
-                TextButton(onClick = { resetExpected = null; resetAcknowledged = false }) { Text("Cancel") }
-            }
-        )
-    }
+    VariantIdentityReset(state as? IdentityState.Ready,
+        !busy && !refreshPending && !confirm && mutationAllowed, actions) { action -> run(operation = action) }
 
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Create experimental identity?") },
-            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Backup and restore remain experimental; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
+            title = { Text("Create identity?") },
+            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Back up the identity; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
             confirmButton = {
                 TextButton(enabled = mutationAllowed, onClick = {
                     confirm = false
