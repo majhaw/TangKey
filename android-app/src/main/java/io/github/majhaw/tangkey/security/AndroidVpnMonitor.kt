@@ -13,12 +13,26 @@ import android.net.NetworkCapabilities
 import android.net.RouteInfo
 import android.os.Build
 import java.net.Inet4Address
+import java.util.concurrent.atomic.AtomicReference
+
+/** Non-identifying diagnostic categories; never a source of authorization. */
+internal enum class VpnObservationEnd {
+    AVAILABLE, LOST, BLOCKED_CHANGED, CAPABILITIES_CHANGED, LINK_CHANGED,
+    CALLBACK_UNAVAILABLE, MONITOR_UNAVAILABLE, PERMISSION_LOST, PROCESS_BOUND,
+    DEFAULT_NETWORK_CHANGED, LIVE_CAPABILITIES_MISSING, LIVE_LINK_MISSING,
+    LIVE_CAPABILITIES_CHANGED, LIVE_LINK_CHANGED, OBSERVATION_CHANGED,
+    INELIGIBLE_EVIDENCE, PROBE_FAILED
+}
 
 /** Read-only candidate observer. No socket, VPN control, grant persistence or mode selection. */
 internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfile) : AutoCloseable {
     private val app = context.applicationContext
     private val connectivity = requireNotNull(app.getSystemService(ConnectivityManager::class.java))
     private val gate = VpnSessionGate()
+    private val firstEnd = AtomicReference<VpnObservationEnd?>(null)
+    fun observationEnd(): VpnObservationEnd? = firstEnd.get()
+    private fun note(reason: VpnObservationEnd) { firstEnd.compareAndSet(null, reason) }
+    private fun deny(reason: VpnObservationEnd): VpnEvidence? { note(reason); return null }
     private data class LinkSnapshot(
         val name: String?,
         val addresses: Set<LinkAddress>,
@@ -54,11 +68,11 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         override fun onAvailable(network: Network) = available(network)
         override fun onLost(network: Network) = lost(network)
         override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) =
-            update(network) { it.copy(capabilities = NetworkCapabilities(caps)) }
+            update(network, VpnObservationEnd.CAPABILITIES_CHANGED) { it.copy(capabilities = NetworkCapabilities(caps)) }
         override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) =
-            update(network) { it.copy(link = LinkSnapshot.from(properties)) }
+            update(network, VpnObservationEnd.LINK_CHANGED) { it.copy(link = LinkSnapshot.from(properties)) }
         override fun onBlockedStatusChanged(network: Network, blocked: Boolean) =
-            update(network) { it.copy(blocked = blocked) }
+            update(network, VpnObservationEnd.BLOCKED_CHANGED) { it.copy(blocked = blocked) }
     }
 
     @Synchronized fun start(): Boolean {
@@ -83,24 +97,28 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
     @Synchronized private fun available(network: Network) {
         if (closed) return
         observation = Observation(network = network)
+        note(VpnObservationEnd.AVAILABLE)
         gate.invalidate()
     }
 
     @Synchronized private fun lost(network: Network) {
         if (closed || observation.network != network) return
         observation = Observation()
+        note(VpnObservationEnd.LOST)
         gate.invalidate()
     }
 
-    @Synchronized private fun update(network: Network, transform: (Observation) -> Observation) {
+    @Synchronized private fun update(network: Network, reason: VpnObservationEnd, transform: (Observation) -> Observation) {
         if (closed || observation.network != network) return
         val next = safe { transform(observation) }
         if (next == null) {
+            note(VpnObservationEnd.CALLBACK_UNAVAILABLE)
             observation = Observation(network = network)
             gate.invalidate()
             return
         }
         if (next != observation) {
+            note(reason)
             gate.invalidate()
             observation = next
         }
@@ -131,25 +149,39 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
 
     /** Independent live read outside callback and monitor locks. Blocked status
      * comes from the callback; Android does not expose a synchronous equivalent. */
-    private fun live(): VpnEvidence? = safe {
+    private fun live(): VpnEvidence? {
+        return try {
         val before = synchronized(this) {
-            if (closed || !registered) return@safe null
+            if (closed || !registered) return deny(VpnObservationEnd.MONITOR_UNAVAILABLE)
             observation
         }
-        if (!permissions() || connectivity.boundNetworkForProcess != null) return@safe null
-        val network = connectivity.activeNetwork ?: return@safe null
-        if (network != before.network) return@safe null
-        val caps = connectivity.getNetworkCapabilities(network) ?: return@safe null
-        val properties = connectivity.getLinkProperties(network) ?: return@safe null
+        if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
+        if (connectivity.boundNetworkForProcess != null) return deny(VpnObservationEnd.PROCESS_BOUND)
+        val network = connectivity.activeNetwork ?: return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
+        if (network != before.network) return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
+        val caps = connectivity.getNetworkCapabilities(network) ?: return deny(VpnObservationEnd.LIVE_CAPABILITIES_MISSING)
+        val properties = connectivity.getLinkProperties(network) ?: return deny(VpnObservationEnd.LIVE_LINK_MISSING)
         val fresh = Observation(network, caps, LinkSnapshot.from(properties), before.blocked)
-        if (fresh != before || connectivity.activeNetwork != network ||
-            connectivity.boundNetworkForProcess != null || !permissions()) return@safe null
-        if (synchronized(this) { closed || observation !== before }) return@safe null
-        evidence(fresh)
+        if (fresh.capabilities != before.capabilities) return deny(VpnObservationEnd.LIVE_CAPABILITIES_CHANGED)
+        if (fresh.link != before.link) return deny(VpnObservationEnd.LIVE_LINK_CHANGED)
+        if (fresh != before || connectivity.activeNetwork != network)
+            return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
+        if (connectivity.boundNetworkForProcess != null) return deny(VpnObservationEnd.PROCESS_BOUND)
+        if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
+        if (synchronized(this) { closed || observation !== before }) return deny(VpnObservationEnd.OBSERVATION_CHANGED)
+        evidence(fresh) ?: deny(VpnObservationEnd.INELIGIBLE_EVIDENCE)
+    } catch (_: Exception) { deny(VpnObservationEnd.PROBE_FAILED) }
+      catch (_: LinkageError) { deny(VpnObservationEnd.PROBE_FAILED) }
     }
 
-    fun review(): VpnSessionGate.Review? = gate.review(profile, ::live)
-    fun confirm(review: VpnSessionGate.Review): VpnSessionGate.Session? = gate.confirm(review, ::live)
+    fun review(): VpnSessionGate.Review? {
+        firstEnd.set(null)
+        return gate.review(profile, ::live)
+    }
+    fun confirm(review: VpnSessionGate.Review): VpnSessionGate.Session? {
+        firstEnd.set(null)
+        return gate.confirm(review, ::live)
+    }
     fun current(session: VpnSessionGate.Session): Boolean = gate.current(session, ::live)
 
     @Synchronized override fun close() {
