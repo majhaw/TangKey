@@ -241,3 +241,7 @@ Run 46362282877 job 141659904453 on frozen b375adec1d81aee1b25bedde8ee27efc0dc12
 
 ### #33 second CI result and Compose lint correction
 Run 46362614199, job 141660959463, exact head 5cad1b0ba8eb4ac4a94db13f44470e1c2677e05e: CI policy 24 tests passed; host Tang/Clevis interoperability passed; all four native ABI build/export checks passed; debug instrumentation APK assembled and release Kotlin compiled. Build stopped at lintDebug (one ContextCastToActivity error in VariantIdentityReset); release packaging audit and emulator tests not executed. Replace direct and indirect LocalContext-to-Activity casts in reset, identity, network readiness and recovery panels with LocalActivity.current as? ComponentActivity, preserving lifecycle observers and null handling. No lint suppression or policy weakening. Retry same draft PR on corrected exact head. Official OpenSSL downloads still list 4.1.0 as of 2026-11-30; no unverified update or distribution. Remaining qualification gates unchanged.
+
+
+### Additional 0.9 evidence
+OSV collector local synthetic tests 6/6 on exact source/test Git blobs 4d5f76fb6e0091d8d01175f947049750423c568d and 2b6064672656fe14e1471e4fbacf628a1b258db9. Live graph/advisory collection and manual disposition pending. Added Android group-order boundary test (146 expected instrumentation on next snapshot); not executed. Provider source review is not whole-path timing proof or production approval.

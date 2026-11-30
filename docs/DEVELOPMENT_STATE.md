@@ -276,3 +276,7 @@ While #33 remains frozen, move temporary/biometric Wi-Fi observation before the 
 
 ### Advisory collection during frozen #33
 Add host-only OSV collection for all resolved Maven graph nodes, paginated with strict completeness/revision checks, separate raw evidence and inventory SHA-256. Six synthetic tests added, pending execution; no claim of live scanner result. Direct stable release versions checked (Netty 4.2.21.Final, BC 1.87, Jackson core 2.23.0). Source review confirms NativeHttpCodec uses Netty, so do not remove Netty from release or substitute unqualified HTTP parser. OpenSSL 4.1.1 archive remains unavailable. Keep current PR snapshot frozen and batch these independent changes at the next coherent requalification.
+
+
+### Provider source review and local scanner verification
+Six OSV synthetic tests passed locally after matching both Git blob hashes exactly (4d5f76fb6e0091d8d01175f947049750423c568d and 2b6064672656fe14e1471e4fbacf628a1b258db9). No live OSV result or dependency clearance. Review actual native ECMR preconditions, cleanup and BC/JCA/Jackson call sites; document whole-path timing, secure heap and JVM limitations in CRYPTO_PROVIDER.md. Add Android n-1/n/n+1/all-ones boundary regression and require 146 instrumented tests on next snapshot; not executed. No provider acceptance, patched archive or production action.

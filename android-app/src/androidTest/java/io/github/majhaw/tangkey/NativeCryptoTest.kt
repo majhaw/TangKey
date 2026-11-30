@@ -4,6 +4,9 @@ package io.github.majhaw.tangkey
 import io.github.majhaw.tangkey.core.Es512
 import io.github.majhaw.tangkey.core.OpenSslEcmrCandidate
 import io.github.majhaw.tangkey.core.PublicJwk
+import java.math.BigInteger
+import java.security.spec.ECFieldFp
+import java.util.Base64
 import java.security.interfaces.ECPrivateKey
 import java.security.interfaces.ECPublicKey
 import org.junit.Assert.*
@@ -39,6 +42,34 @@ class NativeCryptoTest {
         } finally {
             one.fill(0); two.fill(0); four.fill(0)
         }
+    }
+
+    /** Test-only group boundary: (n-1)P = -P, n and n+1 must be rejected,
+     * never reduced modulo n by the wrapper. This is not a timing test. */
+    @Test fun exactScalarOrderBoundary() {
+        val key = Es512.generateSigningKey().public as ECPublicKey
+        val point = PublicJwk.fromJava(key)
+        val order = key.params.order
+        val prime = (key.params.curve.field as ECFieldFp).p
+        fun fixed(value: BigInteger): ByteArray {
+            val raw = value.toByteArray()
+            val offset = if (raw.size > 66) raw.size - 66 else 0
+            return ByteArray(66).also { raw.copyInto(it, 66 - (raw.size - offset), offset) }
+        }
+        val yNeg = Base64.getUrlEncoder().withoutPadding().encodeToString(
+            fixed(prime.subtract(key.w.affineY).mod(prime)))
+        val last = fixed(order.subtract(BigInteger.ONE))
+        val exact = fixed(order)
+        val above = fixed(order.add(BigInteger.ONE))
+        val oversized = ByteArray(66) { 0xff.toByte() }
+        try {
+            assertEquals(PublicJwk.fromCoordinates(point.x, yNeg),
+                OpenSslEcmrCandidate.recover(last, point))
+            for (invalid in listOf(exact, above, oversized))
+                assertThrows(IllegalArgumentException::class.java) {
+                    OpenSslEcmrCandidate.recover(invalid, point)
+                }
+        } finally { last.fill(0); exact.fill(0); above.fill(0); oversized.fill(0) }
     }
 
     @Test fun invalidScalarFailsClosed() {
