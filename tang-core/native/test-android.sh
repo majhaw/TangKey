@@ -7,6 +7,13 @@ emulator="$ANDROID_HOME/emulator/emulator"
 manager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
+api="${1:-29}"
+case "$api" in
+  29) memory=2048 ;;
+  36) memory=4096 ;;
+  *) echo "Unsupported qualification API" >&2; exit 1 ;;
+esac
+avd="tangkey-api$api"
 test -e /dev/kvm || { echo "Hardware acceleration is required"; exit 1; }
 # GitHub-hosted Ubuntu runners support KVM. Grant the runner group access only.
 sudo chown root:kvm /dev/kvm
@@ -16,23 +23,29 @@ if ! test -r /dev/kvm || ! test -w /dev/kvm; then
 fi
 # Both SDK tools and emulator must resolve the same isolated AVD directory.
 : "${RUNNER_TEMP:?RUNNER_TEMP is required}"
-export ANDROID_USER_HOME="$RUNNER_TEMP/tangkey-android"
+export ANDROID_USER_HOME="$RUNNER_TEMP/tangkey-android-$api"
 export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
 export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
 unset ANDROID_SDK_HOME
 mkdir -p "$ANDROID_AVD_HOME"
-"$manager" create avd --force --name tangkey-api29 \
-  --path "$ANDROID_AVD_HOME/tangkey-api29.avd" \
-  --package 'system-images;android-29;google_apis;x86_64' <<< 'no'
-test -s "$ANDROID_AVD_HOME/tangkey-api29.ini"
-test -s "$ANDROID_AVD_HOME/tangkey-api29.avd/config.ini"
-"$emulator" -list-avds | grep -Fx tangkey-api29
+"$manager" create avd --force --name "$avd" \
+  --path "$ANDROID_AVD_HOME/$avd.avd" \
+  --package "system-images;android-$api;google_apis;x86_64" <<< 'no'
+test -s "$ANDROID_AVD_HOME/$avd.ini"
+test -s "$ANDROID_AVD_HOME/$avd.avd/config.ini"
+"$emulator" -list-avds | grep -Fx "$avd"
 "$emulator" -accel-check
 export ANDROID_SERIAL=emulator-5554
 "$adb" start-server
-"$emulator" -avd tangkey-api29 -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -memory 2048 -cores 2 > "$RUNNER_TEMP/tangkey-emulator.log" 2>&1 &
+"$emulator" -avd "$avd" -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -accel on -memory "$memory" -cores 2 > "$RUNNER_TEMP/tangkey-emulator-$api.log" 2>&1 &
 pid=$!
-trap '"$adb" emu kill >/dev/null 2>&1 || true; kill "$pid" >/dev/null 2>&1 || true; tail -n 30 "$RUNNER_TEMP/tangkey-emulator.log" || true' EXIT
+cleanup() {
+  "$adb" emu kill >/dev/null 2>&1 || true
+  kill "$pid" >/dev/null 2>&1 || true
+  wait "$pid" 2>/dev/null || true
+  tail -n 30 "$RUNNER_TEMP/tangkey-emulator-$api.log" || true
+}
+trap cleanup EXIT
 # Fail promptly if the emulator exits, rather than waiting for an absent device.
 deadline=$((SECONDS + 300))
 while true; do
@@ -43,19 +56,32 @@ while true; do
   (( SECONDS < deadline )) || { echo "Emulator boot timed out" >&2; exit 1; }
   sleep 3
 done
-"$adb" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx 29
+"$adb" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "$api"
 "$adb" shell getprop ro.product.cpu.abi | tr -d '\r' | grep -Fx x86_64
 "$adb" shell input keyevent 82 || true
 "$adb" install -r android-app/build/outputs/apk/debug/android-app-debug.apk
 "$adb" install -r android-app/build/outputs/apk/androidTest/debug/android-app-debug-androidTest.apk
-# One instrumentation invocation avoids an ActivityManager restart race between suites.
-# All test classes must execute; no test is retried, skipped or ignored on failure.
+# One invocation per clean emulator. Keep API29 full coverage; API36 targets
+# the production-facing lifecycle, security and UI regressions, not debug-only
+# diagnostic listener startup. No automatic retry or skip on failure.
+if [[ "$api" == 29 ]]; then
+  classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.IngressCapabilityTest,io.github.majhaw.tangkey.ProbeReportTest,io.github.majhaw.tangkey.LoopbackServiceTest,io.github.majhaw.tangkey.WifiBindDiagnosticTest,io.github.majhaw.tangkey.WifiListenerDiagnosticTest,io.github.majhaw.tangkey.IdentityPanelActionsTest,io.github.majhaw.tangkey.SettingsPanelActionsTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.LocalActivityJournalTest,io.github.majhaw.tangkey.IdentityBackupTest,io.github.majhaw.tangkey.KeyringStoreTest,io.github.majhaw.tangkey.EncryptedArchiveIoTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.RecoveryServiceInterlockTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.StartTicketSlotTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest'
+  expected=148
+else
+  classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.BoundWifiListenerTest'
+  expected=67
+fi
+report="$RUNNER_TEMP/tangkey-instrumentation-$api.txt"
 "$adb" logcat -c
-timeout 180 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.IngressCapabilityTest,io.github.majhaw.tangkey.ProbeReportTest,io.github.majhaw.tangkey.LoopbackServiceTest,io.github.majhaw.tangkey.WifiBindDiagnosticTest,io.github.majhaw.tangkey.WifiListenerDiagnosticTest,io.github.majhaw.tangkey.IdentityPanelActionsTest,io.github.majhaw.tangkey.SettingsPanelActionsTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.LocalActivityJournalTest,io.github.majhaw.tangkey.IdentityBackupTest,io.github.majhaw.tangkey.KeyringStoreTest,io.github.majhaw.tangkey.EncryptedArchiveIoTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.RecoveryServiceInterlockTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.StartTicketSlotTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest \
-  io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/tangkey-instrumentation.txt"
-grep -Eq '^OK \(148 tests\)' "$RUNNER_TEMP/tangkey-instrumentation.txt"
-for class in io.github.majhaw.tangkey.NativeCryptoTest io.github.majhaw.tangkey.NetworkMonitorTest io.github.majhaw.tangkey.NettyRuntimeTest io.github.majhaw.tangkey.IdentityStoreTest io.github.majhaw.tangkey.SettingsStoreTest io.github.majhaw.tangkey.IngressCapabilityTest io.github.majhaw.tangkey.ProbeReportTest io.github.majhaw.tangkey.LoopbackServiceTest io.github.majhaw.tangkey.WifiBindDiagnosticTest io.github.majhaw.tangkey.WifiListenerDiagnosticTest io.github.majhaw.tangkey.IdentityPanelActionsTest io.github.majhaw.tangkey.SettingsPanelActionsTest io.github.majhaw.tangkey.NetworkReadinessTest io.github.majhaw.tangkey.LocalActivityJournalTest io.github.majhaw.tangkey.IdentityBackupTest io.github.majhaw.tangkey.KeyringStoreTest io.github.majhaw.tangkey.EncryptedArchiveIoTest io.github.majhaw.tangkey.BackupWorkflowTest io.github.majhaw.tangkey.SecureBackupScreenTest io.github.majhaw.tangkey.RotationActionsTest io.github.majhaw.tangkey.RecoveryServiceInterlockTest io.github.majhaw.tangkey.BiometricGrantGateTest io.github.majhaw.tangkey.BoundWifiListenerTest io.github.majhaw.tangkey.StartTicketSlotTest io.github.majhaw.tangkey.TangRecoveryServiceTest io.github.majhaw.tangkey.DashboardNavigationTest; do
-  grep -Fq "INSTRUMENTATION_STATUS: class=$class" "$RUNNER_TEMP/tangkey-instrumentation.txt"
+timeout 240 "$adb" shell am instrument -w -r -e class "$classes" \
+  io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$report"
+grep -Fx "OK ($expected tests)" "$report"
+IFS=, read -r -a class_array <<< "$classes"
+for class in "${class_array[@]}"; do
+  grep -Fq "INSTRUMENTATION_STATUS: class=$class" "$report"
 done
-"$adb" logcat -d -s TangKeyIngress:I '*:S' | tee "$RUNNER_TEMP/tangkey-ingress-probe.txt"
-grep -Eq 'status=(LOOPBACK_INHERITED|UNAVAILABLE) stage=[0-9]+ errno=[0-9]+' "$RUNNER_TEMP/tangkey-ingress-probe.txt"
+# The existing API29 full suite still requires actual native diagnostic output.
+if [[ "$api" == 29 ]]; then
+  "$adb" logcat -d -s TangKeyIngress:I '*:S' | tee "$RUNNER_TEMP/tangkey-ingress-probe.txt"
+  grep -Eq 'status=(LOOPBACK_INHERITED|UNAVAILABLE) stage=[0-9]+ errno=[0-9]+' "$RUNNER_TEMP/tangkey-ingress-probe.txt"
+fi

@@ -34,6 +34,7 @@ FULL_STEPS = (
     "Verify release packaging and inventory",
     "Upload release audit evidence",
     "Run Android API 29 instrumentation smoke tests",
+    "Run Android API 36 targeted instrumentation",
     "Verify debug APK and checksum",
     "Upload debug APK",
     "Verify unsigned release APK and checksum",

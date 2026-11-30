@@ -75,8 +75,12 @@ class DashboardNavigationTest {
                 compose.onNodeWithText(mode.label).assertIsSelected()
                 assertRecoveryInactive()
             }
+            compose.onNodeWithText("Dark").performScrollTo().performClick()
+            compose.waitUntil(5_000) { AppearancePreferences.read(context) == AppearanceMode.DARK }
+            compose.onNodeWithText("Dark").assertIsSelected()
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText("System").performScrollTo().assertIsSelected()
+            compose.onNodeWithText("Dark").performScrollTo().assertIsSelected()
+            assertRecoveryInactive()
             assertFalse(AppearanceMode.LIGHT.isDark(true))
             assertTrue(AppearanceMode.DARK.isDark(false))
             assertTrue(AppearanceMode.SYSTEM.isDark(true))
