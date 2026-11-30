@@ -72,6 +72,45 @@ class VpnContinuityWitnessTest {
         assertEquals(VpnContinuityObservation.CLOSED, failed.snapshot())
     }
 
+    @Test fun aPlusWitnessMustMatchTheSelectedHandleAndCannotRecoverWithoutReview() {
+        val w = VpnContinuityWitness()
+        ready(w, 42)
+        ready(w, 43)
+        assertFalse(w.matches(42))
+        w.select(42)
+        assertTrue(w.matches(42))
+        assertFalse(w.matches(43))
+        w.lost(43)
+        assertTrue(w.matches(42))
+        w.blocked(42, true)
+        assertFalse(w.matches(42))
+        ready(w, 42)
+        assertFalse(w.matches(42))
+        w.select(42)
+        assertTrue(w.matches(42))
+        w.unavailable()
+        assertFalse(w.matches(42))
+        w.select(42)
+        assertFalse(w.matches(42))
+        w.close()
+        assertFalse(w.matches(42))
+    }
+
+    @Test fun aPlusEveryTerminalWitnessDeniesContinuationEvenWhenCapabilitiesEqual() {
+        for (event in listOf<(VpnContinuityWitness) -> Unit>(
+            { it.lost(42) }, { it.blocked(42, true) }, { it.eligibility(42, false) },
+            { it.available(42) }, { it.unavailable() }, { it.close() },
+            { repeat(33) { n -> ready(it, 100L + n) } })) {
+            val w = VpnContinuityWitness()
+            ready(w)
+            w.select(42)
+            assertTrue(VpnCapabilityDifference.EQUAL.permitsContinuation(w.matches(42)))
+            event(w)
+            assertFalse(VpnCapabilityDifference.EQUAL.permitsContinuation(w.matches(42)))
+            assertFalse(VpnCapabilityDifference.PUBLIC_METRIC_DELTA.permitsContinuation(w.matches(42)))
+        }
+    }
+
     @Test fun matchingWitnessCannotReviveRevokedSessionOrAuthorizeAnotherPeer() {
         fun ip(a: Int,b: Int,c: Int,d: Int) = java.net.InetAddress.getByAddress(
             byteArrayOf(a.toByte(),b.toByte(),c.toByte(),d.toByte())) as java.net.Inet4Address
@@ -91,7 +130,7 @@ class VpnContinuityWitnessTest {
         val binding = requireNotNull(policy.openBinding())
         assertTrue(policy.connectionCurrent(binding, local, peer))
         assertFalse(policy.connectionCurrent(binding, local, other))
-        // Even positive passive membership is not permission. Strict gate
+        // Even positive passive membership is not permission. The gate
         // revokes independently, including while the witness sees no loss.
         gate.invalidate()
         gate.observe(evidence)

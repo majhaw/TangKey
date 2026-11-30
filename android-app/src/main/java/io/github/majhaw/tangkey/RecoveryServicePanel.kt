@@ -573,6 +573,7 @@ internal fun RecoveryServicePanel() {
                     Text(if (approved.mode == RecoveryMode.AUTOMATIC)
                         "Automatic recovery until stopped or the observed VPN session changes."
                         else "Recovery for at most ${approved.duration / 1000} seconds; network changes revoke authorization.")
+                    Text("Observed bandwidth or signal changes may be tolerated while the selected VPN remains eligible. Other observed security changes revoke authorization. Android cannot disclose every internal VPN property.")
                     Text("Tang does not authenticate individual clients. Use disposable test data and a verified fallback.")
                 }
             },

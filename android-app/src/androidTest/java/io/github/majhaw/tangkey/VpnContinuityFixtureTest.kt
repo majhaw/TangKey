@@ -100,7 +100,7 @@ class VpnContinuityFixtureTest {
                         monitor.continuityObservation() == VpnContinuityObservation.OBSERVED_MATCH
                 }
                 val session = requireNotNull(monitor.confirm(requireNotNull(selected)))
-                assertTrue("Initial strict authorization", monitor.current(session))
+                assertTrue("Initial reviewed A+ authorization", monitor.current(session))
                 val original = requireNotNull(connectivity.activeNetwork)
                 val originalLink = link(original)
                 val originalCaps = requireNotNull(connectivity.getNetworkCapabilities(original))
@@ -122,11 +122,11 @@ class VpnContinuityFixtureTest {
                 assertEquals(originalLink.interfaceName, noUnderlayLink.interfaceName)
                 assertEquals(originalLink.linkAddresses.toSet(), noUnderlayLink.linkAddresses.toSet())
                 assertEquals(originalLink.routes.toSet(), noUnderlayLink.routes.toSet())
-                await("strict denial despite unchanged tunnel endpoint") { !monitor.current(session) }
+                await("A+ denial despite unchanged tunnel endpoint") { !monitor.current(session) }
                 assertEquals("Passive request membership can remain despite missing upstream",
                     VpnContinuityObservation.OBSERVED_MATCH, monitor.continuityObservation())
                 Log.i("TangKeyVpnFixtureTest", "UNDERLAY_REMOVED same_handle=true same_link=true " +
-                    "strict=DENIED witness=${monitor.continuityObservation().name} " +
+                    "policy=DENIED witness=${monitor.continuityObservation().name} " +
                     "reason=${monitor.observationEnd()?.name ?: "none"}")
 
                 changeUnderlay("RESTORE_UNDERLAY")
@@ -136,7 +136,7 @@ class VpnContinuityFixtureTest {
                             it != NetworkCapabilities.TRANSPORT_VPN
                         } == true
                 }
-                assertFalse("Restoring underlying connectivity must not revive a strict grant",
+                assertFalse("Restoring underlying connectivity must not revive a grant",
                     monitor.current(session))
                 Log.i("TangKeyVpnFixtureTest", "UNDERLAY_RESTORED same_handle=true old_grant=DENIED")
                 // Explicit fresh review, not automatic resurrection, for the

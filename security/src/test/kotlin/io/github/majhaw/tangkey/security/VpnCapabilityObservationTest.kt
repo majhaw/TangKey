@@ -54,6 +54,32 @@ class VpnCapabilityObservationTest {
         assertFalse(gate.current(session) { evidence })
     }
 
+    @Test fun aPlusRequiresPositiveWitnessForEqualityAndKnownMetricDelta() {
+        val metric = first.copy(upstream = 7)
+        for (difference in VpnCapabilityDifference.entries) {
+            assertFalse(difference.permitsContinuation(false))
+            assertEquals(difference in setOf(VpnCapabilityDifference.EQUAL,
+                VpnCapabilityDifference.PUBLIC_METRIC_DELTA), difference.permitsContinuation(true))
+        }
+        assertTrue(first.difference(first, true).permitsContinuation(true))
+        assertTrue(first.difference(metric, false).permitsContinuation(true))
+        assertFalse(first.difference(first, false).permitsContinuation(true))
+    }
+
+    @Test fun aPlusChecksEveryPairAcrossInterleavedCallbackAndLiveRead() {
+        val live = first.copy(upstream = 15)
+        val later = first.copy(downstream = 42)
+        assertTrue(first.difference(live, false).permitsContinuation(true))
+        assertTrue(later.difference(live, false).permitsContinuation(true))
+        assertTrue(first.difference(later, false).permitsContinuation(true))
+        // Same metrics but framework inequality: no opaque-only exception.
+        assertFalse(live.difference(live, false).permitsContinuation(true))
+        // Lost upstream transport with metrics changing simultaneously.
+        val removed = live.copy(transports = setOf(4), upstream = 0)
+        assertFalse(live.difference(removed, false).permitsContinuation(true))
+        assertFalse(later.difference(removed, false).permitsContinuation(true))
+    }
+
     @Test fun diagnosticDifferenceDoesNotMistakeCombinedOrOpaqueChangesForTelemetry() {
         assertEquals(VpnCapabilityDifference.EQUAL, first.difference(first, true))
         assertEquals(VpnCapabilityDifference.OPAQUE_ONLY_CHANGED, first.difference(first, false))

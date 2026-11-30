@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey.security
 
-/** Categories only; none is permission to preserve an authorization. */
+/** A+ capability comparison; necessary but not sufficient for authorization. */
 enum class VpnCapabilityDifference {
-    EQUAL, PUBLIC_NON_METRIC_CHANGED, PUBLIC_METRIC_DELTA, OPAQUE_ONLY_CHANGED
+    EQUAL, PUBLIC_NON_METRIC_CHANGED, PUBLIC_METRIC_DELTA, OPAQUE_ONLY_CHANGED;
+
+    /** A positive selected-handle witness is mandatory, including for equality. */
+    fun permitsContinuation(witnessMatches: Boolean): Boolean =
+        witnessMatches && (this == EQUAL || this == PUBLIC_METRIC_DELTA)
 }
 
 /**

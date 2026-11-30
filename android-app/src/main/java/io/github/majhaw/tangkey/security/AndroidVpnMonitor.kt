@@ -26,7 +26,7 @@ internal enum class VpnObservationEnd {
     LIVE_CAPABILITIES_WITH_METRIC_CHANGE, LIVE_LINK_CHANGED, OBSERVATION_CHANGED,
     CAPABILITIES_PUBLIC_NON_METRIC_CHANGED, LIVE_CAPABILITIES_PUBLIC_NON_METRIC_CHANGED,
     CAPABILITIES_OPAQUE_ONLY_CHANGED, LIVE_CAPABILITIES_OPAQUE_ONLY_CHANGED,
-    INELIGIBLE_EVIDENCE, PROBE_FAILED
+    INELIGIBLE_EVIDENCE, PROBE_FAILED, WITNESS_UNAVAILABLE
 }
 
 /** Read-only candidate observer. No socket, VPN control, grant persistence or mode selection. */
@@ -34,26 +34,39 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
     private val app = context.applicationContext
     private val connectivity = requireNotNull(app.getSystemService(ConnectivityManager::class.java))
     private val gate = VpnSessionGate()
-    // Option C: independent passive observation, diagnostics only. Never
-    // use its result as permission to serve a request or preserve a grant.
+    // A+: positive selected-handle passive evidence is required but never
+    // sufficient to preserve a reviewed session. Both observers use Android.
     private val continuity = VpnContinuityWitness()
     private var continuityRegistered = false
     fun continuityObservation(): VpnContinuityObservation = continuity.snapshot()
 
+    // All witness mutations and selection share the monitor lock with the
+    // default callbacks. No witness callback can reset a revoked selection.
+    @Synchronized private fun recordWitness(event: () -> Unit) {
+        if (closed) return
+        try { event() } catch (_: Exception) { continuity.unavailable() }
+          catch (_: LinkageError) { continuity.unavailable() }
+        val handle = selectedHandle
+        if (handle != null && !continuity.matches(handle)) {
+            note(VpnObservationEnd.WITNESS_UNAVAILABLE)
+            invalidateEvidence()
+        }
+    }
+
     private val continuityCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) {
+        override fun onAvailable(network: Network) = recordWitness {
             continuity.available(network.networkHandle)
         }
-        override fun onLost(network: Network) {
+        override fun onLost(network: Network) = recordWitness {
             continuity.lost(network.networkHandle)
         }
-        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+        override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) = recordWitness {
             continuity.eligibility(network.networkHandle, eligible(caps))
         }
-        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) = recordWitness {
             continuity.blocked(network.networkHandle, blocked)
         }
-        override fun onUnavailable() { continuity.unavailable() }
+        override fun onUnavailable() = recordWitness { continuity.unavailable() }
     }
 
     private fun startContinuity() {
@@ -88,11 +101,18 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
     )
     private var observation = Observation()
     private var securityEpoch = Any()
+    // Guarded by this monitor. Only a fresh explicit review may select.
+    private var selectedHandle: Long? = null
+    private val reviewLock = Any()
 
     private fun invalidateEvidence() {
         securityEpoch = Any()
+        selectedHandle = null
         gate.invalidate()
     }
+
+    private fun witnessMatches(handle: Long): Boolean =
+        selectedHandle == handle && continuity.matches(handle)
     private var registered = false
     private var closed = false
 
@@ -135,6 +155,9 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         } catch (_: Exception) {
             close()
             false
+        } catch (_: LinkageError) {
+            close()
+            false
         }
     }
 
@@ -161,23 +184,40 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             invalidateEvidence()
             return
         }
-        if (next != observation) {
-            note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED)
-                capabilityEnd(observation.capabilities, next.capabilities, live = false) else reason)
+        if (reason == VpnObservationEnd.CAPABILITIES_CHANGED) {
+            val difference = capabilityDifference(observation.capabilities, next.capabilities)
+            // Do not rely on Observation.equals to notice public fields that
+            // the framework might not compare. Unknown projections fail closed.
+            if (difference != VpnCapabilityDifference.EQUAL &&
+                difference?.permitsContinuation(witnessMatches(network.networkHandle)) != true) {
+                note(capabilityEnd(difference, live = false))
+                invalidateEvidence()
+            }
+        } else if (next != observation) {
+            note(reason)
             invalidateEvidence()
-            observation = next
         }
-        gate.observe(evidence(observation))
+        observation = next
+        val observed = evidence(observation)
+        if (observed == null && selectedHandle != null) {
+            note(VpnObservationEnd.INELIGIBLE_EVIDENCE)
+            invalidateEvidence()
+        }
+        gate.observe(observed)
     }
 
-    // Called only for a strict discrepancy. The projection is diagnostic;
-    // even an apparent metric-only delta revokes exactly as before.
-    private fun capabilityEnd(previous: NetworkCapabilities?, next: NetworkCapabilities?,
-                              live: Boolean): VpnObservationEnd {
+    private fun capabilityDifference(previous: NetworkCapabilities?, next: NetworkCapabilities?):
+        VpnCapabilityDifference? {
+        if (previous == null || next == null) return null
+        return safe {
+            capabilityObservation(previous).difference(capabilityObservation(next), previous == next)
+        }
+    }
+
+    private fun capabilityEnd(difference: VpnCapabilityDifference?, live: Boolean): VpnObservationEnd {
         val fallback = if (live) VpnObservationEnd.LIVE_CAPABILITIES_CHANGED
             else VpnObservationEnd.CAPABILITIES_CHANGED
-        if (previous == null || next == null) return fallback
-        return when (safe { capabilityObservation(previous).difference(capabilityObservation(next), false) }) {
+        return when (difference) {
             VpnCapabilityDifference.PUBLIC_NON_METRIC_CHANGED ->
                 if (live) VpnObservationEnd.LIVE_CAPABILITIES_PUBLIC_NON_METRIC_CHANGED
                 else VpnObservationEnd.CAPABILITIES_PUBLIC_NON_METRIC_CHANGED
@@ -190,11 +230,6 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             else -> fallback
         }
     }
-
-    // Restore the strict full comparison while evaluating Option C. The
-    // previous metric exception remains only on the frozen #36 snapshot.
-    private fun equivalentCapabilities(previous: NetworkCapabilities?, next: NetworkCapabilities?): Boolean =
-        safe { previous == next } == true
 
     private fun eligible(caps: NetworkCapabilities): Boolean =
         caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
@@ -224,6 +259,8 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         return try {
         val (before, epoch) = synchronized(this) {
             if (closed || !registered) return deny(VpnObservationEnd.MONITOR_UNAVAILABLE)
+            val handle = observation.network?.networkHandle ?: return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
+            if (!witnessMatches(handle)) return deny(VpnObservationEnd.WITNESS_UNAVAILABLE)
             observation to securityEpoch
         }
         if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
@@ -233,32 +270,65 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         val caps = connectivity.getNetworkCapabilities(network) ?: return deny(VpnObservationEnd.LIVE_CAPABILITIES_MISSING)
         val properties = connectivity.getLinkProperties(network) ?: return deny(VpnObservationEnd.LIVE_LINK_MISSING)
         val fresh = Observation(network, caps, LinkSnapshot.from(properties), before.blocked)
-        if (!equivalentCapabilities(fresh.capabilities, before.capabilities)) return deny(
-            capabilityEnd(before.capabilities, fresh.capabilities, live = true))
+        val difference = capabilityDifference(before.capabilities, fresh.capabilities)
+        // The selected witness was positive at snapshot time; verify it and
+        // the unchanged security epoch again after all independent reads.
+        if (difference?.permitsContinuation(true) != true)
+            return deny(capabilityEnd(difference, live = true))
         if (fresh.link != before.link) return deny(VpnObservationEnd.LIVE_LINK_CHANGED)
         if (connectivity.activeNetwork != network)
             return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)
         if (connectivity.boundNetworkForProcess != null) return deny(VpnObservationEnd.PROCESS_BOUND)
         if (!permissions()) return deny(VpnObservationEnd.PERMISSION_LOST)
-        // A changed callback, even if later restored, remains a revocation
-        // barrier. The independent observer cannot override this decision.
-        if (synchronized(this) {
-                closed || securityEpoch !== epoch || observation.network != fresh.network ||
-                    observation.link != fresh.link || observation.blocked != fresh.blocked ||
-                    !equivalentCapabilities(observation.capabilities, fresh.capabilities)
-            }) return deny(VpnObservationEnd.OBSERVATION_CHANGED)
-        evidence(fresh) ?: deny(VpnObservationEnd.INELIGIBLE_EVIDENCE)
+        // Security-changing callbacks remain irreversible epoch barriers,
+        // even if the network later looks identical. A+ permits only observed
+        // telemetry deltas on both sides of this independent read.
+        synchronized(this) {
+            if (closed || securityEpoch !== epoch || observation.network != fresh.network ||
+                observation.link != fresh.link || observation.blocked != fresh.blocked)
+                return deny(VpnObservationEnd.OBSERVATION_CHANGED)
+            if (!witnessMatches(network.networkHandle)) return deny(VpnObservationEnd.WITNESS_UNAVAILABLE)
+            val latest = capabilityDifference(observation.capabilities, fresh.capabilities)
+            if (latest?.permitsContinuation(true) != true)
+                return deny(capabilityEnd(latest, live = true))
+            evidence(fresh) ?: deny(VpnObservationEnd.INELIGIBLE_EVIDENCE)
+        }
     } catch (_: Exception) { deny(VpnObservationEnd.PROBE_FAILED) }
       catch (_: LinkageError) { deny(VpnObservationEnd.PROBE_FAILED) }
     }
 
-    fun review(): VpnSessionGate.Review? {
-        firstEnd.set(null)
-        return gate.review(profile, ::live)?.also { continuity.select(it.evidence.handle) }
+    // Serialize explicit review/confirmation attempts, not platform reads
+    // with callbacks. Fresh selection precedes the independent review probe.
+    // No session exists until the user's later confirmation succeeds.
+    fun review(): VpnSessionGate.Review? = synchronized(reviewLock) {
+        val prepared = synchronized(this) {
+            firstEnd.set(null)
+            invalidateEvidence()
+            if (closed || !registered) {
+                note(VpnObservationEnd.MONITOR_UNAVAILABLE)
+                false
+            } else {
+                val candidate = evidence(observation)
+                if (candidate == null) {
+                    note(VpnObservationEnd.INELIGIBLE_EVIDENCE)
+                    false
+                } else {
+                    continuity.select(candidate.handle)
+                    if (!continuity.matches(candidate.handle)) {
+                        note(VpnObservationEnd.WITNESS_UNAVAILABLE)
+                        false
+                    } else {
+                        selectedHandle = candidate.handle
+                        gate.observe(candidate)
+                        true
+                    }
+                }
+            }
+        }
+        if (!prepared) null else gate.review(profile, ::live)
     }
-    fun confirm(review: VpnSessionGate.Review): VpnSessionGate.Session? {
-        firstEnd.set(null)
-        return gate.confirm(review, ::live)
+    fun confirm(review: VpnSessionGate.Review): VpnSessionGate.Session? = synchronized(reviewLock) {
+        gate.confirm(review, ::live)
     }
     fun current(session: VpnSessionGate.Session): Boolean = gate.current(session, ::live)
 
@@ -266,6 +336,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         if (closed) return
         closed = true
         securityEpoch = Any()
+        selectedHandle = null
         gate.close()
         observation = Observation()
         if (registered) safe { connectivity.unregisterNetworkCallback(callback) }
