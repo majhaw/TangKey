@@ -9,7 +9,7 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
 api="${1:-29}"
 case "$api" in
-  29) memory=2048 ;;
+  29) memory=3072 ;;
   36) memory=4096 ;;
   *) echo "Unsupported qualification API" >&2; exit 1 ;;
 esac
@@ -32,7 +32,15 @@ mkdir -p "$ANDROID_AVD_HOME"
   --path "$ANDROID_AVD_HOME/$avd.avd" \
   --package "system-images;android-$api;google_apis;x86_64" <<< 'no'
 test -s "$ANDROID_AVD_HOME/$avd.ini"
-test -s "$ANDROID_AVD_HOME/$avd.avd/config.ini"
+config="$ANDROID_AVD_HOME/$avd.avd/config.ini"
+test -s "$config"
+# Avoid unspecified heap defaults on the old API29 image. Explicit AVD
+# configuration only: no change to application manifest or Android permissions.
+sed -i -E '/^[[:space:]]*vm\.heapSize[[:space:]]*=/d' "$config"
+printf '\nvm.heapSize=512\n' >> "$config"
+grep -Fx 'vm.heapSize=512' "$config"
+"$emulator" -version
+free -m
 "$emulator" -list-avds | grep -Fx "$avd"
 "$emulator" -accel-check
 export ANDROID_SERIAL=emulator-5554
@@ -49,6 +57,9 @@ cleanup() {
     timeout 5 "$adb" get-state || true
     timeout 5 "$adb" shell getprop sys.boot_completed || true
     timeout 5 "$adb" shell pidof system_server || true
+    timeout 5 "$adb" shell getprop dalvik.vm.heapsize || true
+    timeout 5 "$adb" shell getprop dalvik.vm.heapgrowthlimit || true
+    timeout 5 "$adb" shell getprop qemu.dalvik.vm.heapsize || true
     timeout 10 "$adb" logcat -b crash -d -t 200 -v threadtime || true
     timeout 10 "$adb" logcat -b system -d -t 400 -v threadtime || true
     timeout 10 "$adb" logcat -b events -d -t 400 -v threadtime || true
@@ -77,6 +88,30 @@ while true; do
 done
 "$adb" shell getprop ro.build.version.sdk | tr -d '\r' | grep -Fx "$api"
 "$adb" shell getprop ro.product.cpu.abi | tr -d '\r' | grep -Fx x86_64
+# A boot-completed flag alone can survive a system_server crash. Require
+# a responsive package manager and the same system process across a bounded
+# settling window before either APK is installed; never retry the test suite.
+system_pid() {
+  timeout 5 "$adb" shell pidof system_server | tr -d '\r'
+}
+system_before="$(system_pid)"
+[[ "$system_before" =~ ^[0-9]+$ ]]
+heap="$(timeout 5 "$adb" shell getprop dalvik.vm.heapsize | tr -d '\r')"
+growth="$(timeout 5 "$adb" shell getprop dalvik.vm.heapgrowthlimit | tr -d '\r')"
+printf 'API %s runtime heap=%s growth=%s system_server=%s\n' "$api" "$heap" "$growth" "$system_before"
+# ART falls back to 16m when no heapsize is supplied; detect that environment
+# failure before installation rather than reporting an application test failure.
+[[ "$heap" =~ ^([0-9]{1,5})[mM]$ ]] && (( 10#${BASH_REMATCH[1]} >= 128 )) ||
+  { echo "Invalid emulator runtime heap: $heap" >&2; exit 1; }
+if [[ -n "$growth" ]]; then
+  [[ "$growth" =~ ^([0-9]{1,5})[mM]$ ]] && (( 10#${BASH_REMATCH[1]} >= 64 )) ||
+    { echo "Invalid emulator growth limit: $growth" >&2; exit 1; }
+fi
+for _ in 1 2 3; do
+  sleep 4
+  [[ "$(system_pid)" == "$system_before" ]]
+  timeout 10 "$adb" shell pm path android | tr -d '\r' | grep -q '^package:'
+done
 "$adb" shell input keyevent 82 || true
 "$adb" install -r android-app/build/outputs/apk/debug/android-app-debug.apk
 "$adb" install -r android-app/build/outputs/apk/androidTest/debug/android-app-debug-androidTest.apk
@@ -95,6 +130,7 @@ report="$RUNNER_TEMP/tangkey-instrumentation-$api.txt"
 timeout 240 "$adb" shell am instrument -w -r -e class "$classes" \
   io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$report"
 grep -Fx "OK ($expected tests)" "$report"
+[[ "$(system_pid)" == "$system_before" ]]
 IFS=, read -r -a class_array <<< "$classes"
 for class in "${class_array[@]}"; do
   grep -Fq "INSTRUMENTATION_STATUS: class=$class" "$report"
