@@ -152,5 +152,6 @@ Implement guide-owned return path with Android BackHandler for Keys/Settings and
 - [x] Define isolated VPN profile and session trust gate, route model and native peer predicate (local host predicate tests passed; full qualification pending).
 - [x] Implement Android VPN observation, routed peer verification and exact-device native VPN ingress.
 - [x] Implement canonical V1/V2 settings, explicit session confirmation, common lifecycle and all three mode controls (develop only; not yet qualified).
-- [ ] Full automated qualification of frozen VPN milestone including Wi-Fi regressions; verify signed test candidate before physical campaign.
+- [x] Full automated qualification of frozen VPN milestone #35, including Wi-Fi regression suite; merged exact tree to main.
+- [ ] Verify postmerge CI and exact nonproduction signed candidate before physical campaign.
 - [ ] Verify physical VPN TCP/Clevis and revocation, disposable boot/fallback; retain all existing release gates. See VPN_TRUST.md.
