@@ -74,6 +74,35 @@ class IdentityStoreTest {
         assertArrayEquals(bytes, record.readBytes())
     }
 
+    @Test fun authenticatedButInvalidPairDeniesBothProtocolOperations() {
+        val ready = store.initialize()
+        val key = keyStore().getKey(alias, null) as javax.crypto.SecretKey
+        val blob = record.readBytes()
+        val magic = blob.copyOfRange(0, 4)
+        val aad = ("TangKey identity v1:" + context.packageName + ":" + namespace).toByteArray(Charsets.UTF_8)
+        val decrypt = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        decrypt.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, blob.copyOfRange(4, 16)))
+        decrypt.updateAAD(magic)
+        decrypt.updateAAD(aad)
+        val payload = decrypt.doFinal(blob, 16, blob.size - 16)
+        try {
+            // Valid AEAD but invalid signing scalar: recovery must still validate both roles.
+            payload.fill(0, 0, 66)
+            val encrypt = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            encrypt.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            encrypt.updateAAD(magic)
+            encrypt.updateAAD(aad)
+            val invalid = magic + encrypt.iv + encrypt.doFinal(payload)
+            record.writeBytes(invalid)
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            assertThrows(IdentityUnavailableException::class.java) { store.advertisement(null) }
+            assertThrows(IdentityUnavailableException::class.java) { store.recover(ready.identity.exchangeKid, peer) }
+            assertThrows(IdentityUnavailableException::class.java) { store.recover("unknown", peer) }
+            assertEquals(IdentityState.Unavailable, store.state())
+            assertArrayEquals(invalid, record.readBytes())
+        } finally { payload.fill(0) }
+    }
+
     @Test fun missingRecordDoesNotRegenerate() {
         store.initialize()
         assertTrue(record.delete())
