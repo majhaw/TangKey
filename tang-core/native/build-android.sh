@@ -90,26 +90,8 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
     -Wl,-soname,libtangkey_ingress_probe.so -o "$product"
   "$toolchain/llvm-readelf" -lW "$product" | gawk '$1=="LOAD" {n++; if (strtonum($NF)<16384) bad=1} END {exit (n==0 || bad)}'
   "$toolchain/llvm-nm" -D --defined-only "$product" > "$work/product-exports-$abi.txt"
-  grep -q 'Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative "$stage/assets/licenses/OpenSSL-LICENSE.txt"
-  echo "Verified native ABI: $abi"
-  rm -rf "$src"
-done
-printf '%s\n' 'OpenSSL 4.1.0 (Apache-2.0)' "Source: $base/openssl-4.1.0.tar.gz" 'SHA-256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd' 'TangKey source and build instructions: https://github.com/majhaw/TangKey' > "$stage/assets/licenses/OpenSSL-SOURCE.txt"
-cp "$repo/LICENSE" "$stage/assets/licenses/TangKey-LICENSE.txt"
-rm -rf "$out"
-mkdir -p "$(dirname "$out")"
-mv "$stage" "$out"
- "$work/product-exports-$abi.txt"
-  awk '{print $NF}' "$work/product-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative "$stage/assets/licenses/OpenSSL-LICENSE.txt"
-  echo "Verified native ABI: $abi"
-  rm -rf "$src"
-done
-printf '%s\n' 'OpenSSL 4.1.0 (Apache-2.0)' "Source: $base/openssl-4.1.0.tar.gz" 'SHA-256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd' 'TangKey source and build instructions: https://github.com/majhaw/TangKey' > "$stage/assets/licenses/OpenSSL-SOURCE.txt"
-cp "$repo/LICENSE" "$stage/assets/licenses/TangKey-LICENSE.txt"
-rm -rf "$out"
-mkdir -p "$(dirname "$out")"
-mv "$stage" "$out"
- > "$work/product-unexpected-$abi.txt" || true
+  grep -q 'Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative$' "$work/product-exports-$abi.txt"
+  awk '{print $NF}' "$work/product-exports-$abi.txt" | grep -Ev '^Java_io_github_majhaw_tangkey_security_BoundWifiNative_runNative$' > "$work/product-unexpected-$abi.txt" || true
   test ! -s "$work/product-unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$product"
   cp "$src/LICENSE.txt" "$stage/assets/licenses/OpenSSL-LICENSE.txt"
