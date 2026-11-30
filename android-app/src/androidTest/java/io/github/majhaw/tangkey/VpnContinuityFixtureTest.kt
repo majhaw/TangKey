@@ -53,6 +53,10 @@ class VpnContinuityFixtureTest {
         assertFalse(output, output.contains("Error:"))
     }
 
+    // NetworkCapabilities.getTransportTypes is not part of the public SDK.
+    // Use the already qualified public projection, without hidden APIs.
+    private fun transports(caps: NetworkCapabilities): Set<Int> = capabilityObservation(caps).transports
+
     private fun link(network: Network): LinkProperties =
         requireNotNull(connectivity.getLinkProperties(network))
 
@@ -101,7 +105,7 @@ class VpnContinuityFixtureTest {
                 val originalLink = link(original)
                 val originalCaps = requireNotNull(connectivity.getNetworkCapabilities(original))
                 assertTrue("Fixture must have an initial underlying transport",
-                    originalCaps.transportTypes.any { it != NetworkCapabilities.TRANSPORT_VPN })
+                    transports(originalCaps).any { it != NetworkCapabilities.TRANSPORT_VPN })
 
                 // An unchanged handle + VPN membership do not prove that the
                 // tunnel has an upstream connection. Real Android mutation,
@@ -109,7 +113,7 @@ class VpnContinuityFixtureTest {
                 changeUnderlay("NO_UNDERLAY")
                 await("same VPN handle with no underlying transport") {
                     connectivity.activeNetwork == original &&
-                        connectivity.getNetworkCapabilities(original)?.transportTypes?.toSet() ==
+                        connectivity.getNetworkCapabilities(original)?.let(::transports) ==
                         setOf(NetworkCapabilities.TRANSPORT_VPN)
                 }
                 val noUnderlay = requireNotNull(connectivity.getNetworkCapabilities(original))
@@ -128,7 +132,7 @@ class VpnContinuityFixtureTest {
                 changeUnderlay("RESTORE_UNDERLAY")
                 await("same VPN handle with restored underlying transport") {
                     connectivity.activeNetwork == original &&
-                        connectivity.getNetworkCapabilities(original)?.transportTypes?.any {
+                        connectivity.getNetworkCapabilities(original)?.let(::transports)?.any {
                             it != NetworkCapabilities.TRANSPORT_VPN
                         } == true
                 }
