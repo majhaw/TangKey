@@ -1,41 +1,64 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 
 /** Actual Android started-service refusal, not a mock of onStartCommand.
- * Invalid duration is rejected before any identity, network or socket access. */
+ * The emulator must remain unprivileged and have no precise location grant. */
 class TangRecoveryServiceTest {
-    @Test fun invalidDurationCanBeRejectedRepeatedlyWithoutForegroundTimeout() {
+    private fun assertRepeatedRefusal(action: String, reason: RecoveryStopReason, invalidDuration: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val activity = instrumentation.startActivitySync(Intent(context, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        val intent = Intent(context, TangRecoveryService::class.java)
-            .setAction(TangRecoveryService.TEMPORARY)
-            .putExtra(TangRecoveryService.DURATION, 0L)
+        val intent = Intent(context, TangRecoveryService::class.java).setAction(action)
+        if (invalidDuration) intent.putExtra(TangRecoveryService.DURATION, 0L)
         try {
             repeat(2) {
+                val previous = TangRecoveryService.lastOutcome.value
                 instrumentation.runOnMainSync {
                     activity.startService(intent)
                     activity.startService(intent)
                 }
-                // Wait through Android's queued lifecycle callbacks before checking
-                // the terminal result. STOPPING is not a restartable state.
+                // An old FAILED state is not evidence that the next request ran.
                 instrumentation.waitForIdleSync()
                 val deadline = SystemClock.elapsedRealtime() + 10_000L
-                while (TangRecoveryService.state.value != TangRecoveryService.State.FAILED &&
+                while ((TangRecoveryService.state.value != TangRecoveryService.State.FAILED ||
+                        TangRecoveryService.lastOutcome.value == null ||
+                        TangRecoveryService.lastOutcome.value === previous) &&
                     SystemClock.elapsedRealtime() < deadline) Thread.sleep(50)
+                val current = TangRecoveryService.lastOutcome.value
+                assertNotNull(current)
+                assertNotSame("Each attempt must publish a fresh terminal result", previous, current)
                 assertEquals(TangRecoveryService.State.FAILED, TangRecoveryService.state.value)
-                assertEquals(RecoveryStopReason.INVALID_DURATION, TangRecoveryService.lastOutcome.value?.reason)
+                assertEquals(reason, current?.reason)
             }
+            // Observe beyond the foreground promotion timeout implicated in
+            // the original physical crash. No injected authorization or FGS.
+            SystemClock.sleep(6_000)
+            instrumentation.waitForIdleSync()
+            assertEquals(TangRecoveryService.State.FAILED, TangRecoveryService.state.value)
+            assertEquals(reason, TangRecoveryService.lastOutcome.value?.reason)
         } finally {
             context.stopService(intent)
             instrumentation.runOnMainSync { activity.finish() }
         }
+    }
+
+    @Test fun invalidDurationCanBeRejectedRepeatedlyWithoutForegroundTimeout() {
+        assertRepeatedRefusal(TangRecoveryService.TEMPORARY, RecoveryStopReason.INVALID_DURATION, true)
+    }
+
+    @Test fun missingLocationCanBeRejectedRepeatedlyWithoutForegroundTimeout() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assertEquals("Clean emulator must not grant location implicitly",
+            PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION))
+        assertRepeatedRefusal(TangRecoveryService.AUTOMATIC, RecoveryStopReason.NETWORK_PERMISSIONS_MISSING, false)
     }
 }
