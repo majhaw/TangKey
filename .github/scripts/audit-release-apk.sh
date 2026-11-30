@@ -101,3 +101,6 @@ python3 .github/scripts/audit_packaged_licenses.py "$apk" "$report/release-packa
   --inventory "$report/release-runtime-inventory.json"
 python3 .github/scripts/test_verify_runtime_origins.py
 python3 .github/scripts/verify_runtime_origins.py "$report/release-runtime-inventory.json" "$report/release-runtime-origins.json"
+python3 .github/scripts/test_verify_graphics_origin.py
+python3 .github/scripts/verify_graphics_origin.py "$report/release-runtime-inventory.json" "$report/release-runtime-origins.json" "$report/release-packaged-native.json" "$report/release-graphics-origin.json" \
+  --llvm-strip "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
