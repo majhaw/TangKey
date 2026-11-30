@@ -81,6 +81,14 @@ class ReleaseManifestTest(unittest.TestCase):
         root.find("application/service").set(A+"exported","true")
         with self.assertRaises(ValueError): check_manifest(root)
 
+    def test_profile_install_receiver_never_allowed_even_if_private(self):
+        for exported in ("true", "false"):
+            root = manifest()
+            ET.SubElement(root.find("application"), "receiver", {
+                A+"name": "androidx.profileinstaller.ProfileInstallReceiver",
+                A+"exported": exported, A+"permission": "android.permission.DUMP"})
+            with self.assertRaises(ValueError): check_manifest(root)
+
     def test_backup_exclusions_complete(self):
         legacy = exclusions(ET.Element("full-backup-content"))
         modern = ET.Element("data-extraction-rules")

@@ -2,7 +2,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <application>
-        <!-- No external baseline-profile forcing command in the product manifest. -->
-        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver" tools:node="remove" />
+        <!-- This is a removal marker, not a runtime class reference.
+             Lint 9.3.1 reports MissingClass on the marker despite the resolved
+             profileinstaller AAR. Packaged-manifest audit rejects this receiver
+             even if nonexported. Do not suppress MissingClass elsewhere. -->
+        <receiver android:name="androidx.profileinstaller.ProfileInstallReceiver"
+            tools:node="remove" tools:ignore="MissingClass" />
     </application>
 </manifest>

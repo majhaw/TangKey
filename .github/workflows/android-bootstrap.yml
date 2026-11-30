@@ -86,6 +86,16 @@ jobs:
           gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest :android-app:lintRelease :android-app:assembleRelease :android-app:collectReleaseRuntimeInventory || {
             status=$?
             find android-app/build -type f -name 'lint-results*.txt' -print -exec cat {} \; || true
+            # Diagnostic evidence from a failed build is not an APK audit.
+            report=android-app/build/reports/tangkey/failed-build
+            mkdir -p "$report"
+            for kind in merged_manifest merged_manifests packaged_manifests; do
+              if test -d "android-app/build/intermediates/$kind/release"; then
+                find "android-app/build/intermediates/$kind/release" -type f -name AndroidManifest.xml \
+                  -exec cp --parents {} "$report" \;
+              fi
+            done
+            find android-app/build/reports -maxdepth 1 -type f -name 'lint-results*.sarif' -exec cp {} "$report" \;
             exit "$status"
           }
       - name: Verify that unit tests executed
