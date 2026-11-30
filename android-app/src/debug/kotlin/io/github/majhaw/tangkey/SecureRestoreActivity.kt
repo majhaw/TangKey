@@ -43,6 +43,15 @@ internal class RestoreCredentialGate {
     @Synchronized fun cancel() { start() }
 }
 
+/** UI-thread-owned, one presentation per authentication attempt. No persistent URI grant. */
+internal class CredentialFileSelection {
+    var selected: Uri? = null
+        private set
+    fun select(uri: Uri?) { selected = uri }
+    fun take(): Uri? = selected.also { selected = null }
+    fun clear() { selected = null }
+}
+
 /** Debug-only, pristine-target restoration. Pickers carry only URIs and public metadata.
  * Once explicitly dispatched, a repository transaction may finish after pause;
  * no stale result is displayed and no automatic retry is allowed.
@@ -56,7 +65,7 @@ class SecureRestoreActivity : Activity() {
     private var pending = 0
     private var returned = false
     private var archive: Uri? = null
-    private var keyFile: Uri? = null
+    private val credentialFile = CredentialFileSelection()
     private var preview: BackupRestorePreview? = null
     private var rotationReview: BackupRotationReview? = null
     private var field: EditText? = null
@@ -108,9 +117,10 @@ class SecureRestoreActivity : Activity() {
         activityResumed = false
         gate.cancel()
         clearInput()
+        credentialFile.clear()
         if (pending == 0 && !returned) {
             archive = null
-            keyFile = null
+            credentialFile.clear()
             preview = null
             rotationReview = null
         }
@@ -146,7 +156,7 @@ class SecureRestoreActivity : Activity() {
         gate.cancel()
         clearInput()
         archive = null
-        keyFile = null
+        credentialFile.clear()
         preview = null
         rotationReview = null
         pending = 0
@@ -155,6 +165,7 @@ class SecureRestoreActivity : Activity() {
     }
     private fun pick(request: Int) {
         clearInput()
+        credentialFile.clear()
         pending = request
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -174,10 +185,10 @@ class SecureRestoreActivity : Activity() {
         val uri = if (resultCode == RESULT_OK) data?.data?.takeIf { it.scheme == "content" } else null
         if (requestCode == PICK_ARCHIVE) {
             archive = uri
-            keyFile = null
+            credentialFile.clear()
             preview = null
             rotationReview = null
-        } else keyFile = uri
+        } else credentialFile.select(uri)
         returned = true
         if (activityResumed) {
             returned = false
@@ -207,7 +218,7 @@ class SecureRestoreActivity : Activity() {
             line("Encrypted archive selected.")
             val observed = preview
             val reviewed = rotationReview
-            var selected: PublicIdentity? = null
+            val generationsById = mutableMapOf<Int, PublicIdentity>()
             var selection: RadioGroup? = null
             val acknowledgement = if (keyChangeOnly && reviewed != null) {
                 line("Current complete backup authenticated. Review the exact generations:")
@@ -226,7 +237,7 @@ class SecureRestoreActivity : Activity() {
                                 text = "Retained " + (index + 1) + ": " + identity.exchangeKid
                                 isSaveEnabled = false
                                 filterTouchesWhenObscured = true
-                                setOnClickListener { selected = identity }
+                                generationsById[id] = identity
                             })
                         }
                         body.addView(this)
@@ -251,11 +262,12 @@ class SecureRestoreActivity : Activity() {
                 observed == null -> "Authenticate and preview"
                 else -> "Confirm restore"
             }
+            fun selectedGeneration(): PublicIdentity? = selection?.checkedRadioButtonId?.let { generationsById[it] }
             fun enableConfirmation(view: Button) {
                 acknowledgement?.let { check ->
                     fun update() {
                         view.isEnabled = check.isChecked &&
-                            (!retirementOnly || selection?.checkedRadioButtonId != View.NO_ID)
+                            (!retirementOnly || selectedGeneration() != null)
                     }
                     check.setOnCheckedChangeListener { _, _ -> update() }
                     selection?.setOnCheckedChangeListener { _, _ -> update() }
@@ -270,7 +282,7 @@ class SecureRestoreActivity : Activity() {
                 }
                 line("Confirm restore with a fresh credential. No existing identity will be overwritten.")
             }
-            if (keyFile == null) {
+            if (credentialFile.selected == null) {
                 val input = CredentialTransfer.field(this)
                 field = input
                 body.addView(input)
@@ -280,6 +292,7 @@ class SecureRestoreActivity : Activity() {
                 }
                 button("Import recovery credential file") { pick(PICK_KEY) }
                 enableConfirmation(button(actionLabel) {
+                    val selected = selectedGeneration()
                     if (acknowledgement?.isChecked == false || (retirementOnly && reviewed != null && selected == null)) return@button
                     val chars = CredentialTransfer.parse(input.text)
                     if (chars == null) status.text = "Enter exactly 64 lowercase hexadecimal characters."
@@ -287,11 +300,12 @@ class SecureRestoreActivity : Activity() {
                 })
             } else {
                 line("Recovery credential file selected. It will be read only when you authenticate or confirm.")
-                button("Use clipboard instead") { keyFile = null; show() }
+                button("Use clipboard instead") { credentialFile.clear(); show() }
                 button("Choose another credential file") { pick(PICK_KEY) }
                 enableConfirmation(button(actionLabel) {
+                    val selected = selectedGeneration()
                     if (acknowledgement?.isChecked == false || (retirementOnly && reviewed != null && selected == null)) return@button
-                    run(observed, reviewed, selected, acknowledgement?.isChecked == true, null, keyFile)
+                    run(observed, reviewed, selected, acknowledgement?.isChecked == true, null, credentialFile.take())
                 })
             }
             button("Start again") { reset() }
@@ -351,7 +365,7 @@ class SecureRestoreActivity : Activity() {
                 if (activityResumed && gate.isCurrent(token)) {
                     if (verifyOnly) {
                         if (verified) {
-                            archive = null; keyFile = null; preview = null
+                            archive = null; credentialFile.clear(); preview = null
                             body.removeAllViews()
                             line("Backup authenticated and all generations match the current identity at verification time. No identity changed. Independent recovery is not established by this check. Clear the clipboard if used.")
                             button("Close") { finish() }
@@ -359,7 +373,7 @@ class SecureRestoreActivity : Activity() {
                     } else if (keyChangeOnly) {
                         when {
                             rotated -> {
-                                archive = null; keyFile = null; rotationReview = null
+                                archive = null; credentialFile.clear(); rotationReview = null
                                 body.removeAllViews()
                                 line(if (retirementOnly) "Selected retained generation retired. Active and all other generations unchanged. Create and independently test a NEW complete backup."
                                     else "Identity rotated. All old generations retained. Create and independently test a NEW complete backup. Clear the clipboard if used.")
@@ -373,7 +387,7 @@ class SecureRestoreActivity : Activity() {
                             else -> show("Key change review failed: backup mismatch, unavailable identity, no retained keys or capacity reached.")
                         }
                     } else if (restored) {
-                        archive = null; keyFile = null; preview = null
+                        archive = null; credentialFile.clear(); preview = null
                         body.removeAllViews()
                         line("Identity restored. Refresh identity status on the main screen. Clear the clipboard if used.")
                         button("Close") { finish() }

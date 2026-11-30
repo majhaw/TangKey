@@ -18,3 +18,18 @@ Trace every SRS FR/SR to exact reviewed code and test evidence; classify verifie
 
 ## Preliminary release runtime inventory (2026-11-29)
 Add explicit Gradle collectReleaseRuntimeInventory task, resolved release artifacts with component identity, file SHA-256, deterministic order, no paths/secrets; pinned OpenSSL source candidate separately labelled, not a full SBOM or verified native inclusion. Unknown component types/missing artifacts fail. Current release placeholder unchanged. Gradle is unavailable in local runtime; task execution and synthetic manifest tests remain pending, no extra qualification launched. Integrate after release source promotion, actual APK audit and dependency verification. Main frozen 0.8 postmerge CI unaffected.
+
+
+## 0.8 consolidated physical campaign — 2026-11-30
+
+Maintainer reports 14 OK, 2 FAIL, 1 NOT RUN, including partial/reserved passes; see PHYSICAL_08_CAMPAIGN.md for all 17 cases and limitations. Automatic, temporary and biometric stability and rejected startup remain blocking; Clevis interoperability reported successful after configuration. Revocation substeps 7/8 and DNS-SD not performed; independent restoration/durability, separate API29 boot and actual Pi LUKS2 boot/fallback not established. Credential re-presentation deficient in rotation/retirement/restore; existing archive reauthentication is not an explicit fresh presentation. Physical causes remain unconfirmed. No production approval.
+
+
+### Approved 0.9 to 1.0 sequence
+
+1. Stabilize foreground startup, explicit refusal reasons, native owner/closure, automatic and bounded grants, credential confirmations; regression tests without relaxing network evidence or fail-closed behavior.
+2. Complete professional Compose Material 3 Home / Keys / Settings / Activity navigation before 0.9 RC, dark anthracite and mint accent, coherent light theme, accessibility, actual service state, secure identity screens. Mandatory Wi-Fi restrictions are not toggles.
+3. Finish onboarding, configurable 1s–15min grants, real monotonic countdown, scoped discovery, sanitized local diagnostics and request counters, pinned Clevis copying, notification stop.
+4. Promote reviewed product sources to release, isolate debug diagnostics, audit packaged manifest, dependencies/SBOM/provider, documentation and backup-based migration between package IDs.
+5. One grouped exact-tree milestone qualification and nonproduction signed 0.9 RC physical campaign; repeat all applicable 0.8 cases, missing substeps, stability and disposable Pi 5/Trixie LUKS2 boot/fallback. No real disk use.
+6. Residual corrections and final regression; production signing/publication only with explicit approval. No planned 1.0 UI redesign.

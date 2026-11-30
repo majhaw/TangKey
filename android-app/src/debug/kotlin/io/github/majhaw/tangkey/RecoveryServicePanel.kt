@@ -50,7 +50,10 @@ internal fun RecoveryServicePanel() {
     fun startService(action: String) {
         if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) return
         try {
-            context.startForegroundService(Intent(context, TangRecoveryService::class.java)
+            // A visible activity can start a regular service; the service must promote
+            // successfully before dispatching the recovery worker. A refused start
+            // must not leave Android waiting for a mandatory foreground promotion.
+            context.startService(Intent(context, TangRecoveryService::class.java)
                 .setAction(action).putExtra(TangRecoveryService.DURATION, 300_000L)
                 .putExtra(TangRecoveryService.DISCOVERY, discover))
         } catch (_: Exception) { message = "Android denied foreground service startup." }

@@ -78,3 +78,18 @@ Target at most two intermediate physical APK campaigns: 0.8 complete functionali
 
 ## 0.8 full qualification and initial release audit (2026-11-29)
 PR #32 run 46309191259 job 141491454944 succeeded 11m26s, full exact tree 83ce5a62d8c84fa215a5f177f489eb0aa39f7029, 247 app (2 Android JVM,24 core,13 server,58 policy,13 transport,137 instrumentation) +18 CI policy tests. JDK and Netty reference Clevis LUKS2 pinned binding, rotation and offline fallback passed. Source artifact 15329871335, ZIP sha256 cd8b442431e447297f8188616f036fcdc09cfa9b0266c688ff35c7538e06de30. Squash merged main a6ae43c0109f99cf89cc21da96c7b3cec3b416db, same exact tree and single parent b112f92d321247836ee0cf081048a4648688dc9c. Non-destructive develop merge 15a893b72e995f6f53963e89c51c9f510cf120ae retains physical/0.9 documents. Main postmerge run 46310420264 in progress; automatic signing pending, no new artifact distributed. Independent 0.9 work: strict packaged release manifest and backup rules audit with six negative/positive synthetic tests, not yet executed or connected to CI. Release placeholder remains unchanged until reviewed source separation. No production signing, actual LUKS operation or physical outcome claimed.
+
+
+## 0.8 consolidated physical campaign — 2026-11-30
+
+Maintainer reports 14 OK, 2 FAIL, 1 NOT RUN, including partial/reserved passes; see PHYSICAL_08_CAMPAIGN.md for all 17 cases and limitations. Automatic, temporary and biometric stability and rejected startup remain blocking; Clevis interoperability reported successful after configuration. Revocation substeps 7/8 and DNS-SD not performed; independent restoration/durability, separate API29 boot and actual Pi LUKS2 boot/fallback not established. Credential re-presentation deficient in rotation/retirement/restore; existing archive reauthentication is not an explicit fresh presentation. Physical causes remain unconfirmed. No production approval.
+
+
+### Approved 0.9 to 1.0 sequence
+
+1. Stabilize foreground startup, explicit refusal reasons, native owner/closure, automatic and bounded grants, credential confirmations; regression tests without relaxing network evidence or fail-closed behavior.
+2. Complete professional Compose Material 3 Home / Keys / Settings / Activity navigation before 0.9 RC, dark anthracite and mint accent, coherent light theme, accessibility, actual service state, secure identity screens. Mandatory Wi-Fi restrictions are not toggles.
+3. Finish onboarding, configurable 1s–15min grants, real monotonic countdown, scoped discovery, sanitized local diagnostics and request counters, pinned Clevis copying, notification stop.
+4. Promote reviewed product sources to release, isolate debug diagnostics, audit packaged manifest, dependencies/SBOM/provider, documentation and backup-based migration between package IDs.
+5. One grouped exact-tree milestone qualification and nonproduction signed 0.9 RC physical campaign; repeat all applicable 0.8 cases, missing substeps, stability and disposable Pi 5/Trixie LUKS2 boot/fallback. No real disk use.
+6. Residual corrections and final regression; production signing/publication only with explicit approval. No planned 1.0 UI redesign.
