@@ -26,7 +26,7 @@ import zipfile
 root = Path("android-app/build/reports/tangkey")
 dex = (root/"release-dex.txt").read_text()
 for name in ("LoopbackQualificationService", "IngressCapabilityProbe", "WifiBindDiagnostic",
-             "WifiListenerDiagnostic", "ExperimentalIdentityOperations", "QualificationActivityJournal"):
+             "WifiListenerDiagnostic", "ExperimentalIdentityOperations", "QualificationActivityJournal", "NettyLoopbackServer"):
     if name in dex:
         raise SystemExit("Unexpected diagnostic class: " + name)
 for name in ("TangRecoveryService", "SecureRestoreActivity", "SecureBackupActivity"):
@@ -64,6 +64,7 @@ with zipfile.ZipFile(apk) as z, tempfile.TemporaryDirectory() as tmp:
         assert n in names and z.read(n), "Missing license: " + n
 inventory = json.loads((root/"release-runtime-inventory.json").read_text())
 assert inventory["artifacts"], "Empty dependency inventory"
+assert not any(node["ref"] == "project::transport-qualification" for node in inventory["components"]), "Qualification transport in release graph"
 (root/"release-packaged-native.json").write_text(json.dumps({
     "apkSha256": hashlib.sha256(apk.read_bytes()).hexdigest(), "libraries": records
 }, indent=2) + "\n")

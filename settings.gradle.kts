@@ -19,3 +19,5 @@ include(":tang-server")
 include(":interop-tests")
 include(":security")
 include(":transport-netty")
+
+include(":transport-qualification")
