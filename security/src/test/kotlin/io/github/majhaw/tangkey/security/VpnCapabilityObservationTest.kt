@@ -53,4 +53,21 @@ class VpnCapabilityObservationTest {
         gate.observe(evidence)
         assertFalse(gate.current(session) { evidence })
     }
+
+    @Test fun diagnosticDifferenceDoesNotMistakeCombinedOrOpaqueChangesForTelemetry() {
+        assertEquals(VpnCapabilityDifference.EQUAL, first.difference(first, true))
+        assertEquals(VpnCapabilityDifference.OPAQUE_ONLY_CHANGED, first.difference(first, false))
+        for (next in listOf(first.copy(upstream = 7), first.copy(downstream = 8),
+            first.copy(signal = -91))) {
+            assertEquals(VpnCapabilityDifference.PUBLIC_METRIC_DELTA, first.difference(next, false))
+            assertEquals(VpnCapabilityDifference.PUBLIC_METRIC_DELTA, next.difference(first, false))
+        }
+        for (next in listOf(first.copy(capabilities = setOf(12)), first.copy(transports = setOf(4)),
+            first.copy(ownerUid = 123), first.copy(specifier = "other"),
+            first.copy(transportInfo = "other"), first.copy(enterpriseIds = setOf(1)),
+            first.copy(subscriptionIds = setOf(2)))) {
+            assertEquals(VpnCapabilityDifference.PUBLIC_NON_METRIC_CHANGED,
+                first.difference(next.copy(signal = -91), false))
+        }
+    }
 }

@@ -24,6 +24,8 @@ internal enum class VpnObservationEnd {
     DEFAULT_NETWORK_CHANGED, LIVE_CAPABILITIES_MISSING, LIVE_LINK_MISSING,
     LIVE_CAPABILITIES_CHANGED, CAPABILITIES_WITH_METRIC_CHANGE,
     LIVE_CAPABILITIES_WITH_METRIC_CHANGE, LIVE_LINK_CHANGED, OBSERVATION_CHANGED,
+    CAPABILITIES_PUBLIC_NON_METRIC_CHANGED, LIVE_CAPABILITIES_PUBLIC_NON_METRIC_CHANGED,
+    CAPABILITIES_OPAQUE_ONLY_CHANGED, LIVE_CAPABILITIES_OPAQUE_ONLY_CHANGED,
     INELIGIBLE_EVIDENCE, PROBE_FAILED
 }
 
@@ -160,20 +162,34 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
             return
         }
         if (next != observation) {
-            note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED &&
-                metricChanged(observation.capabilities, next.capabilities))
-                VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE else reason)
+            note(if (reason == VpnObservationEnd.CAPABILITIES_CHANGED)
+                capabilityEnd(observation.capabilities, next.capabilities, live = false) else reason)
             invalidateEvidence()
             observation = next
         }
         gate.observe(evidence(observation))
     }
 
-    private fun metricChanged(previous: NetworkCapabilities?, next: NetworkCapabilities?): Boolean =
-        previous != null && next != null && (
-            previous.linkUpstreamBandwidthKbps != next.linkUpstreamBandwidthKbps ||
-            previous.linkDownstreamBandwidthKbps != next.linkDownstreamBandwidthKbps ||
-            previous.signalStrength != next.signalStrength)
+    // Called only for a strict discrepancy. The projection is diagnostic;
+    // even an apparent metric-only delta revokes exactly as before.
+    private fun capabilityEnd(previous: NetworkCapabilities?, next: NetworkCapabilities?,
+                              live: Boolean): VpnObservationEnd {
+        val fallback = if (live) VpnObservationEnd.LIVE_CAPABILITIES_CHANGED
+            else VpnObservationEnd.CAPABILITIES_CHANGED
+        if (previous == null || next == null) return fallback
+        return when (safe { capabilityObservation(previous).difference(capabilityObservation(next), false) }) {
+            VpnCapabilityDifference.PUBLIC_NON_METRIC_CHANGED ->
+                if (live) VpnObservationEnd.LIVE_CAPABILITIES_PUBLIC_NON_METRIC_CHANGED
+                else VpnObservationEnd.CAPABILITIES_PUBLIC_NON_METRIC_CHANGED
+            VpnCapabilityDifference.PUBLIC_METRIC_DELTA ->
+                if (live) VpnObservationEnd.LIVE_CAPABILITIES_WITH_METRIC_CHANGE
+                else VpnObservationEnd.CAPABILITIES_WITH_METRIC_CHANGE
+            VpnCapabilityDifference.OPAQUE_ONLY_CHANGED ->
+                if (live) VpnObservationEnd.LIVE_CAPABILITIES_OPAQUE_ONLY_CHANGED
+                else VpnObservationEnd.CAPABILITIES_OPAQUE_ONLY_CHANGED
+            else -> fallback
+        }
+    }
 
     // Restore the strict full comparison while evaluating Option C. The
     // previous metric exception remains only on the frozen #36 snapshot.
@@ -218,8 +234,7 @@ internal class AndroidVpnMonitor(context: Context, private val profile: VpnProfi
         val properties = connectivity.getLinkProperties(network) ?: return deny(VpnObservationEnd.LIVE_LINK_MISSING)
         val fresh = Observation(network, caps, LinkSnapshot.from(properties), before.blocked)
         if (!equivalentCapabilities(fresh.capabilities, before.capabilities)) return deny(
-            if (metricChanged(before.capabilities, fresh.capabilities)) VpnObservationEnd.LIVE_CAPABILITIES_WITH_METRIC_CHANGE
-            else VpnObservationEnd.LIVE_CAPABILITIES_CHANGED)
+            capabilityEnd(before.capabilities, fresh.capabilities, live = true))
         if (fresh.link != before.link) return deny(VpnObservationEnd.LIVE_LINK_CHANGED)
         if (connectivity.activeNetwork != network)
             return deny(VpnObservationEnd.DEFAULT_NETWORK_CHANGED)

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey.security
 
+/** Categories only; none is permission to preserve an authorization. */
+enum class VpnCapabilityDifference {
+    EQUAL, PUBLIC_NON_METRIC_CHANGED, PUBLIC_METRIC_DELTA, OPAQUE_ONLY_CHANGED
+}
+
 /**
  * Public capability projection for comparison of observations of one VPN.
  * This is not peer identity. Opaque platform fields cannot be individually
@@ -22,6 +27,20 @@ data class VpnCapabilityObservation(
     val downstream: Int,
     val signal: Int
 ) {
+    /** A public metric delta does not prove that opaque fields are unchanged. */
+    fun difference(other: VpnCapabilityObservation, frameworkEqual: Boolean): VpnCapabilityDifference {
+        if (capabilities != other.capabilities || transports != other.transports ||
+            ownerUid != other.ownerUid || specifier != other.specifier ||
+            transportInfo != other.transportInfo || enterpriseIds != other.enterpriseIds ||
+            subscriptionIds != other.subscriptionIds)
+            return VpnCapabilityDifference.PUBLIC_NON_METRIC_CHANGED
+        if (upstream != other.upstream || downstream != other.downstream || signal != other.signal)
+            return VpnCapabilityDifference.PUBLIC_METRIC_DELTA
+        return if (frameworkEqual) VpnCapabilityDifference.EQUAL
+            else VpnCapabilityDifference.OPAQUE_ONLY_CHANGED
+    }
+
+    /** Historical option A comparator; not an authorization predicate. */
     fun corroborates(other: VpnCapabilityObservation, frameworkEqual: Boolean): Boolean {
         if (capabilities != other.capabilities || transports != other.transports ||
             ownerUid != other.ownerUid || specifier != other.specifier ||
