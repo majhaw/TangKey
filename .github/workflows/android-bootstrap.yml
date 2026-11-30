@@ -78,6 +78,7 @@ jobs:
         if: steps.plan.outputs.mode == 'full'
         run: |
           gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :transport-qualification:test :interop-tests:installDist
+          python3 interop-tests/test_physical_smoke.py
           bash interop-tests/test-clevis.sh
           TANGKEY_HTTP_ENGINE=netty bash interop-tests/test-clevis.sh
       - name: Run unit tests, lint and debug build
