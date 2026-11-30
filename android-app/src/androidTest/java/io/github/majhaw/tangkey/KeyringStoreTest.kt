@@ -190,6 +190,38 @@ class KeyringStoreTest {
         assertArrayEquals(raw, file.readBytes())
     }
 
+    @Test fun authenticatedV2InvalidRetainedPairDeniesEvenActiveRequests() {
+        val after = source.rotate(true, source.initialize())
+        val alias = "io.github.majhaw.tangkey.identity.v1.$sourceName"
+        val key = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.getKey(alias, null) as javax.crypto.SecretKey
+        val blob = file.readBytes()
+        val magic = blob.copyOfRange(0, 4)
+        val aad = ("TangKey identity v1:" + app.packageName + ":" + sourceName).toByteArray(Charsets.UTF_8)
+        val decrypt = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+        decrypt.init(javax.crypto.Cipher.DECRYPT_MODE, key, javax.crypto.spec.GCMParameterSpec(128, blob.copyOfRange(4, 16)))
+        decrypt.updateAAD(magic)
+        decrypt.updateAAD(aad)
+        val payload = decrypt.doFinal(blob, 16, blob.size - 16)
+        try {
+            // TKR header 5 bytes, then 396 bytes per generation; corrupt retained signing scalar only.
+            assertEquals(2, payload[4].toInt())
+            payload.fill(0, 5 + 396, 5 + 396 + 66)
+            val encrypt = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+            encrypt.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+            encrypt.updateAAD(magic)
+            encrypt.updateAAD(aad)
+            val invalid = magic + encrypt.iv + encrypt.doFinal(payload)
+            file.writeBytes(invalid)
+            val request = peer()
+            assertThrows(IdentityUnavailableException::class.java) { source.advertisement(null) }
+            assertThrows(IdentityUnavailableException::class.java) { source.recover(after.identity.exchangeKid, request) }
+            assertThrows(IdentityUnavailableException::class.java) { source.recover(after.retained.single().exchangeKid, request) }
+            assertThrows(IdentityUnavailableException::class.java) { source.recover("unknown", request) }
+            assertEquals(IdentityState.Unavailable, source.state())
+            assertArrayEquals(invalid, file.readBytes())
+        } finally { payload.fill(0) }
+    }
+
     @Test fun corruptV2BackupRejectedBeforeReservation() {
         val rotated = source.rotate(true, source.initialize())
         source.exportBackup(true).use { backup ->

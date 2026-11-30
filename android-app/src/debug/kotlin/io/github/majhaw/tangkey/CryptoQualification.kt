@@ -26,12 +26,12 @@ internal object CryptoQualification {
     private const val WIDTH = 66
     private const val MAX_NANOS = 60_000_000_000L
     private val one = BigInteger.ONE
-    private val generator = PublicJwk.fromCoordinates(
+    private val generator by lazy { PublicJwk.fromCoordinates(
         "AMaFjga3BATpzZ4-y2YjlbRCnGSBOQU_tSH4KK9ga009uqFLXnfv51ko_h3BJ6L_qN4zSLPBhWpCm_l-fjHC5b1m",
-        "ARg5KWp4mjvABFyKX7QsfRvZmPVESVebRGgXr70XJz5mLJfucple9CZAxVC5AT-tB2E1PHCGonLCQIi-lHaf0WZQ")
-    private val doubled = PublicJwk.fromCoordinates(
+        "ARg5KWp4mjvABFyKX7QsfRvZmPVESVebRGgXr70XJz5mLJfucple9CZAxVC5AT-tB2E1PHCGonLCQIi-lHaf0WZQ") }
+    private val doubled by lazy { PublicJwk.fromCoordinates(
         "AEM8IZAkJ35-aC_LKIFIwoJ0dAMnmxzMBjUsblUF12m-l7OyBNpu9VUHqhBKOjXFr0HPL6Nk1g_ZZ_Q-OTO6bXg9",
-        "APS7jMf4bbJnAKfz7O7u0_C1xrUQfE2pd0CrIaKZBsQtu7Pjd96fJR9rk5N_qZoySPTq_L6V7cD09xvjVtZh9BsC")
+        "APS7jMf4bbJnAKfz7O7u0_C1xrUQfE2pd0CrIaKZBsQtu7Pjd96fJR9rk5N_qZoySPTq_L6V7cD09xvjVtZh9BsC") }
 
     private fun fixed(n: BigInteger): ByteArray {
         require(n.signum() >= 0 && n.bitLength() <= WIDTH * 8)
