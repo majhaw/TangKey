@@ -85,7 +85,7 @@ def docs_only(delta):
 
 def qualification_ci_changed(delta):
     """Any CI change needs an additional independent proof check."""
-    return any(path.startswith(".github/") for _, _, _, path in delta)
+    return any(path == ".github" or path.startswith(".github/") for _, _, _, path in delta)
 
 
 def validate_docs(delta, target):
@@ -132,7 +132,7 @@ def merged_pr(api, repo, current, before):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def reuse_proof(api, repo, current, before, tree, mode):
+def reuse_proof(api, repo, current, before, tree, mode, *, available=False):
     # Only a single squash-style commit on main and a same-repository merged PR.
     pr = merged_pr(api, repo, current, before)
     if pr is None:
@@ -160,6 +160,10 @@ def reuse_proof(api, repo, current, before, tree, mode):
         jobs = api(f"/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")["jobs"]
         matching = [job for job in jobs if job.get("name") == "build-debug"]
         if len(matching) == 1 and succeeded_job(matching[0], mode, tree):
+            # A newer successful run with deleted/expired artifacts must not
+            # obscure another still usable original proof for this same tree.
+            if available and mode == "full" and not reusable_artifacts(api, rid):
+                continue
             return rid
     return None
 
@@ -245,7 +249,7 @@ def automatic_signing_source(api, repo, current, tree, trigger_id):
             or len(parents) != 1 or not SHA.fullmatch(parents[0].get("sha", ""))):
         raise ValueError("Untrusted merged tree")
     before = parents[0]["sha"]
-    original = reuse_proof(api, repo, current, before, tree, "full")
+    original = reuse_proof(api, repo, current, before, tree, "full", available=True)
     if original is not None and signing_source_proof(api, repo, current, tree, original):
         return original
     if reuse_proof(api, repo, current, before, tree, "docs") is not None:
@@ -365,9 +369,10 @@ def plan(event_name, event, current, tree, repo, api_factory):
     delta = changes(before, current)
     expected = "docs" if docs_only(delta) else "full"
     api = api_factory()
-    run = reuse_proof(api, repo, current, before, tree, expected)
+    run = reuse_proof(api, repo, current, before, tree, expected,
+                      available=expected == "full")
     if not run:
-        return "full", "No trusted exact-tree PR evidence", before
+        return "full", "No trusted exact-tree PR evidence with required available artifacts", before
     if expected == "full":
         if not signing_source_proof(api, repo, current, tree, run):
             return "full", "Original full source failed independent signing-proof checks", before

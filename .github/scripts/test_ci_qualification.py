@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import copy
 import datetime as dt
+import os
+import subprocess
 import tempfile
 from pathlib import Path
 import unittest
@@ -65,6 +67,13 @@ def signing_proof(pr, run, j, commit, pulls=None, jobs=None):
             return {"jobs": [j] if jobs is None else jobs}
         raise AssertionError(path)
     return signing_source_proof(api, REPO, MERGE, TREE, 1)
+
+
+def live_artifacts():
+    return [dict(id=i, name=n, size_in_bytes=10, expired=False,
+                 digest="sha256:"+"a"*64, expires_at="2099-12-03T00:00:00Z")
+            for i,n in enumerate(("tangkey-bootstrap-debug",
+                "tangkey-qualified-release-unsigned", "tangkey-release-audit"), 1)]
 
 
 class QualificationTests(unittest.TestCase):
@@ -219,6 +228,8 @@ class AutomaticSigningTests(unittest.TestCase):
                 return [pr]
             if path.startswith("/actions/workflows/"):
                 return {"workflow_runs": [original]}
+            if path == "/actions/runs/1/artifacts?per_page=100":
+                return {"total_count": 3, "artifacts": live_artifacts()}
             raise AssertionError(path)
         return automatic_signing_source(api, REPO, MERGE, TREE, 2)
 
@@ -337,6 +348,51 @@ class TargetedPostMergeTests(unittest.TestCase):
 
 
 class ArtifactAndPredecessorTests(unittest.TestCase):
+    def test_available_older_original_is_selected_instead_of_rebuilding(self):
+        pr, run, j = fixture()
+        newer = dict(run, id=2)
+        def api(path):
+            if path.startswith("/commits/"):
+                return [pr]
+            if path.startswith("/actions/workflows/"):
+                return {"workflow_runs": [newer, run]}
+            if path.endswith("/jobs?per_page=100"):
+                return {"jobs": [j]}
+            if path == "/actions/runs/2/artifacts?per_page=100":
+                return {"total_count": 0, "artifacts": []}
+            if path == "/actions/runs/1/artifacts?per_page=100":
+                return {"total_count": 3, "artifacts": live_artifacts()}
+            raise AssertionError(path)
+        self.assertEqual(1, reuse_proof(api, REPO, MERGE, BASE, TREE, "full", available=True))
+
+    def test_real_git_predecessor_subprocess_not_worktree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def cmd(*args):
+                return subprocess.check_output(["git", "-C", directory, *args],
+                                               stderr=subprocess.DEVNULL).decode().strip()
+            cmd("init", "-q")
+            cmd("config", "user.email", "fixture@example.invalid")
+            cmd("config", "user.name", "Fixture")
+            policy = Path(directory) / ".github/scripts/ci_qualification.py"
+            policy.parent.mkdir(parents=True)
+            policy.write_text("import sys\nraise SystemExit(0 if sys.argv[1:] == "
+                              + repr(["--verify-signing-source", MERGE, TREE, "1"]) + " else 1)\n")
+            cmd("add", ".")
+            cmd("commit", "-qm", "protected predecessor")
+            before = cmd("rev-parse", "HEAD")
+            policy.write_text("raise SystemExit(1)\n")
+            cmd("add", ".")
+            cmd("commit", "-qm", "changed policy")
+            changed = cmd("rev-parse", "HEAD")
+            cwd = os.getcwd()
+            try:
+                os.chdir(directory)
+                self.assertTrue(predecessor_accepts(before, MERGE, TREE, 1))
+                self.assertFalse(predecessor_accepts(changed, MERGE, TREE, 1))
+                self.assertFalse(predecessor_accepts(before, MERGE, TREE, 2))
+            finally:
+                os.chdir(cwd)
+
     def test_artifacts_must_be_unique_live_and_digest_bound(self):
         now = dt.datetime(2026, 11, 30, tzinfo=dt.timezone.utc)
         valid = [dict(id=i, name=n, size_in_bytes=10, expired=False,
