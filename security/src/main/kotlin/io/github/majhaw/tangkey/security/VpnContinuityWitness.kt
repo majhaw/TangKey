@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey.security
 
-/** Advisory only: never an authorization, identity, or proof of packet delivery. */
+/** Passive evidence: necessary for A+ continuity, never sufficient for authorization or identity. */
 enum class VpnContinuityObservation {
     NOT_SELECTED, OBSERVED_MATCH, UNKNOWN_AT_SELECTION, LOST_MATCH,
     BLOCKED, INELIGIBLE, DUPLICATE_AVAILABLE, UNAVAILABLE, CAPACITY_EXCEEDED, CLOSED
@@ -70,6 +70,11 @@ class VpnContinuityWitness : AutoCloseable {
         if (result == VpnContinuityObservation.OBSERVED_MATCH ||
             result == VpnContinuityObservation.NOT_SELECTED) result = VpnContinuityObservation.UNAVAILABLE
     }
+
+    /** Match the actual selected handle, not merely a positive observation of some VPN. */
+    @Synchronized fun matches(handle: Long): Boolean =
+        !closed && !unavailable && !overflow && selected == handle &&
+            result == VpnContinuityObservation.OBSERVED_MATCH
 
     @Synchronized fun snapshot(): VpnContinuityObservation = result
 

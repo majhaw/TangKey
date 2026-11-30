@@ -100,6 +100,8 @@ class NetworkMonitorTest {
         val a = io.github.majhaw.tangkey.security.capabilityObservation(original)
         val b = io.github.majhaw.tangkey.security.capabilityObservation(copy)
         assertTrue(a.corroborates(b, original == copy))
+        assertTrue(a.difference(b, original == copy).permitsContinuation(true))
+        assertFalse(a.difference(b, original == copy).permitsContinuation(false))
         assertEquals(original.capabilities.toSet(), a.capabilities)
         assertEquals(original.linkUpstreamBandwidthKbps, a.upstream)
         assertEquals(original.linkDownstreamBandwidthKbps, a.downstream)

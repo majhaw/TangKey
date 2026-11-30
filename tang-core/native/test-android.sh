@@ -159,7 +159,7 @@ if [[ "$api" == 36 ]]; then
   grep -Fx 'OK (1 test)' "$fixture_report"
   grep -Fq 'INSTRUMENTATION_STATUS: class=io.github.majhaw.tangkey.VpnContinuityFixtureTest' "$fixture_report"
   "$adb" logcat -d -s TangKeyVpnFixtureTest:I '*:S' | tee "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
-  grep -Fq 'UNDERLAY_REMOVED same_handle=true same_link=true strict=DENIED witness=OBSERVED_MATCH' "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
+  grep -Fq 'UNDERLAY_REMOVED same_handle=true same_link=true policy=DENIED witness=OBSERVED_MATCH' "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
   grep -Fq 'UNDERLAY_RESTORED same_handle=true old_grant=DENIED' "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
   [[ "$(system_pid)" == "$system_before" ]]
   "$adb" uninstall io.github.majhaw.tangkey.vpnfixture
