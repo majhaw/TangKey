@@ -19,6 +19,7 @@ class TangRecoveryServiceTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val intent = Intent(context, TangRecoveryService::class.java).setAction(action)
         if (invalidDuration) intent.putExtra(TangRecoveryService.DURATION, 0L)
+        else if (action == TangRecoveryService.VPN_TEMPORARY) intent.putExtra(TangRecoveryService.DURATION, 1000L)
         try {
             repeat(2) {
                 val previous = TangRecoveryService.lastOutcome.value
@@ -60,5 +61,13 @@ class TangRecoveryServiceTest {
         assertEquals("Clean emulator must not grant location implicitly",
             PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION))
         assertRepeatedRefusal(TangRecoveryService.AUTOMATIC, RecoveryStopReason.NETWORK_PERMISSIONS_MISSING, false)
+    }
+
+    @Test fun vpnAutomaticWithoutSessionTicketIsRejectedRepeatedly() {
+        assertRepeatedRefusal(TangRecoveryService.VPN_AUTOMATIC, RecoveryStopReason.VPN_SESSION_REFUSED, false)
+    }
+
+    @Test fun vpnTemporaryWithoutSessionTicketIsRejectedRepeatedly() {
+        assertRepeatedRefusal(TangRecoveryService.VPN_TEMPORARY, RecoveryStopReason.VPN_SESSION_REFUSED, false)
     }
 }

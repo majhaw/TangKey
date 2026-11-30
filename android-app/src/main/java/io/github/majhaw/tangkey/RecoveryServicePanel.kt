@@ -14,6 +14,8 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -23,6 +25,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.github.majhaw.tangkey.security.AndroidNetworkMonitor
+import io.github.majhaw.tangkey.security.AndroidVpnMonitor
+import io.github.majhaw.tangkey.security.AndroidSettingsStore
+import io.github.majhaw.tangkey.security.ServerSettings
+import io.github.majhaw.tangkey.security.SettingsState
+import io.github.majhaw.tangkey.security.VpnSessionGate
 import io.github.majhaw.tangkey.security.WifiLink
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
@@ -76,7 +83,7 @@ internal fun RecoveryOptionsPanel() {
         busy = false
     }
     Text("Recovery options", style = MaterialTheme.typography.titleLarge)
-    Text("Trusted Wi-Fi is mandatory. Android may limit operation while locked or after reboot.")
+    Text("Recovery requires trusted Wi-Fi or a confirmed VPN session. Android may limit locked-screen operation; boot recovery applies only to Wi-Fi.")
     OutlinedTextField(duration, { if (it.length <= 3 && it.all(Char::isDigit)) duration = it },
         enabled = editable && !busy, label = { Text("Temporary duration (1–900 seconds)") }, singleLine = true)
     Button(enabled = editable && !busy && duration.toLongOrNull()?.let { it in 1L..900L } == true, onClick = {
@@ -113,6 +120,10 @@ internal fun RecoveryOptionsPanel() {
 private data class TemporaryReview(val monitor: AndroidNetworkMonitor, val link: WifiLink,
                                    val duration: Long, val discover: Boolean, val biometric: Boolean)
 
+private data class VpnReview(val monitor: AndroidVpnMonitor, val review: VpnSessionGate.Review,
+                             val settings: ServerSettings, val mode: RecoveryMode,
+                             val duration: Long, val biometric: Boolean)
+
 @Composable
 internal fun RecoveryServicePanel() {
     val context = LocalContext.current
@@ -127,6 +138,9 @@ internal fun RecoveryServicePanel() {
     val biometricGate = remember { BiometricGrantGate() }
     var preparationJob by remember { mutableStateOf<Job?>(null) }
     var preparingMonitor by remember { mutableStateOf<AndroidNetworkMonitor?>(null) }
+    var preparingVpnMonitor by remember { mutableStateOf<AndroidVpnMonitor?>(null) }
+    var vpnPreparation by remember { mutableStateOf<Any?>(null) }
+    var vpnReview by remember { mutableStateOf<VpnReview?>(null) }
     var preparing by remember { mutableStateOf(false) }
     var review by remember { mutableStateOf<TemporaryReview?>(null) }
     var biometricSignal by remember { mutableStateOf<CancellationSignal?>(null) }
@@ -151,6 +165,8 @@ internal fun RecoveryServicePanel() {
     fun cancelBiometric() {
         confirm = null
         review = null
+        vpnReview = null
+        vpnPreparation = null
         biometricGate.cancel()
         biometricSignal?.cancel()
         biometricSignal = null
@@ -158,6 +174,8 @@ internal fun RecoveryServicePanel() {
         preparationJob = null
         preparingMonitor?.close()
         preparingMonitor = null
+        preparingVpnMonitor?.close()
+        preparingVpnMonitor = null
         preparing = false
     }
 
@@ -165,8 +183,14 @@ internal fun RecoveryServicePanel() {
         it == TangRecoveryService.State.STOPPED || it == TangRecoveryService.State.FAILED
     }
     fun startService(action: String, millis: Long, useDiscovery: Boolean, ticket: Long = 0L) {
+        fun cancelTicket() {
+            if (ticket == 0L) return
+            if (action == TangRecoveryService.VPN_AUTOMATIC || action == TangRecoveryService.VPN_TEMPORARY)
+                VpnStartHandoff.cancel(ticket)
+            else TemporaryStartHandoff.cancel(ticket)
+        }
         if (!idleService() || activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) {
-            if (ticket != 0L) TemporaryStartHandoff.cancel(ticket)
+            cancelTicket()
             return
         }
         try {
@@ -175,7 +199,7 @@ internal fun RecoveryServicePanel() {
                 .putExtra(TangRecoveryService.DISCOVERY, useDiscovery)
                 .putExtra(TangRecoveryService.START_TICKET, ticket)))
         } catch (_: Exception) {
-            if (ticket != 0L) TemporaryStartHandoff.cancel(ticket)
+            cancelTicket()
             message = "Android denied foreground service startup."
         }
     }
@@ -278,6 +302,128 @@ internal fun RecoveryServicePanel() {
             }
         }
     }
+    fun dispatchVpn(approved: VpnReview) {
+        val monitor = approved.monitor
+        if (preparingVpnMonitor !== monitor) return
+        if (!resumed || !idleService() ||
+            activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) {
+            cancelBiometric()
+            return
+        }
+        val authorizedAt = SystemClock.elapsedRealtime()
+        vpnReview = null
+        val token = vpnPreparation ?: return
+        preparationJob = scope.launch {
+            try {
+                val session = withContext(Dispatchers.IO) { monitor.confirm(approved.review) }
+                if (vpnPreparation !== token || preparingVpnMonitor !== monitor) return@launch
+                if (session == null || !resumed || !idleService() ||
+                    activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != true) {
+                    cancelBiometric()
+                    message = "VPN session changed or unavailable. Review it again."
+                    return@launch
+                }
+                // Transfer the same monitor exactly once; no close/re-register gap.
+                val ticket = VpnStartHandoff.offer(PreparedVpnStart(monitor, session, approved.settings,
+                    approved.mode, approved.duration, approved.biometric, authorizedAt))
+                preparingVpnMonitor = null
+                vpnPreparation = null
+                preparing = false
+                preparationJob = null
+                val action = if (approved.mode == RecoveryMode.AUTOMATIC)
+                    TangRecoveryService.VPN_AUTOMATIC else TangRecoveryService.VPN_TEMPORARY
+                startService(action, approved.duration, false, ticket)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (vpnPreparation === token) {
+                    cancelBiometric()
+                    message = "VPN authorization could not be transferred."
+                }
+            } finally {
+                if (vpnPreparation === token) preparationJob = null
+            }
+        }
+    }
+
+    fun approveVpn(approved: VpnReview) {
+        val visible = activity ?: return
+        if (vpnReview !== approved || preparingVpnMonitor !== approved.monitor) return
+        if (!resumed || !idleService() || !visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            cancelBiometric()
+            return
+        }
+        vpnReview = null
+        if (!approved.biometric) {
+            dispatchVpn(approved)
+            return
+        }
+        val token = biometricGate.begin()
+        val signal = CancellationSignal()
+        biometricSignal = signal
+        try {
+            StrongBiometricPrompt.authenticate(visible, signal, {
+                if (biometricGate.consume(token, visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
+                    biometricSignal = null
+                    dispatchVpn(approved)
+                }
+            }, {
+                if (biometricGate.consume(token, resumed)) {
+                    cancelBiometric()
+                    message = "Biometric authorization cancelled or unavailable."
+                }
+            }, vpn = true)
+        } catch (_: Exception) {
+            cancelBiometric()
+            message = "Strong biometric authorization unavailable."
+        }
+    }
+
+    fun prepareVpn(mode: RecoveryMode, millis: Long, biometric: Boolean) {
+        if (Build.VERSION.SDK_INT < 33 || activity == null || !resumed || !idleService()) return
+        cancelBiometric()
+        val token = Any()
+        vpnPreparation = token
+        preparing = true
+        preparationJob = scope.launch {
+            try {
+                val settings = withContext(Dispatchers.IO) {
+                    (AndroidSettingsStore(context.applicationContext).load() as? SettingsState.Ready)?.settings
+                }
+                if (vpnPreparation !== token) return@launch
+                val profile = settings?.vpnProfile
+                if (profile == null || !AndroidVpnMonitor.permissions(context.applicationContext)) {
+                    cancelBiometric()
+                    message = "Configure a VPN profile and grant required network permissions in Settings."
+                    return@launch
+                }
+                val monitor = AndroidVpnMonitor(context.applicationContext, profile)
+                preparingVpnMonitor = monitor
+                check(monitor.start())
+                var observed: VpnSessionGate.Review? = null
+                for (attempt in 0 until 20) {
+                    observed = withContext(Dispatchers.IO) { monitor.review() }
+                    if (observed != null) break
+                    delay(100)
+                }
+                val original = requireNotNull(observed)
+                if (vpnPreparation !== token || preparingVpnMonitor !== monitor) return@launch
+                if (!resumed || !idleService()) {
+                    cancelBiometric()
+                    return@launch
+                }
+                vpnReview = VpnReview(monitor, original, requireNotNull(settings), mode, millis, biometric)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) {
+                if (vpnPreparation === token) {
+                    cancelBiometric()
+                    message = "Verified VPN unavailable. Check the tunnel address and client routes."
+                }
+            } finally {
+                if (vpnPreparation === token) preparationJob = null
+            }
+        }
+    }
+
     DisposableEffect(activity) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) resumed = true
@@ -296,7 +442,7 @@ internal fun RecoveryServicePanel() {
         Text(when (state) {
             TangRecoveryService.State.STOPPED -> "Server disabled"
             TangRecoveryService.State.STARTING -> "Starting server"
-            TangRecoveryService.State.WAITING -> "Waiting for trusted Wi-Fi"
+            TangRecoveryService.State.WAITING -> "Waiting for authorized network"
             TangRecoveryService.State.STOPPING -> "Stopping server"
             TangRecoveryService.State.FAILED -> "Recovery unavailable"
             is TangRecoveryService.State.LISTENING -> if (available) "Server active" else "Authorization ended"
@@ -305,7 +451,7 @@ internal fun RecoveryServicePanel() {
                 MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         if (available && listening != null) {
             Text(listening.url, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-            Text("Verified trusted Wi-Fi · exact interface")
+            Text(if (listening.vpn) "Confirmed VPN session · exact interface" else "Verified trusted Wi-Fi · exact interface")
             listening.ssid?.let { Text("SSID: $it") }
             Text(if (listening.biometric) "Biometric" else if (listening.mode == RecoveryMode.TEMPORARY) "Temporary" else "Automatic")
             remaining?.let { Text("${it / 60}:${(it % 60).toString().padStart(2, '0')} remaining") }
@@ -342,6 +488,7 @@ internal fun RecoveryServicePanel() {
         style = MaterialTheme.typography.bodySmall)
     Text("RECOVERY MODE", style = MaterialTheme.typography.labelLarge)
     DashboardCard {
+        Text("Wi-Fi", style = MaterialTheme.typography.titleMedium)
         Button(enabled = canStart, onClick = { confirm = TangRecoveryService.AUTOMATIC }, modifier = Modifier.fillMaxWidth()) {
             Text("Automatic")
         }
@@ -360,7 +507,20 @@ internal fun RecoveryServicePanel() {
             Text("Advertise via local DNS-SD on this verified Wi-Fi (optional)")
         }
     }
-    if (preparing && review == null && biometricSignal == null) Text("Checking current Wi-Fi…")
+    if (Build.VERSION.SDK_INT >= 33) DashboardCard {
+        Text("VPN", style = MaterialTheme.typography.titleMedium)
+        Text("Connect your VPN first. Configure its local address and allowed clients in Settings. Every observed VPN session requires confirmation.")
+        Button(enabled = canStart, onClick = { prepareVpn(RecoveryMode.AUTOMATIC, 0L, false) },
+            modifier = Modifier.fillMaxWidth()) { Text("VPN automatic") }
+        OutlinedButton(enabled = canStart, onClick = {
+            duration?.let { prepareVpn(RecoveryMode.TEMPORARY, it, false) }
+        }, modifier = Modifier.fillMaxWidth()) { Text("VPN temporary") }
+        OutlinedButton(enabled = canStart, onClick = {
+            duration?.let { prepareVpn(RecoveryMode.TEMPORARY, it, true) }
+        }, modifier = Modifier.fillMaxWidth()) { Text("VPN biometric") }
+    }
+    if (preparing && review == null && vpnReview == null && biometricSignal == null)
+        Text(if (vpnPreparation != null) "Checking current VPN…" else "Checking current Wi-Fi…")
     if (preparing) OutlinedButton(onClick = { cancelBiometric() }) { Text("Cancel authorization") }
     Button(enabled = preparing || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED),
         onClick = { cancelBiometric(); requestRecoveryStop(context) }, modifier = Modifier.fillMaxWidth(),
@@ -397,6 +557,28 @@ internal fun RecoveryServicePanel() {
             }
         }
         Text("Use disposable data and a separately verified fallback. No real disk use.")
+    }
+    vpnReview?.let { approved ->
+        AlertDialog(onDismissRequest = { cancelBiometric() },
+            title = { Text("Confirm current VPN session") },
+            text = {
+                Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
+                    Text("Confirm that this is the VPN you intend to trust. Android does not disclose its remote peer identity to TangKey.")
+                    Text("Tunnel: ${approved.review.evidence.endpoint.interfaceName}")
+                    Text("Address: ${approved.review.evidence.endpoint.localAddress.hostAddress}/${approved.review.evidence.endpoint.prefixLength}")
+                    Text("Allowed clients:")
+                    approved.review.profile.clients.sortedBy { it.hostAddress }.forEach {
+                        Text(it.hostAddress.orEmpty())
+                    }
+                    Text(if (approved.mode == RecoveryMode.AUTOMATIC)
+                        "Automatic recovery until stopped or the observed VPN session changes."
+                        else "Recovery for at most ${approved.duration / 1000} seconds; network changes revoke authorization.")
+                    Text("Tang does not authenticate individual clients. Use disposable test data and a verified fallback.")
+                }
+            },
+            confirmButton = { TextButton(enabled = resumed && idleService() && preparingVpnMonitor === approved.monitor,
+                onClick = { approveVpn(approved) }) { Text("Enable VPN test recovery") } },
+            dismissButton = { TextButton(onClick = { cancelBiometric() }) { Text("Cancel") } })
     }
     confirm?.let { action ->
         val approved = review
