@@ -27,6 +27,7 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL, Android Keystore-backed AES-256-GCM 
 | FR-302 | Bind to authorized network addresses only; re-evaluate policy on connectivity changes and each recovery. |
 | FR-303 | Configure trusted Wi-Fi profiles and optional client IP filters; neither is cryptographic identity. |
 | FR-304 | Optional DNS-SD/mDNS discovery, disabled by default; validate Clevis resolution separately. |
+| FR-305 | Support explicitly authorized existing Android VPN tunnels (initial reference WireGuard via Freebox), private IPv4 including /32 and exact client allowlist, with standard unmodified Clevis; revoke on observed session loss/change. No implicit VPN trust or Wi-Fi fallback. |
 | FR-401 | Disabled mode denies recovery; automatic mode permits recovery on trusted networks only. |
 | FR-402 | Temporary authorization expires against a monotonic clock; revoke authorization on restart or network change. |
 | FR-403 | Optional biometric approval grants explicit bounded authorization; no claim of individual disk identity. |
@@ -49,6 +50,7 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL, Android Keystore-backed AES-256-GCM 
 | SR-302 | Strict method, path, JSON and content-type handling consistent with official clients; controlled errors. |
 | SR-401 | Minimal Android permissions, no analytics, ads, tracking or unsolicited external traffic. |
 | SR-402 | Recovery denied on unknown or invalid security policy; authorization checked at execution, including concurrent policy changes. |
+| SR-403 | VPN recovery requires exclusive verified interface ingress, explicit session consent unless a reliable stronger identity mechanism is established, corroborated routes, exact socket endpoints and fail-closed revocation. IP selectors alone are not authentication. |
 | SR-601 | Pin build tools and action commits, verify dependency integrity, scan dependencies, produce SBOM. |
 | SR-602 | Release signing fails closed without production credentials; debug APKs are explicitly labeled non-production. |
 | SR-603 | Release workflows isolated from untrusted PRs and secrets never committed. |
