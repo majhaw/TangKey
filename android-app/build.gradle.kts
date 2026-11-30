@@ -137,17 +137,33 @@ androidComponents.onVariants(androidComponents.selector().withName("release")) {
         check(components.map { it["ref"] }.distinct().size == components.size) { "Duplicate graph component" }
         val resolved = incoming.artifacts.artifacts
         check(resolved.isNotEmpty()) { "No resolved release artifacts" }
-        val entries = resolved.map { artifact ->
+        val occurrences = resolved.map { artifact ->
             val identity = identity(artifact.id.componentIdentifier)
             val file = artifact.file
             check(file.isFile && file.length() > 0) { "Missing resolved artifact file" }
             identity + mapOf("file" to file.name, "sha256" to sha256(file))
         }.sortedWith(compareBy({ it["kind"] }, { it["group"] ?: "" },
             { it["name"] }, { it["version"] ?: "" }, { it["file"] }, { it["sha256"] }))
-        check(entries.distinct().size == entries.size) { "Duplicate release artifact identity" }
+        // AGP/Gradle may expose the same resolved file through more than one
+        // variant. Collapse only byte-identical component/file observations,
+        // record their multiplicity, and refuse conflicting content.
+        val grouped = occurrences.groupBy { it.getValue("ref") to it.getValue("file") }
+        val duplicates = mutableListOf<Map<String, Any>>()
+        val entries = grouped.map { (key, copies) ->
+            check(copies.distinct().size == 1) {
+                "Conflicting release artifact bytes: ${key.first} / ${key.second}"
+            }
+            if (copies.size > 1) duplicates += mapOf(
+                "ref" to key.first, "file" to key.second,
+                "sha256" to copies.first().getValue("sha256"), "occurrences" to copies.size)
+            copies.first()
+        }
+        check(entries.isNotEmpty() && entries.distinct().size == entries.size)
         val data = mapOf("format" to "tangkey-runtime-inventory-v2",
             "scope" to "resolved release runtime classpath graph and artifacts",
             "root" to root, "components" to components, "artifacts" to entries,
+            "resolvedArtifactOccurrences" to occurrences.size,
+            "identicalArtifactDuplicates" to duplicates,
             "nativeSourceCandidate" to mapOf(
                 "name" to "OpenSSL", "version" to "4.1.0", "license" to "Apache-2.0",
                 "source" to "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz",
@@ -156,7 +172,8 @@ androidComponents.onVariants(androidComponents.selector().withName("release")) {
         val output = releaseInventory.get().asFile
         output.parentFile.mkdirs()
         output.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(data)) + "\n", Charsets.UTF_8)
-        println("Release runtime artifacts inventoried: " + entries.size)
+        println("Release runtime artifacts inventoried: " + entries.size +
+            " from " + occurrences.size + " resolved observations; duplicate groups: " + duplicates.size)
     }
 }
 

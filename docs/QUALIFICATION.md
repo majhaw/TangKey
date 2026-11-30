@@ -245,3 +245,7 @@ Run 46362614199, job 141660959463, exact head 5cad1b0ba8eb4ac4a94db13f44470e1c26
 
 ### Additional 0.9 evidence
 OSV collector local synthetic tests 6/6 on exact source/test Git blobs 4d5f76fb6e0091d8d01175f947049750423c568d and 2b6064672656fe14e1471e4fbacf628a1b258db9. Live graph/advisory collection and manual disposition pending. Added Android group-order boundary test (146 expected instrumentation on next snapshot); not executed. Provider source review is not whole-path timing proof or production approval.
+
+
+### #33 third CI result and artifact identity correction
+Run 46364131642, job 141665756131, head 2ea2a972b605e9d08c82bbb3d34559845d7daf4f, failed at collectReleaseRuntimeInventory (Duplicate release artifact identity). CI policy, host Tang/Clevis, four native ABI checks and lintDebug succeeded. Release lint analysis ran but final release lint, APK audit and instrumentation were not reached/completed; no qualified artifact. Exact duplicates in the recorded component/file/SHA identity map are now collapsed only when all fields and hashes are equal, with occurrence count and duplicate groups retained; different bytes under the same component/file name remain a hard failure. Do not silently omit a dependency. Batch this correction with independently prepared Wi-Fi review, advisory scanner, P-521 boundary test and license audit; requalify on same draft PR. OpenSSL patch, actual graph/manifest/advisory review and physical gates remain open. No main merge or signature.
