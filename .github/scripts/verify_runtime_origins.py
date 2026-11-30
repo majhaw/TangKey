@@ -10,6 +10,10 @@ import hashlib
 import json
 import re
 import urllib.request
+import urllib.error
+import time
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -35,15 +39,51 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("Unexpected Maven repository redirect")
 
 
-def download(url, limit):
+TRANSIENT_HTTP = frozenset({408, 429, 500, 502, 503, 504})
+MAX_ATTEMPTS = 4
+MAX_RETRY_DELAY = 30
+
+
+def retry_delay(header, attempt):
+    """Bounded server-directed delay. Invalid or excessive delays fail closed."""
+    delay = 2 ** (attempt + 1)
+    if header is None:
+        return delay
+    try:
+        if re.fullmatch(r"[0-9]{1,9}", header):
+            requested = int(header)
+        else:
+            date = parsedate_to_datetime(header)
+            require(date.tzinfo is not None, "Invalid Retry-After timezone")
+            requested = max(0, (date - datetime.now(timezone.utc)).total_seconds())
+    except (TypeError, ValueError, OverflowError):
+        raise ValueError("Invalid Maven Retry-After") from None
+    require(requested <= MAX_RETRY_DELAY, "Maven Retry-After exceeds bounded retry budget")
+    return max(delay, requested)
+
+
+def download(url, limit, *, sleep=time.sleep):
     require(url.startswith((GOOGLE, CENTRAL)), "Unreviewed repository")
     opener = urllib.request.build_opener(NoRedirect())
     request = urllib.request.Request(url, headers={"User-Agent": "TangKey-release-audit/1"})
-    with opener.open(request, timeout=30) as response:
-        require(response.status == 200, "Maven download failed")
-        data = response.read(limit + 1)
-        require(0 < len(data) <= limit, "Invalid Maven download size")
-        return data
+    for attempt in range(MAX_ATTEMPTS):
+        try:
+            with opener.open(request, timeout=30) as response:
+                require(response.status == 200, "Maven download failed")
+                data = response.read(limit + 1)
+                require(0 < len(data) <= limit, "Invalid Maven download size")
+                return data
+        except urllib.error.HTTPError as error:
+            status = error.code
+            header = error.headers.get("Retry-After") if error.headers is not None else None
+            error.close()
+            if status not in TRANSIENT_HTTP or attempt == MAX_ATTEMPTS - 1:
+                raise ValueError(f"Maven HTTP {status} after {attempt + 1} attempt(s)") from None
+            delay = retry_delay(header, attempt)
+            # No URLs, response bodies or headers are logged.
+            print(f"Transient Maven HTTP {status}; retry {attempt + 2}/{MAX_ATTEMPTS}", flush=True)
+            sleep(delay)
+    raise AssertionError("Unreachable download retry state")
 
 
 def verify_metadata_owner(metadata, group, name, version, fetch, graph_refs):

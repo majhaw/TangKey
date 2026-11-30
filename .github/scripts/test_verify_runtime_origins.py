@@ -2,7 +2,10 @@
 import hashlib
 import json
 import unittest
-from verify_runtime_origins import CENTRAL, GOOGLE, artifact_origin, verify
+import io
+import urllib.error
+from unittest.mock import patch
+from verify_runtime_origins import CENTRAL, GOOGLE, artifact_origin, verify, download, retry_delay
 
 DATA = b"fixture artifact"
 H = hashlib.sha256(DATA).hexdigest()
@@ -19,6 +22,46 @@ def metadata(files):
 
 
 class RuntimeOriginsTest(unittest.TestCase):
+    def test_bounded_transient_http_retry(self):
+        url = CENTRAL + "example/lib/1/lib-1.jar"
+        def error(code, headers=None):
+            return urllib.error.HTTPError(url, code, "fixture", headers, io.BytesIO())
+        with patch("verify_runtime_origins.urllib.request.build_opener") as build:
+            opener = build.return_value
+            response = opener.open.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = DATA
+            opener.open.side_effect = [error(429, {"Retry-After": "3"}), error(503), opener.open.return_value]
+            waits = []
+            self.assertEqual(download(url, 100, sleep=waits.append), DATA)
+            self.assertEqual(waits, [3, 4])
+            self.assertEqual(opener.open.call_count, 3)
+
+    def test_permanent_http_and_exhaustion_fail_closed(self):
+        url = CENTRAL + "example/lib/1/lib-1.jar"
+        for status, count in ((403, 1), (404, 1), (503, 4)):
+            with patch("verify_runtime_origins.urllib.request.build_opener") as build:
+                opener = build.return_value
+                opener.open.side_effect = [urllib.error.HTTPError(url, status, "fixture", {}, io.BytesIO())
+                                           for _ in range(count)]
+                waits = []
+                with self.assertRaisesRegex(ValueError, f"Maven HTTP {status} after {count}"):
+                    download(url, 100, sleep=waits.append)
+                self.assertEqual(opener.open.call_count, count)
+                self.assertEqual(waits, [] if count == 1 else [2, 4, 8])
+
+    def test_invalid_retry_delay_and_non_http_failure_are_not_retried(self):
+        for value in ("invalid", "31", "-1"):
+            with self.assertRaises(ValueError):
+                retry_delay(value, 0)
+        url = CENTRAL + "example/lib/1/lib-1.jar"
+        with patch("verify_runtime_origins.urllib.request.build_opener") as build:
+            opener = build.return_value
+            opener.open.side_effect = ValueError("Unexpected Maven repository redirect")
+            with self.assertRaisesRegex(ValueError, "redirect"):
+                download(url, 100, sleep=lambda _: self.fail("Unexpected retry"))
+            self.assertEqual(opener.open.call_count, 1)
+
     def test_canonical_file(self):
         def fetch(url, limit):
             self.assertEqual(url, CENTRAL + "example/lib/1/lib-1.jar")
