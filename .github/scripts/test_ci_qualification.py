@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 import copy
+import datetime as dt
+import tempfile
+from pathlib import Path
 import unittest
 from unittest.mock import patch
-from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, automatic_signing_source, qualification_ci_changed, plan, WORKFLOW_ID, COMMON_STEPS, FULL_STEPS
+from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, automatic_signing_source, qualification_ci_changed, reusable_artifacts, predecessor_accepts, plan, WORKFLOW_ID, COMMON_STEPS, FULL_STEPS
 
 TREE, HEAD, BASE, MERGE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 REPO = "owner/project"
@@ -244,62 +247,136 @@ class AutomaticSigningTests(unittest.TestCase):
 
 
 class TargetedPostMergeTests(unittest.TestCase):
-    def push_plan(self, delta, proof_id=1, ancestry=None):
+    def push_plan(self, delta, proof_id=1, ancestry=None, source=True, artifacts=True,
+                  previous=True):
         event = {"ref": "refs/heads/main", "before": BASE, "after": MERGE}
         with patch("ci_qualification.git", return_value=(ancestry or MERGE+" "+BASE).encode()), \
              patch("ci_qualification.changes", return_value=delta), \
-             patch("ci_qualification.reuse_proof", return_value=proof_id) as proof:
+             patch("ci_qualification.reuse_proof", return_value=proof_id) as proof, \
+             patch("ci_qualification.signing_source_proof", return_value=source) as signed, \
+             patch("ci_qualification.reusable_artifacts", return_value=artifacts) as available, \
+             patch("ci_qualification.predecessor_accepts", return_value=previous) as predecessor:
             result = plan("push", event, MERGE, TREE, REPO, lambda: object())
-            return result, proof
+            return result, proof, signed, available, predecessor
 
-    def test_downstream_signing_and_dependabot_can_reuse(self):
-        for path in (".github/workflows/sign-test-apk.yml", ".github/dependabot.yml"):
-            delta = [entry(path), entry("android-app/src/main/x.kt")]
-            self.assertFalse(qualification_ci_changed(delta))
-            result, proof = self.push_plan(delta)
-            self.assertEqual("reuse", result[0])
-            proof.assert_called_once()
-            self.assertEqual("full", proof.call_args.args[-1])
-
-    def test_sensitive_and_unknown_ci_force_full(self):
-        for path in (".github/workflows/android-bootstrap.yml",
+    def test_exact_full_reuse_even_when_ci_changes(self):
+        for path in (".github/workflows/sign-test-apk.yml", ".github/dependabot.yml",
+                     ".github/workflows/android-bootstrap.yml",
                      ".github/scripts/ci_qualification.py",
                      ".github/scripts/test_ci_qualification.py",
+                     ".github/scripts/audit-release-apk.sh",
                      ".github/scripts/install-host-tools.sh",
                      ".github/actions/new/action.yml", ".github/workflows/other.yml"):
-            delta = [entry(".github/workflows/sign-test-apk.yml"), entry(path)]
-            self.assertTrue(qualification_ci_changed(delta), path)
-            result, proof = self.push_plan(delta)
-            self.assertEqual("full", result[0])
-            self.assertIn("trust boundary", result[1])
-            proof.assert_not_called()
+            delta = [entry(path), entry("android-app/src/main/x.kt")]
+            self.assertTrue(qualification_ci_changed(delta))
+            result, proof, signed, available, predecessor = self.push_plan(delta)
+            self.assertEqual("reuse", result[0], path)
+            proof.assert_called_once()
+            self.assertEqual("full", proof.call_args.args[-1])
+            signed.assert_called_once()
+            available.assert_called_once()
+            predecessor.assert_called_once_with(BASE, MERGE, TREE, 1)
 
-    def test_downstream_file_modes_and_deletion_force_full(self):
+    def test_ordinary_code_reuses_without_previous_check(self):
+        result, proof, signed, available, predecessor = self.push_plan([entry("code.kt")])
+        self.assertEqual("reuse", result[0])
+        proof.assert_called_once()
+        signed.assert_called_once()
+        available.assert_called_once()
+        predecessor.assert_not_called()
+
+    def test_ci_file_modes_and_deletion_require_independent_proof(self):
         path = ".github/workflows/sign-test-apk.yml"
         for e in (entry(path, "D", new="000000"),
                   entry(path, new="120000"), entry(path, new="100755"),
-                  entry(path, old="120000"), entry(path, "T")):
+                  entry(path, old="120000"), entry(path, "T"),
+                  entry(path, "A", "000000")):
             self.assertTrue(qualification_ci_changed([e]))
-        self.assertFalse(qualification_ci_changed([entry(path, "A", "000000")]))
+            result, _, _, _, predecessor = self.push_plan([e], previous=False)
+            self.assertEqual("full", result[0])
+            self.assertIn("Previous protected", result[1])
+            predecessor.assert_called_once()
 
     def test_reuse_requires_proof_and_single_parent(self):
         delta = [entry(".github/workflows/sign-test-apk.yml")]
-        result, _ = self.push_plan(delta, proof_id=None)
+        result, _, signed, available, predecessor = self.push_plan(delta, proof_id=None)
         self.assertEqual("full", result[0])
-        result, proof = self.push_plan(delta, ancestry=MERGE+" "+BASE+" "+HEAD)
+        signed.assert_not_called()
+        available.assert_not_called()
+        predecessor.assert_not_called()
+        result, proof, _, _, _ = self.push_plan(delta, ancestry=MERGE+" "+BASE+" "+HEAD)
         self.assertEqual("full", result[0])
         proof.assert_not_called()
+
+    def test_bad_source_or_missing_artifact_forces_full(self):
+        delta = [entry(".github/scripts/audit-release-apk.sh")]
+        for kw, reason in (({"source": False}, "signing-proof"),
+                           ({"artifacts": False}, "artifacts"),
+                           ({"previous": False}, "Previous protected")):
+            result, _, _, _, _ = self.push_plan(delta, **kw)
+            self.assertEqual("full", result[0])
+            self.assertIn(reason, result[1])
+
+    def test_docs_reuses_without_artifacts_or_predecessor(self):
+        result, proof, signed, available, predecessor = self.push_plan([entry("README.md")])
+        self.assertEqual("reuse", result[0])
+        self.assertEqual("docs", proof.call_args.args[-1])
+        signed.assert_not_called()
+        available.assert_not_called()
+        predecessor.assert_not_called()
 
     def test_manual_schedule_and_pr_never_use_push_reuse(self):
         for event in ("workflow_dispatch", "schedule"):
             self.assertEqual("full", plan(event, {}, MERGE, TREE, REPO, lambda: None)[0])
-        delta = [entry(".github/workflows/sign-test-apk.yml")]
         event = {"pull_request": {"base": {"sha": BASE}, "head": {"sha": HEAD}}}
         with patch("ci_qualification.oid", side_effect=[BASE, HEAD]), \
-             patch("ci_qualification.changes", return_value=delta), \
+             patch("ci_qualification.changes", return_value=[entry(".github/scripts/ci_qualification.py")]), \
              patch("ci_qualification.reuse_proof") as proof:
             self.assertEqual("full", plan("pull_request", event, MERGE, TREE, REPO, lambda: None)[0])
             proof.assert_not_called()
+
+
+class ArtifactAndPredecessorTests(unittest.TestCase):
+    def test_artifacts_must_be_unique_live_and_digest_bound(self):
+        now = dt.datetime(2026, 11, 30, tzinfo=dt.timezone.utc)
+        valid = [dict(id=i, name=n, size_in_bytes=10, expired=False,
+                      digest="sha256:"+"a"*64, expires_at="2026-12-03T00:00:00Z")
+                 for i,n in enumerate(("tangkey-bootstrap-debug",
+                    "tangkey-qualified-release-unsigned", "tangkey-release-audit"), 1)]
+        def check(items, total=None):
+            def api(path):
+                self.assertEqual("/actions/runs/1/artifacts?per_page=100", path)
+                return dict(artifacts=items, total_count=len(items) if total is None else total)
+            return reusable_artifacts(api, 1, now)
+        self.assertTrue(check(valid))
+        self.assertFalse(check(valid[:-1]))
+        self.assertFalse(check(valid+[valid[0]]))
+        self.assertFalse(check(valid, total=4))
+        for change in (dict(expired=True), dict(expires_at="2026-11-29T00:00:00Z"),
+                       dict(digest=None), dict(digest="sha256:bad"), dict(size_in_bytes=0),
+                       dict(id=2), dict(id=True)):
+            self.assertFalse(check([dict(valid[0], **change), *valid[1:]]))
+
+    def test_predecessor_is_actual_tracked_source_and_failure_denies(self):
+        entry = ("100644 blob "+"e"*40+"\t.github/scripts/ci_qualification.py\n").encode()
+        with patch("ci_qualification.git", side_effect=[entry, b"print('old')"]) as read, \
+             patch("ci_qualification.subprocess.run") as execute:
+            def invoke(args, **kw):
+                self.assertEqual(Path(args[2]).read_bytes(), b"print('old')")
+                self.assertEqual(args[1], "-I")
+                self.assertEqual(args[3:], ["--verify-signing-source", MERGE, TREE, "1"])
+                self.assertEqual(kw["timeout"], 90)
+                return type("Result", (), {"returncode": 0})()
+            execute.side_effect = invoke
+            self.assertTrue(predecessor_accepts(BASE, MERGE, TREE, 1))
+            self.assertEqual(read.call_args_list[1].args, ("show", BASE+":.github/scripts/ci_qualification.py"))
+        with patch("ci_qualification.git", return_value=b"120000 blob "+b"e"*40+b"\t.github/scripts/ci_qualification.py\n"), \
+             patch("ci_qualification.subprocess.run") as execute:
+            self.assertFalse(predecessor_accepts(BASE, MERGE, TREE, 1))
+            execute.assert_not_called()
+        with patch("ci_qualification.git", side_effect=[entry, b"raise SystemExit(1)"]), \
+             patch("ci_qualification.subprocess.run", return_value=type("Result", (), {"returncode": 1})()):
+            self.assertFalse(predecessor_accepts(BASE, MERGE, TREE, 1))
 
 
 if __name__ == "__main__":

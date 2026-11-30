@@ -64,3 +64,7 @@ Add existing VPN support before 1.0 (initial reference Freebox/WireGuard; mainta
 
 ### Maintainer reporting requirement (2026-11-30)
 At the end of every reply in this development project, explicitly state next action and why work is stopping, plus any genuine maintainer intervention. Report GitHub mutations, branches/commits/PRs, workflows explicitly or indirectly triggered, their objective, IDs/links and observed status. Distinguish read-only consultation from mutations and do not omit a workflow initiated earlier in the current development cycle. No promise of background execution.
+
+### Exact-tree reuse and continuous development (maintainer decision 2026-11-30)
+- No redundant postmerge build solely due to CI paths. Require original exact-tree evidence, current signing proof, live required artifacts, and independent prior protected verifier for any CI change; fail closed only for specific invalid/missing proof or intentional fresh qualification. Do not bypass PR checks or protection.
+- Continue all development and qualification with the currently pinned OpenSSL 4.1.0. Do not use a pending upstream version as a development stop condition or report it before official publication. Do not defer independently executable work. Preserve production gates.
