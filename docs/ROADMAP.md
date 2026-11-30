@@ -149,8 +149,8 @@ Maintainer reports signed 0.9 debug case 01 PASS with reservations: Android Back
 Implement guide-owned return path with Android BackHandler for Keys/Settings and activity-result return for secure backup; explicit bottom-tab navigation cancels guide return, guide dismisses on pause and reloads read-only evidence, no saved credentials/authorization. Add persistent appearance-only System/Light/Dark setting, default System, explicit Compose scheme and native secure-screen platform styles; no network/identity mutation or service restart. Shared preference save verified before applying. Two Android instrumented methods for Back and appearance persistence; expected suite 148, actual new source not yet built or tested. Native secure theme visual and actual gesture still need narrow physical review; no new APK or CI triggered for this single increment. Keep existing signed 0.9 baseline unchanged and batch with next coherent fixes/official provider migration. No production action.
 
 ## Maintainer-approved VPN extension before 1.0
-- [x] Define isolated VPN profile and session trust gate; ten tests pending execution.
-- [ ] Corroborated Android VPN observation and routed peer verification.
-- [ ] Separate native VPN ingress with exact device and allowed clients, no Wi-Fi regression.
-- [ ] Settings migration, session confirmation, all recovery modes, automated and targeted physical qualification.
+- [x] Define isolated VPN profile and session trust gate, route model and native peer predicate (local host predicate tests passed; full qualification pending).
+- [x] Implement Android VPN observation, routed peer verification and exact-device native VPN ingress.
+- [x] Implement canonical V1/V2 settings, explicit session confirmation, common lifecycle and all three mode controls (develop only; not yet qualified).
+- [ ] Full automated qualification of frozen VPN milestone including Wi-Fi regressions; verify signed test candidate before physical campaign.
 - [ ] Verify physical VPN TCP/Clevis and revocation, disposable boot/fallback; retain all existing release gates. See VPN_TRUST.md.

@@ -133,5 +133,5 @@ internal fun NetworkReadinessPanel() {
     }) { Text(if (busy) "Checking..." else "Check server readiness") }
     result?.let { Text("Last preflight: ${it.name}") }
     message?.let { Text(it) }
-    Text("This preflight never enables recovery or proves ingress isolation.")
+    Text("This preflight checks Wi-Fi only and never enables recovery or proves ingress isolation. For VPN, save the profile, connect the tunnel, and choose a VPN mode on Home to review the session.")
 }
