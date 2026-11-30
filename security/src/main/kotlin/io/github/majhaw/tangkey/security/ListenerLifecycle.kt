@@ -20,6 +20,10 @@ fun interface RecoveryListenerFactory {
     fun open(binding: RecoveryBinding, port: Int): ManagedRecoveryListener
 }
 
+/** Factory may report this ONLY when no sockets were created or all partial
+ * resources are proven closed after normal authorization revocation. */
+class ListenerOpeningRevoked : Exception()
+
 enum class ListenerState { STOPPED, WAITING_FOR_AUTHORIZATION, LISTENING, FAILED, CLOSED }
 
 /**
@@ -76,6 +80,10 @@ class ListenerLifecycle(
         }
         val listener = try {
             factory.open(binding, port)
+        } catch (_: ListenerOpeningRevoked) {
+            if (!policy.bindingCurrent(binding)) state = ListenerState.WAITING_FOR_AUTHORIZATION
+            else fail()
+            return state
         } catch (_: Exception) {
             fail()
             return state

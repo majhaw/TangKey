@@ -9,6 +9,8 @@ import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.IBinder
 import android.os.SystemClock
 import io.github.majhaw.tangkey.core.PublicJwk
@@ -17,17 +19,50 @@ import io.github.majhaw.tangkey.server.RecoveryBudget
 import io.github.majhaw.tangkey.server.TangKeyOperations
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-/** Explicit debug service. No saved grant, boot restart or unbound fallback. */
+/** Nonsecret terminal outcome; no exception text or network identifiers. */
+internal enum class RecoveryStopReason(val label: String, val failed: Boolean = true) {
+    USER_OR_SYSTEM_STOP("Recovery stopped", false),
+    TEMPORARY_AUTHORIZATION_ENDED("Temporary authorization ended or was revoked", false),
+    NETWORK_PERMISSIONS_MISSING("Grant required network and precise location permissions"),
+    NOTIFICATIONS_DISABLED("Allow recovery notifications"),
+    INVALID_DURATION("Invalid temporary duration"),
+    FOREGROUND_DENIED("Android denied foreground promotion"),
+    IDENTITY_UNINITIALIZED("Initialize the cryptographic identity"),
+    IDENTITY_UNAVAILABLE("Identity unavailable or changed"),
+    SETTINGS_MISSING("Save recovery settings"),
+    SETTINGS_UNAVAILABLE("Recovery settings unavailable"),
+    NO_TRUSTED_PROFILES("Configure trusted Wi-Fi"),
+    NO_ALLOWED_CLIENTS("Client filter is empty"),
+    NETWORK_MONITOR_FAILED("Wi-Fi monitoring could not start"),
+    TEMPORARY_GRANT_REFUSED("No current authorized Wi-Fi grant"),
+    OWNER_BUSY("Recovery resources still owned; closure not established"),
+    LISTENER_FAILED("Listener failed"),
+    CLOSURE_UNCERTAIN("Listener closure uncertain; restart app process before retry"),
+    INTERNAL_FAILURE("Recovery failed")
+}
+
+internal data class RecoveryOutcome(val reason: RecoveryStopReason, val nativeCode: Int? = null) {
+    val detail: String get() = reason.label + (nativeCode?.let {
+        if (it < 0) " (native result unknown)" else " (native stage ${it / 1000}, errno ${it % 1000})"
+    } ?: "")
+}
+
+/** Explicit debug service. No saved grant or unbound fallback. */
 internal class TangRecoveryService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     private val stopRequested = AtomicBoolean()
-    private val finished = AtomicBoolean()
+    private val main = Handler(Looper.getMainLooper())
+    // All lifecycle bookkeeping below is main-thread-owned. A terminal state
+    // is published only after BOTH teardown and Android destruction complete.
     private var ownsState = false
     private var started = false
+    private var destroyed = false
+    private var outcome: RecoveryOutcome? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,7 +70,7 @@ internal class TangRecoveryService : Service() {
         val action = intent?.action
         if (action == STOP || (action != AUTOMATIC && action != TEMPORARY)) {
             stopNow()
-            stopSelf()
+            if (!ownsState || outcome != null) stopSelf()
             return START_NOT_STICKY
         }
         if (started || stopRequested.get()) return START_NOT_STICKY
@@ -46,23 +81,36 @@ internal class TangRecoveryService : Service() {
         }
         ownsState = true
         started = true
+        mutableOutcome.value = null
         val mode = if (action == AUTOMATIC) RecoveryMode.AUTOMATIC else RecoveryMode.TEMPORARY
         val duration = intent?.getLongExtra(DURATION, 0L) ?: 0L
         val discover = intent?.getBooleanExtra(DISCOVERY, false) == true
+        if (mode == RecoveryMode.TEMPORARY &&
+            duration !in RecoveryAuthorization.MIN_GRANT_MS..RecoveryAuthorization.MAX_GRANT_MS) {
+            complete(RecoveryOutcome(RecoveryStopReason.INVALID_DURATION))
+            return START_NOT_STICKY
+        }
+        if (!NetworkPrerequisites.read(applicationContext).complete) {
+            complete(RecoveryOutcome(RecoveryStopReason.NETWORK_PERMISSIONS_MISSING))
+            return START_NOT_STICKY
+        }
         try {
-            check(NetworkPrerequisites.read(applicationContext).complete)
             val manager = requireNotNull(getSystemService(NotificationManager::class.java))
             val notice = notification(manager)
-            check(notificationAvailable())
-            if (mode == RecoveryMode.TEMPORARY)
-                require(duration in RecoveryAuthorization.MIN_GRANT_MS..RecoveryAuthorization.MAX_GRANT_MS)
+            if (!notificationAvailable()) {
+                complete(RecoveryOutcome(RecoveryStopReason.NOTIFICATIONS_DISABLED))
+                return START_NOT_STICKY
+            }
             startForeground(NOTIFICATION_ID, notice,
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION)
+        } catch (_: Exception) {
+            complete(RecoveryOutcome(RecoveryStopReason.FOREGROUND_DENIED))
+            return START_NOT_STICKY
+        }
+        try {
             executor.execute { runService(mode, duration, discover) }
         } catch (_: Exception) {
-            finished.set(true)
-            mutableState.value = State.FAILED
-            stopSelf()
+            complete(RecoveryOutcome(RecoveryStopReason.INTERNAL_FAILURE))
         }
         return START_NOT_STICKY
     }
@@ -77,22 +125,34 @@ internal class TangRecoveryService : Service() {
         var lifecycle: ListenerLifecycle? = null
         var discovery: AutoCloseable? = null
         var advertised: BoundWifiListener? = null
-        var failed = false
+        var reason = RecoveryStopReason.USER_OR_SYSTEM_STOP
+        val nativeCode = AtomicReference<Int?>(null)
         val identityHealthy = AtomicBoolean(true)
         try {
             if (stopRequested.get()) return
-            lease = requireNotNull(RecoveryServiceInterlock.reserve())
+            lease = RecoveryServiceInterlock.reserve()
+            if (lease == null) { reason = RecoveryStopReason.OWNER_BUSY; return }
             val app = applicationContext
             val store = AndroidIdentityStore(app)
-            val initial = store.state() as? IdentityState.Ready ?: error("Identity unavailable")
-            val settings = (AndroidSettingsStore(app).load() as? SettingsState.Ready)?.settings
-                ?: error("Settings unavailable")
-            check(settings.profiles.isNotEmpty() && settings.allowedClients?.isEmpty() != true)
+            val initial = when (val identity = store.state()) {
+                IdentityState.Uninitialized -> { reason = RecoveryStopReason.IDENTITY_UNINITIALIZED; return }
+                IdentityState.Unavailable -> { reason = RecoveryStopReason.IDENTITY_UNAVAILABLE; return }
+                is IdentityState.Ready -> identity
+            }
+            val settings = when (val stored = AndroidSettingsStore(app).load()) {
+                SettingsState.Missing -> { reason = RecoveryStopReason.SETTINGS_MISSING; return }
+                SettingsState.Unavailable -> { reason = RecoveryStopReason.SETTINGS_UNAVAILABLE; return }
+                is SettingsState.Ready -> stored.settings
+            }
+            if (settings.profiles.isEmpty()) { reason = RecoveryStopReason.NO_TRUSTED_PROFILES; return }
+            if (settings.allowedClients?.isEmpty() == true) {
+                reason = RecoveryStopReason.NO_ALLOWED_CLIENTS; return
+            }
             val network = AndroidNetworkMonitor(app)
             monitor = network
             val policy = network.policy
             settings.applyDisabled(policy)
-            check(network.start())
+            if (!network.start()) { reason = RecoveryStopReason.NETWORK_MONITOR_FAILED; return }
             policy.selectMode(mode)
             if (mode == RecoveryMode.TEMPORARY) {
                 for (i in 0 until 20) {
@@ -100,7 +160,9 @@ internal class TangRecoveryService : Service() {
                     if (network.inspectLink() != null) break
                     Thread.sleep(100)
                 }
-                check(policy.grantTemporary(duration))
+                if (!policy.grantTemporary(duration)) {
+                    reason = RecoveryStopReason.TEMPORARY_GRANT_REFUSED; return
+                }
             }
             val keys = object : TangKeyOperations {
                 private fun checkIdentity() {
@@ -123,7 +185,9 @@ internal class TangRecoveryService : Service() {
             val budget = RecoveryBudget(concurrency = 1)
             var listener: BoundWifiListener? = null
             val controller = ListenerLifecycle(policy) { binding, port ->
-                BoundWifiListener.open(policy, binding, port, keys, budget) {
+                BoundWifiListener.open(policy, binding, port, keys, budget, { code ->
+                    if (code != 0) nativeCode.set(code)
+                }) {
                     !stopRequested.get() && identityHealthy.get()
                 }.also { listener = it }
             }
@@ -131,11 +195,11 @@ internal class TangRecoveryService : Service() {
             var status = controller.start(settings.port)
             var lastIdentityCheck = SystemClock.elapsedRealtime()
             while (!stopRequested.get()) {
-                if (!identityHealthy.get() || !NetworkPrerequisites.read(app).complete ||
-                    !notificationAvailable()) {
-                    failed = true
-                    break
+                if (!identityHealthy.get()) { reason = RecoveryStopReason.IDENTITY_UNAVAILABLE; break }
+                if (!NetworkPrerequisites.read(app).complete) {
+                    reason = RecoveryStopReason.NETWORK_PERMISSIONS_MISSING; break
                 }
+                if (!notificationAvailable()) { reason = RecoveryStopReason.NOTIFICATIONS_DISABLED; break }
                 when (status) {
                     ListenerState.LISTENING -> {
                         val local = listener ?: error("Missing listener")
@@ -158,39 +222,40 @@ internal class TangRecoveryService : Service() {
                         discovery?.close()
                         discovery = null
                         advertised = null
-                        if (mode == RecoveryMode.TEMPORARY) break
+                        if (mode == RecoveryMode.TEMPORARY) {
+                            reason = RecoveryStopReason.TEMPORARY_AUTHORIZATION_ENDED; break
+                        }
                         publish(State.WAITING)
                     }
-                    else -> { failed = true; break }
+                    else -> { reason = RecoveryStopReason.LISTENER_FAILED; break }
                 }
                 Thread.sleep(250)
                 val now = SystemClock.elapsedRealtime()
                 if (now < lastIdentityCheck || now - lastIdentityCheck >= 2_000L) {
                     if (store.state() != initial) {
                         identityHealthy.set(false)
-                        failed = true
+                        reason = RecoveryStopReason.IDENTITY_UNAVAILABLE
                         break
                     }
                     lastIdentityCheck = now
                 }
                 if (!stopRequested.get()) status = controller.reconcile()
             }
-        } catch (_: Exception) { failed = true }
-        catch (_: LinkageError) { failed = true }
+        } catch (_: Exception) { reason = RecoveryStopReason.INTERNAL_FAILURE }
+        catch (_: LinkageError) { reason = RecoveryStopReason.INTERNAL_FAILURE }
         finally {
             stopRequested.set(true)
-            if (ownsState) mutableState.value = State.STOPPING
+            mutableState.value = State.STOPPING
             try { discovery?.close() } catch (_: Exception) { }
             try { lifecycle?.close() }
-            catch (_: Exception) { failed = true }
-            catch (_: LinkageError) { failed = true }
+            catch (_: Exception) { reason = RecoveryStopReason.CLOSURE_UNCERTAIN }
+            catch (_: LinkageError) { reason = RecoveryStopReason.CLOSURE_UNCERTAIN }
             try { monitor?.close() }
-            catch (_: Exception) { failed = true }
+            catch (_: Exception) { if (!reason.failed) reason = RecoveryStopReason.INTERNAL_FAILURE }
             if (lease != null && BoundWifiListener.ownerClear()) lease.close()
-            else if (lease != null) failed = true
-            finished.set(true)
-            if (ownsState) mutableState.value = if (failed) State.FAILED else State.STOPPED
-            stopSelf()
+            else if (lease != null) reason = RecoveryStopReason.CLOSURE_UNCERTAIN
+            val result = RecoveryOutcome(reason, nativeCode.get())
+            main.post { complete(result) }
         }
     }
 
@@ -202,14 +267,35 @@ internal class TangRecoveryService : Service() {
 
     private fun stopNow() {
         stopRequested.set(true)
-        if (ownsState && !finished.get()) mutableState.value = State.STOPPING
+        if (ownsState) mutableState.value = State.STOPPING
+    }
+
+    private fun complete(result: RecoveryOutcome) {
+        check(Looper.myLooper() == Looper.getMainLooper())
+        if (!ownsState || outcome != null) return
+        stopNow()
+        outcome = result
+        if (destroyed) publishTerminal() else stopSelf()
+    }
+
+    private fun publishTerminal() {
+        val result = outcome ?: return
+        if (!ownsState || !destroyed) return
+        ownsState = false
+        mutableOutcome.value = result
+        mutableState.value = if (result.reason.failed) State.FAILED else State.STOPPED
     }
 
     override fun onDestroy() {
         stopNow()
         executor.shutdown()
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        super.onDestroy()
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } finally {
+            super.onDestroy()
+            destroyed = true
+            publishTerminal()
+        }
     }
 
     private fun notification(manager: NotificationManager): Notification {
@@ -248,5 +334,7 @@ internal class TangRecoveryService : Service() {
         private const val NOTIFICATION_ID = 9091
         private val mutableState = MutableStateFlow<State>(State.STOPPED)
         val state = mutableState.asStateFlow()
+        private val mutableOutcome = MutableStateFlow<RecoveryOutcome?>(null)
+        val lastOutcome = mutableOutcome.asStateFlow()
     }
 }

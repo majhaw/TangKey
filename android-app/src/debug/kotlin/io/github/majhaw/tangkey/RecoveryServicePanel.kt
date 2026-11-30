@@ -29,6 +29,7 @@ internal fun RecoveryServicePanel() {
     val context = LocalContext.current
     val activity = context as? ComponentActivity
     val state by TangRecoveryService.state.collectAsState()
+    val outcome by TangRecoveryService.lastOutcome.collectAsState()
     var resumed by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -96,11 +97,11 @@ internal fun RecoveryServicePanel() {
     Text("Tang recovery service", style = MaterialTheme.typography.titleLarge)
     Text("Experimental LAN recovery for disposable test data only. Never expose to the Internet or bind a real disk. Stop the service before changing identity or network settings.")
     Text(when (val current = state) {
-        TangRecoveryService.State.STOPPED -> "Recovery disabled"
+        TangRecoveryService.State.STOPPED -> outcome?.detail ?: "Recovery disabled"
         TangRecoveryService.State.STARTING -> "Starting and checking prerequisites"
         TangRecoveryService.State.WAITING -> "Waiting for an authorized Wi-Fi network — no listener"
         TangRecoveryService.State.STOPPING -> "Revoking and closing connections"
-        TangRecoveryService.State.FAILED -> "Recovery stopped or closure uncertain. Check permissions, keys, port and Wi-Fi before retry."
+        TangRecoveryService.State.FAILED -> outcome?.detail ?: "Recovery failed"
         is TangRecoveryService.State.LISTENING -> "Listening on " + current.url + " (" + current.mode + ")"
     })
     if (Build.VERSION.SDK_INT >= 33) {
@@ -135,7 +136,9 @@ internal fun RecoveryServicePanel() {
     if (Build.VERSION.SDK_INT >= 30) Button(enabled = canStart && biometricSignal == null,
         onClick = { confirm = "BIOMETRIC" }) { Text("Start biometric recovery (5 minutes)") }
     Button(enabled = state != TangRecoveryService.State.STOPPED, onClick = {
-        context.stopService(Intent(context, TangRecoveryService::class.java))
+        val stop = Intent(context, TangRecoveryService::class.java).setAction(TangRecoveryService.STOP)
+        try { context.startService(stop) }
+        catch (_: Exception) { context.stopService(stop) }
     }) { Text("Stop recovery immediately") }
     (state as? TangRecoveryService.State.LISTENING)?.let { current ->
         val configuration = "{\"url\":\"" + current.url + "\",\"thp\":\"" + current.signingKid + "\"}"

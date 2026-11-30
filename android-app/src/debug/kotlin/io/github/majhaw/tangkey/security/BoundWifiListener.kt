@@ -29,7 +29,8 @@ internal class BoundWifiListener internal constructor(
     keys: TangKeyOperations,
     budget: RecoveryBudget,
     private val serviceCurrent: () -> Boolean,
-    private val workExecutor: Executor
+    private val workExecutor: Executor,
+    private val onNativeResult: (Int) -> Unit = {}
 ) : ManagedRecoveryListener {
     override val localAddress: Inet4Address get() = binding.localAddress
     private val dispatcher = BoundTangDispatcher(policy, binding, keys, budget)
@@ -165,6 +166,7 @@ internal class BoundWifiListener internal constructor(
             try { callbacks.childClosed() }
             catch (_: Exception) { code = -1 }
             result.set(code)
+            try { onNativeResult(code) } catch (_: Exception) { }
             readySignal.countDown()
             // A native close failure or unknown native exception is terminal
             // for this process. Do not start another socket owner on uncertainty.
@@ -193,10 +195,11 @@ internal class BoundWifiListener internal constructor(
 
         fun open(policy: RecoveryAuthorization, binding: RecoveryBinding, port: Int,
                  keys: TangKeyOperations, budget: RecoveryBudget,
+                 onNativeResult: (Int) -> Unit = {},
                  serviceCurrent: () -> Boolean): BoundWifiListener {
             require(port in 1024..65535 && binding.interfaceName != null)
-            check(policy.bindingCurrent(binding))
-            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers)
+            if (!policy.bindingCurrent(binding)) throw ListenerOpeningRevoked()
+            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers, onNativeResult)
             check(owner.compareAndSet(null, listener)) { "Native listener already owned or closure uncertain" }
             try {
                 listener.io.start()
@@ -210,6 +213,10 @@ internal class BoundWifiListener internal constructor(
                 return listener
             } catch (failure: Exception) {
                 listener.close()
+                // Only a clean native result, proven close and stale binding
+                // may be treated as normal revocation, never errno/uncertainty.
+                if (listener.result.get() == 0 && !policy.bindingCurrent(binding))
+                    throw ListenerOpeningRevoked()
                 throw failure
             }
         }

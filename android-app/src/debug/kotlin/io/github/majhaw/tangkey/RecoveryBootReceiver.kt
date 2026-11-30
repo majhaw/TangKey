@@ -33,7 +33,10 @@ internal class RecoveryBootReceiver : BroadcastReceiver() {
         // permission is requested. Offer a visible restart reminder instead.
         if (Build.VERSION.SDK_INT == 29 && NetworkPrerequisites.read(context).complete) {
             try {
-                context.startForegroundService(Intent(context, TangRecoveryService::class.java)
+                // Avoid the mandatory promotion deadline on a refused start.
+                // Background regular-service start may be denied: fall back to
+                // the existing explicit restart reminder.
+                context.startService(Intent(context, TangRecoveryService::class.java)
                     .setAction(TangRecoveryService.AUTOMATIC))
                 return
             } catch (_: Exception) { }
