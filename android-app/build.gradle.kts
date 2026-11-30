@@ -96,9 +96,10 @@ tasks.matching { it.name == "preDebugBuild" || it.name == "preReleaseBuild" }.co
 // Preliminary release runtime inventory. Resolve actual artifacts, not just
 // declared dependencies. No repository URL, credential, local path or key in
 // the output. The production source-set promotion is a separate review gate.
-val releaseRuntime = configurations.named("releaseRuntimeClasspath")
-val releaseInventory = layout.buildDirectory.file("reports/tangkey/release-runtime-inventory.json")
-tasks.register("collectReleaseRuntimeInventory") {
+androidComponents.onVariants(androidComponents.selector().withName("release")) { variant ->
+    val releaseRuntime = variant.runtimeConfiguration
+    val releaseInventory = layout.buildDirectory.file("reports/tangkey/release-runtime-inventory.json")
+    tasks.register("collectReleaseRuntimeInventory") {
     inputs.files(releaseRuntime)
     outputs.file(releaseInventory)
     outputs.upToDateWhen { false }
@@ -123,7 +124,7 @@ tasks.register("collectReleaseRuntimeInventory") {
                 "ref" to "project:${component.projectPath}")
             else -> error("Unreviewed release dependency component type")
         }
-        val incoming = releaseRuntime.get().incoming
+        val incoming = releaseRuntime.incoming
         val graph = incoming.resolutionResult
         val root = identity(graph.rootComponent.get().id).getValue("ref")
         val components = graph.allComponents.map { component ->
@@ -157,4 +158,6 @@ tasks.register("collectReleaseRuntimeInventory") {
         output.writeText(JsonOutput.prettyPrint(JsonOutput.toJson(data)) + "\n", Charsets.UTF_8)
         println("Release runtime artifacts inventoried: " + entries.size)
     }
+}
+
 }
