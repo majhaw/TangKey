@@ -31,6 +31,8 @@ FULL_STEPS = (
     "Run unit tests, lint and debug build",
     "Verify that unit tests executed",
     "Verify APK native libraries and alignment",
+    "Verify release packaging and inventory",
+    "Upload release audit evidence",
     "Run Android API 29 instrumentation smoke tests",
     "Verify debug APK and checksum",
     "Upload debug APK",

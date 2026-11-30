@@ -248,3 +248,7 @@ Shared Gradle runtime dependencies and license assets; native build compiles Ope
 
 ## Grant handoff deadline and setup overview (unqualified)
 The service now bounds authorization from the explicit foreground approval timestamp, including queued worker and repository initialization delay; expired or >5 s delayed handoff is refused. A policy regression covers expired, future and invalid timestamps. The live SSID is taken from the listener binding and displayed only in the live UI, not persisted in the activity journal. Home shows last-read identity/settings/permission setup steps; backup independence remains a manual verification, not a fabricated status. No build or device result yet.
+
+
+## Release audit integration (unqualified)
+Repair duplicated shell expansion in the product JNI export check before attempting a build. Full CI now builds and lints both variants and emits resolved dependency inventory, packaged manifest/backup XML, native hashes and exact product exports, DEX checks and unsigned APK alignment evidence. Keep strict manifest component/permission review (actual dependency additions not yet inspected). Add real Activity navigation and secure-window instrumentation; include all added classes in emulator runner; expected 145 instrumented, 73 policy tests, not executed. CI policy requires release audit and upload steps for exact-tree reuse/signing. No production signature. Remaining physical UI picker tests and provider/dependency vulnerability dispositions are not replaced by these checks.
