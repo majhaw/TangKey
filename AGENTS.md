@@ -61,3 +61,6 @@ Implement guide-owned return path with Android BackHandler for Keys/Settings and
 
 ### Maintainer-approved external VPN scope (2026-11-30)
 Add existing VPN support before 1.0 (initial reference Freebox/WireGuard; maintainer reports Pi to Android ICMP). Preserve Wi-Fi and all release/security gates. No implicit VPN trust, root, new VPN client or real disk action. Implement separate explicit session trust and exact client filters, route/endpoint/device corroboration, safe revocation and all recovery modes; conservative session re-confirmation and API33+ initial observer documented in VPN_TRUST.md pending final integration. Verify exact Git tree through GET Git data commits API, not per-file bulk comparison; keep connector calls in bounded batches. Prior Code Mode execution cap was internal, not a proven GitHub API rate limit.
+
+### Maintainer reporting requirement (2026-11-30)
+At the end of every reply in this development project, explicitly state next action and why work is stopping, plus any genuine maintainer intervention. Report GitHub mutations, branches/commits/PRs, workflows explicitly or indirectly triggered, their objective, IDs/links and observed status. Distinguish read-only consultation from mutations and do not omit a workflow initiated earlier in the current development cycle. No promise of background execution.

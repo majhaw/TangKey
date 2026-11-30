@@ -21,3 +21,6 @@ include(":security")
 include(":transport-netty")
 
 include(":transport-qualification")
+
+// Separate emulator-only VPN fixture, never a dependency of TangKey.
+include(":vpn-fixture")

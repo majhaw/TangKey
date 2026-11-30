@@ -71,4 +71,57 @@ class NetworkMonitorTest {
             assertNull(monitor.review())
         }
     }
+
+    @Test fun vpnDiagnosticDoesNotAuthorizeOrExposeNetworkValues() {
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertNull(monitor.observationEnd())
+            assertNull(monitor.review())
+            // The unstarted gate has no evidence, so no successful review or session.
+            monitor.close()
+            assertFalse(monitor.start())
+            assertNull(monitor.review())
+        }
+        val category = io.github.majhaw.tangkey.security.VpnObservationEnd.LIVE_CAPABILITIES_WITH_METRIC_CHANGE
+        val outcome = RecoveryOutcome(RecoveryStopReason.VPN_SESSION_ENDED, vpnObservation = category)
+        assertTrue(outcome.detail.contains(category.name))
+        assertFalse(outcome.detail.contains(local.hostAddress.orEmpty()))
+        assertFalse(outcome.detail.contains(peer.hostAddress.orEmpty()))
+    }
+
+    @Test fun publicVpnCapabilityProjectionHandlesRealSdkObjectAndCopy() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val connectivity = requireNotNull(context.getSystemService(android.net.ConnectivityManager::class.java))
+        val active = connectivity.activeNetwork
+        val original = active?.let { connectivity.getNetworkCapabilities(it) }
+            ?: android.net.NetworkCapabilities()
+        val copy = android.net.NetworkCapabilities(original)
+        val a = io.github.majhaw.tangkey.security.capabilityObservation(original)
+        val b = io.github.majhaw.tangkey.security.capabilityObservation(copy)
+        assertTrue(a.corroborates(b, original == copy))
+        assertEquals(original.capabilities.toSet(), a.capabilities)
+        assertEquals(original.linkUpstreamBandwidthKbps, a.upstream)
+        assertEquals(original.linkDownstreamBandwidthKbps, a.downstream)
+        assertEquals(original.signalStrength, a.signal)
+    }
+
+    @Test fun passiveVpnWitnessUsesOnlyExplicitCriteriaAndNeverAuthorizesWithoutVpn() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val request = io.github.majhaw.tangkey.security.vpnContinuityRequest()
+        assertEquals(setOf(android.net.NetworkCapabilities.TRANSPORT_VPN), request.transportTypes.toSet())
+        assertEquals(setOf(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_SUSPENDED),
+            request.capabilities.toSet())
+        val local = InetAddress.getByAddress(byteArrayOf(10, 8, 0, 2)) as java.net.Inet4Address
+        val profile = io.github.majhaw.tangkey.security.VpnProfile(local, setOf(peer as java.net.Inet4Address))
+        io.github.majhaw.tangkey.security.AndroidVpnMonitor(context, profile).use { monitor ->
+            assertTrue(monitor.start())
+            assertEquals(io.github.majhaw.tangkey.security.VpnContinuityObservation.NOT_SELECTED,
+                monitor.continuityObservation())
+            assertNull(monitor.review())
+            monitor.close()
+            assertEquals(io.github.majhaw.tangkey.security.VpnContinuityObservation.CLOSED,
+                monitor.continuityObservation())
+        }
+    }
 }

@@ -22,7 +22,9 @@ internal fun ActivityJournalPanel() {
     if (events.isEmpty()) Text("No completed recovery sessions.")
     for (entry in if (expanded) events else events.take(12))
         Text("+${entry.elapsedSeconds}s · ${entry.reason.name}" +
-            (entry.nativeCode?.let { " · native=$it" } ?: ""), style = MaterialTheme.typography.bodySmall)
+            (entry.nativeCode?.let { " · native=$it" } ?: "") +
+            (entry.vpnObservation?.let { " · VPN: ${it.name}" } ?: "") +
+            (entry.vpnContinuity?.let { " · witness: ${it.name}" } ?: ""), style = MaterialTheme.typography.bodySmall)
     if (events.size > 12) TextButton(onClick = { expanded = !expanded }) {
         Text(if (expanded) "Show latest 12" else "Show all recovery activity")
     }
@@ -33,7 +35,7 @@ internal fun ActivityJournalPanel() {
         val report = buildString {
             appendLine("TangKey sanitized local diagnostic")
             appendLine("Framed HTTP requests: accepted=${counts.accepted} rejected=${counts.rejected}")
-            events.forEach { appendLine("+${it.elapsedSeconds}s ${it.reason.name} native=${it.nativeCode ?: "none"}") }
+            events.forEach { appendLine("+${it.elapsedSeconds}s ${it.reason.name} native=${it.nativeCode ?: "none"} vpn=${it.vpnObservation?.name ?: "none"} witness=${it.vpnContinuity?.name ?: "none"}") }
             actions.forEach { appendLine("+${it.elapsedSeconds}s ${it.kind.name} ${it.outcome.name}") }
         }
         try {

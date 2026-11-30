@@ -2,12 +2,15 @@
 package io.github.majhaw.tangkey
 
 import android.os.SystemClock
+import io.github.majhaw.tangkey.security.VpnObservationEnd
+import io.github.majhaw.tangkey.security.VpnContinuityObservation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /** Process-local, bounded, non-identifying service history. No endpoint or key data. */
 internal object RecoveryActivity {
-    data class Entry(val elapsedSeconds: Long, val reason: RecoveryStopReason, val nativeCode: Int?)
+    data class Entry(val elapsedSeconds: Long, val reason: RecoveryStopReason, val nativeCode: Int?, val vpnObservation: VpnObservationEnd? = null,
+                     val vpnContinuity: VpnContinuityObservation? = null)
     data class Counts(val accepted: Long = 0, val rejected: Long = 0)
     private val countState = MutableStateFlow(Counts())
     val counts = countState.asStateFlow()
@@ -25,7 +28,7 @@ internal object RecoveryActivity {
 
     @Synchronized fun record(outcome: RecoveryOutcome) {
         val entry = Entry((SystemClock.elapsedRealtime() - origin).coerceAtLeast(0) / 1000,
-            outcome.reason, outcome.nativeCode)
+            outcome.reason, outcome.nativeCode, outcome.vpnObservation, outcome.vpnContinuity)
         mutable.value = listOf(entry) + mutable.value.take(63)
     }
 

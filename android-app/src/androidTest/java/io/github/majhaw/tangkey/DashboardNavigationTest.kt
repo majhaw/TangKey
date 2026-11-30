@@ -5,6 +5,8 @@ import android.content.Intent
 import android.view.WindowManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -65,6 +67,19 @@ class DashboardNavigationTest {
         assertRecoveryInactive()
     }
 
+    // SharedPreferences can expose the new value while the IO coroutine
+    // has not yet returned to the main thread to publish the Compose state.
+    // Wait for BOTH observations, not for a delay or another click.
+    private fun awaitAppearance(context: android.content.Context, mode: AppearanceMode) {
+        compose.waitUntil(5_000) {
+            AppearancePreferences.read(context) == mode &&
+                compose.onAllNodes(hasText(mode.label) and isSelected()).fetchSemanticsNodes().size == 1
+        }
+        compose.onNodeWithText(mode.label).assertIsSelected()
+        assertEquals(mode, AppearancePreferences.read(context))
+        assertRecoveryInactive()
+    }
+
     @Test fun appearanceSelectionPersistsWithoutChangingRecovery() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val original = AppearancePreferences.read(context)
@@ -72,16 +87,13 @@ class DashboardNavigationTest {
             compose.onNodeWithText("Settings").performClick()
             for (mode in listOf(AppearanceMode.DARK, AppearanceMode.LIGHT, AppearanceMode.SYSTEM)) {
                 compose.onNodeWithText(mode.label).performScrollTo().performClick()
-                compose.waitUntil(5_000) { AppearancePreferences.read(context) == mode }
-                compose.onNodeWithText(mode.label).assertIsSelected()
-                assertRecoveryInactive()
+                awaitAppearance(context, mode)
             }
             compose.onNodeWithText("Dark").performScrollTo().performClick()
-            compose.waitUntil(5_000) { AppearancePreferences.read(context) == AppearanceMode.DARK }
-            compose.onNodeWithText("Dark").assertIsSelected()
+            awaitAppearance(context, AppearanceMode.DARK)
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithText("Dark").performScrollTo().assertIsSelected()
-            assertRecoveryInactive()
+            compose.onNodeWithText("Dark").performScrollTo()
+            awaitAppearance(context, AppearanceMode.DARK)
             assertFalse(AppearanceMode.LIGHT.isDark(true))
             assertTrue(AppearanceMode.DARK.isDark(false))
             assertTrue(AppearanceMode.SYSTEM.isDark(true))
