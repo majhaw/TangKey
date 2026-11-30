@@ -7,11 +7,14 @@ import android.app.NotificationManager;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.net.VpnService;
+import android.net.Network;
 import android.os.ParcelFileDescriptor;
 import android.util.Log;
 
 /** No packet forwarding, network sockets, keys or real VPN protocol. */
 public final class FixtureVpnService extends VpnService {
+    static final String NO_UNDERLAY = "io.github.majhaw.tangkey.vpnfixture.NO_UNDERLAY";
+    static final String RESTORE_UNDERLAY = "io.github.majhaw.tangkey.vpnfixture.RESTORE_UNDERLAY";
     private ParcelFileDescriptor tun;
     private boolean revoked;
     @Override public synchronized int onStartCommand(Intent intent, int flags, int id) {
@@ -27,6 +30,15 @@ public final class FixtureVpnService extends VpnService {
                 .setContentTitle("TangKey CI-only VPN fixture")
                 .setOngoing(true).build();
             startForeground(1, notice, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            String action = intent.getAction();
+            if (NO_UNDERLAY.equals(action) || RESTORE_UNDERLAY.equals(action)) {
+                if (tun == null || !setUnderlyingNetworks(NO_UNDERLAY.equals(action)
+                        ? new Network[0] : null)) {
+                    Log.e("TangKeyVpnFixture", "Underlying network change refused");
+                    closeTun(); stopSelf();
+                }
+                return START_NOT_STICKY;
+            }
             if (tun == null) {
                 tun = new Builder().setSession("TangKey CI VPN fixture")
                     .addAllowedApplication("io.github.majhaw.tangkey.debug")

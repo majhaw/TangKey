@@ -16,6 +16,16 @@ public final class ConsentActivity extends Activity {
         super.onCreate(state);
         if (!emulator()) { finish(); return; }
         if (state != null) return;
+        String action = getIntent().getAction();
+        // These commands are only for an already consented, running fixture
+        // on the isolated emulator; they never invoke or bypass consent.
+        if (FixtureVpnService.NO_UNDERLAY.equals(action) ||
+                FixtureVpnService.RESTORE_UNDERLAY.equals(action)) {
+            if (VpnService.prepare(this) == null)
+                startForegroundService(new Intent(this, FixtureVpnService.class).setAction(action));
+            finish();
+            return;
+        }
         Intent consent = VpnService.prepare(this);
         if (consent == null) startFixture();
         else startActivityForResult(consent, 1);

@@ -7,6 +7,9 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
+import android.net.Network
+import android.net.LinkProperties
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.majhaw.tangkey.security.*
@@ -43,6 +46,15 @@ class VpnContinuityFixtureTest {
         val output = shell("am start -W -n $fixture/.ConsentActivity")
         assertFalse(output, output.contains("Error:"))
     }
+
+    private fun changeUnderlay(action: String) {
+        require(action in setOf("NO_UNDERLAY", "RESTORE_UNDERLAY"))
+        val output = shell("am start -W -a $fixture.$action -n $fixture/.ConsentActivity")
+        assertFalse(output, output.contains("Error:"))
+    }
+
+    private fun link(network: Network): LinkProperties =
+        requireNotNull(connectivity.getLinkProperties(network))
 
     private fun consent() {
         val automation = instrumentation.uiAutomation
@@ -85,17 +97,67 @@ class VpnContinuityFixtureTest {
                 }
                 val session = requireNotNull(monitor.confirm(requireNotNull(selected)))
                 assertTrue("Initial strict authorization", monitor.current(session))
+                val original = requireNotNull(connectivity.activeNetwork)
+                val originalLink = link(original)
+                val originalCaps = requireNotNull(connectivity.getNetworkCapabilities(original))
+                assertTrue("Fixture must have an initial underlying transport",
+                    originalCaps.transportTypes.any { it != NetworkCapabilities.TRANSPORT_VPN })
+
+                // An unchanged handle + VPN membership do not prove that the
+                // tunnel has an upstream connection. Real Android mutation,
+                // no HTTP, no packets forwarded by the fixture.
+                changeUnderlay("NO_UNDERLAY")
+                await("same VPN handle with no underlying transport") {
+                    connectivity.activeNetwork == original &&
+                        connectivity.getNetworkCapabilities(original)?.transportTypes?.toSet() ==
+                        setOf(NetworkCapabilities.TRANSPORT_VPN)
+                }
+                val noUnderlay = requireNotNull(connectivity.getNetworkCapabilities(original))
+                assertNotEquals(originalCaps, noUnderlay)
+                val noUnderlayLink = link(original)
+                assertEquals(originalLink.interfaceName, noUnderlayLink.interfaceName)
+                assertEquals(originalLink.linkAddresses.toSet(), noUnderlayLink.linkAddresses.toSet())
+                assertEquals(originalLink.routes.toSet(), noUnderlayLink.routes.toSet())
+                await("strict denial despite unchanged tunnel endpoint") { !monitor.current(session) }
+                assertEquals("Passive request membership can remain despite missing upstream",
+                    VpnContinuityObservation.OBSERVED_MATCH, monitor.continuityObservation())
+                Log.i("TangKeyVpnFixtureTest", "UNDERLAY_REMOVED same_handle=true same_link=true " +
+                    "strict=DENIED witness=${monitor.continuityObservation().name} " +
+                    "reason=${monitor.observationEnd()?.name ?: "none"}")
+
+                changeUnderlay("RESTORE_UNDERLAY")
+                await("same VPN handle with restored underlying transport") {
+                    connectivity.activeNetwork == original &&
+                        connectivity.getNetworkCapabilities(original)?.transportTypes?.any {
+                            it != NetworkCapabilities.TRANSPORT_VPN
+                        } == true
+                }
+                assertFalse("Restoring underlying connectivity must not revive a strict grant",
+                    monitor.current(session))
+                Log.i("TangKeyVpnFixtureTest", "UNDERLAY_RESTORED same_handle=true old_grant=DENIED")
+                // Explicit fresh review, not automatic resurrection, for the
+                // existing positive loss/recreate scenario.
+                selected = null
+                await("complete observations after underlying restoration") {
+                    selected = monitor.review()
+                    selected != null &&
+                        monitor.continuityObservation() == VpnContinuityObservation.OBSERVED_MATCH
+                }
+                val renewed = requireNotNull(monitor.confirm(requireNotNull(selected)))
+                assertTrue("Fresh reviewed authorization", monitor.current(renewed))
+                assertFalse(monitor.current(session))
                 shell("am force-stop $fixture")
                 await("VPN removed") { !hasVpn() }
                 await("passive loss event") {
                     monitor.continuityObservation() in setOf(VpnContinuityObservation.LOST_MATCH,
                         VpnContinuityObservation.BLOCKED, VpnContinuityObservation.INELIGIBLE)
                 }
-                assertFalse(monitor.current(session))
+                assertFalse(monitor.current(renewed))
                 // Same fixture configuration, no new TangKey review/consent.
                 launch()
                 await("fixture VPN recreated") { hasVpn() }
-                assertFalse("Old session must never revive", monitor.current(session))
+                assertFalse("Old session must never revive", monitor.current(renewed))
+                assertFalse(monitor.current(session))
                 assertNotEquals(VpnContinuityObservation.OBSERVED_MATCH, monitor.continuityObservation())
             }
         } finally {

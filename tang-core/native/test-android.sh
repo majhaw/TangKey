@@ -153,10 +153,14 @@ if [[ "$api" == 36 ]]; then
   [[ "$qemu" == 1 || "$boot_qemu" == 1 ]] || { echo "VPN fixture requires an emulator" >&2; exit 1; }
   "$adb" install -t -r vpn-fixture/build/outputs/apk/debug/vpn-fixture-debug.apk
   fixture_report="$RUNNER_TEMP/tangkey-vpn-fixture-$api.txt"
-  timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.VpnContinuityFixtureTest \
+  "$adb" logcat -c
+  timeout 150 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.VpnContinuityFixtureTest \
     io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$fixture_report"
   grep -Fx 'OK (1 test)' "$fixture_report"
   grep -Fq 'INSTRUMENTATION_STATUS: class=io.github.majhaw.tangkey.VpnContinuityFixtureTest' "$fixture_report"
+  "$adb" logcat -d -s TangKeyVpnFixtureTest:I '*:S' | tee "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
+  grep -Fq 'UNDERLAY_REMOVED same_handle=true same_link=true strict=DENIED witness=OBSERVED_MATCH' "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
+  grep -Fq 'UNDERLAY_RESTORED same_handle=true old_grant=DENIED' "$RUNNER_TEMP/tangkey-vpn-underlay-$api.txt"
   [[ "$(system_pid)" == "$system_before" ]]
   "$adb" uninstall io.github.majhaw.tangkey.vpnfixture
 fi
