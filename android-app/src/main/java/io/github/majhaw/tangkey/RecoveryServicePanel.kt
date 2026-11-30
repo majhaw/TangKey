@@ -14,7 +14,6 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -368,21 +367,35 @@ internal fun RecoveryServicePanel() {
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
             contentColor = MaterialTheme.colorScheme.onError)) { Text("Stop server immediately") }
     if (available && listening != null) DashboardCard {
-        val configuration = "{\"url\":\"" + listening.url + "\",\"thp\":\"" + listening.signingKid + "\"}"
-        val command = "clevis encrypt tang '" + configuration + "'"
         Text("Pinned Clevis configuration", style = MaterialTheme.typography.titleMedium)
-        SelectionContainer { Text(command) }
-        OutlinedButton(onClick = {
-            // Read the current published snapshot, not an old composed command.
-            if (TangRecoveryService.state.value == listening &&
-                (listening.deadlineMillis?.let { SystemClock.elapsedRealtime() < it } != false)) {
+        val commands = PinnedClevisCommands.from(listening.url, listening.signingKid)
+        if (commands == null) {
+            Text("Pinned Clevis configuration unavailable. Check the service status.")
+        } else {
+            fun copyCommand(command: String, bindingTemplate: Boolean) {
+                // The published snapshot is advisory, not permission to recover.
+                if (TangRecoveryService.state.value != listening ||
+                    listening.deadlineMillis?.let { SystemClock.elapsedRealtime() >= it } == true) {
+                    message = "Server state changed. Review the current endpoint."
+                    return
+                }
                 try {
-                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(
-                        ClipData.newPlainText("TangKey pinned Clevis command", command))
-                    message = "Command copied. Keep a tested fallback passphrase."
+                    checkNotNull(context.getSystemService(ClipboardManager::class.java))
+                        .setPrimaryClip(ClipData.newPlainText("TangKey pinned Clevis command", command))
+                    message = if (bindingTemplate) "Template copied. Replace the placeholder only with a verified disposable test device."
+                        else "Command copied. Keep a tested fallback passphrase."
                 } catch (_: Exception) { message = "Clipboard unavailable." }
             }
-        }) { Text("Copy Clevis command") }
+            Text(commands.encrypt)
+            OutlinedButton(onClick = { copyCommand(commands.encrypt, false) }) { Text("Copy Clevis command") }
+            HorizontalDivider()
+            Text("LUKS2 binding template", style = MaterialTheme.typography.titleMedium)
+            Text("Not ready to execute. Binding changes a LUKS header. Replace the device placeholder only after independently identifying disposable test storage and verifying a separate fallback passphrase.")
+            Text(commands.luksBindTemplate)
+            OutlinedButton(onClick = { copyCommand(commands.luksBindTemplate, true) }) {
+                Text("Copy LUKS2 binding template")
+            }
+        }
         Text("Use disposable data and a separately verified fallback. No real disk use.")
     }
     confirm?.let { action ->

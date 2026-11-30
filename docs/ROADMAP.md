@@ -115,3 +115,7 @@ Partial implementation, not yet UI acceptance: first-use guidance not a complete
 
 ### First-use guide (develop; fifth snapshot unchanged)
 Replace the passive bottom-of-Home setup card with a visible Setup guide entry beside Recovery overview. An explicit scrollable dialog guides identity, complete encrypted backup/independent restore, Android permissions/notifications, trusted access point/client settings and disabled readiness check/fallback. Each actionable step routes to the existing protected workflow or tab; no automatic initialization, mutation, grant, monitor registration or listener. Fresh read-only identity/settings/prerequisite snapshot on opening/refresh; clear on pause and close; no saved backup-completion claim. Extend the existing dashboard navigation instrumentation to open and close the guide and verify no listener starts; no additional test method. No UI acceptance claim before CI and physical review.
+
+
+### 0.9 automated milestone and remaining gates
+Eighth PR #33 full CI succeeds, 146/146 API29 instrumentation, both variants and full release packaging audit. Physical stability, actual signed test distribution and OpenSSL patch remain open. Latest develop adds AAR native attribution and explicit pinned LUKS2 binding template; full qualification pending. See REQUIREMENTS_TRACEABILITY.md for exact eighth-run baseline, per-requirement evidence and remaining checks. No phase 6 start or production authorization.

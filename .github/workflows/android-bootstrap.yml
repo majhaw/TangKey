@@ -107,8 +107,8 @@ jobs:
           files = glob.glob('android-app/build/test-results/testDebugUnitTest/TEST-*.xml')
           roots = [ET.parse(path).getroot() for path in files]
           count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in roots)
-          if count < 2:
-              raise SystemExit(f'Expected at least two executed tests, got {count}')
+          if count < 6:
+              raise SystemExit(f'Expected at least six executed Android JVM tests, got {count}')
           print(f'Executed Android unit tests: {count}')
           core = [ET.parse(path).getroot() for path in glob.glob('tang-core/build/test-results/test/TEST-*.xml')]
           core_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in core)

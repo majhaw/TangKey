@@ -168,7 +168,7 @@ class SecureBackupActivity : Activity() {
         clearSecrets()
         body.removeAllViews()
         line("Experimental encrypted identity backup")
-        line("Do not use this debug identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
+        line("Do not use this test identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
         button("Review identity for export") { review() }
         button("Verify current identity backup") {
             startActivity(Intent(this, SecureRestoreActivity::class.java)
