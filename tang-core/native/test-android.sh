@@ -144,3 +144,19 @@ if [[ "$api" == 29 ]]; then
   "$adb" logcat -d -s TangKeyIngress:I '*:S' | tee "$RUNNER_TEMP/tangkey-ingress-probe.txt"
   grep -Eq 'status=(LOOPBACK_INHERITED|UNAVAILABLE) stage=[0-9]+ errno=[0-9]+' "$RUNNER_TEMP/tangkey-ingress-probe.txt"
 fi
+
+# Run the positive VPN observation fixture only after the clean API36 suite.
+# This separate testOnly APK never enters either TangKey artifact.
+if [[ "$api" == 36 ]]; then
+  qemu="$(timeout 5 "$adb" shell getprop ro.kernel.qemu | tr -d '\r')"
+  boot_qemu="$(timeout 5 "$adb" shell getprop ro.boot.qemu | tr -d '\r')"
+  [[ "$qemu" == 1 || "$boot_qemu" == 1 ]] || { echo "VPN fixture requires an emulator" >&2; exit 1; }
+  "$adb" install -t -r vpn-fixture/build/outputs/apk/debug/vpn-fixture-debug.apk
+  fixture_report="$RUNNER_TEMP/tangkey-vpn-fixture-$api.txt"
+  timeout 120 "$adb" shell am instrument -w -r -e class io.github.majhaw.tangkey.VpnContinuityFixtureTest \
+    io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$fixture_report"
+  grep -Fx 'OK (1 test)' "$fixture_report"
+  grep -Fq 'INSTRUMENTATION_STATUS: class=io.github.majhaw.tangkey.VpnContinuityFixtureTest' "$fixture_report"
+  [[ "$(system_pid)" == "$system_before" ]]
+  "$adb" uninstall io.github.majhaw.tangkey.vpnfixture
+fi

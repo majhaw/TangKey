@@ -84,7 +84,7 @@ jobs:
       - name: Run unit tests, lint and debug build
         if: steps.plan.outputs.mode == 'full'
         run: |
-          gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest :android-app:lintRelease :android-app:assembleRelease :android-app:collectReleaseRuntimeInventory || {
+          gradle --no-daemon --no-build-cache --stacktrace :tang-core:test :android-app:testDebugUnitTest :android-app:lintDebug :android-app:assembleDebug :android-app:assembleDebugAndroidTest :vpn-fixture:assembleDebug :android-app:lintRelease :android-app:assembleRelease :android-app:collectReleaseRuntimeInventory || {
             status=$?
             find android-app/build -type f -name 'lint-results*.txt' -print -exec cat {} \; || true
             # Diagnostic evidence from a failed build is not an APK audit.
