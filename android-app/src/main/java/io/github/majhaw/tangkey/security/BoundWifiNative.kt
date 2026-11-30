@@ -20,9 +20,9 @@ internal object BoundWifiNative {
         val device = requireNotNull(binding.interfaceName)
         require(port in 1024..65535)
         return runNative(device.toByteArray(Charsets.US_ASCII),
-            binding.localAddress.address, binding.prefixLength, port, callbacks)
+            binding.localAddress.address, binding.prefixLength, port, null, callbacks)
     }
 
     private external fun runNative(device: ByteArray, ipv4: ByteArray, prefix: Int,
-                                   port: Int, callbacks: Callbacks): Int
+                                   port: Int, vpnClients: ByteArray?, callbacks: Callbacks): Int
 }

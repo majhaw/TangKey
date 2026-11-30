@@ -177,6 +177,8 @@ jobs:
         run: |
           python3 .github/scripts/test_verify_release_manifest.py
           python3 tang-core/native/test_rebind.py
+          gcc -std=c17 -O2 -Wall -Wextra -Werror tang-core/native/test_vpn_peers.c -o "$RUNNER_TEMP/test-vpn-peers"
+          "$RUNNER_TEMP/test-vpn-peers"
           bash .github/scripts/audit-release-apk.sh
       - name: Upload release audit evidence
         if: always() && steps.plan.outputs.mode == 'full'
