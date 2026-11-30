@@ -213,7 +213,10 @@ jobs:
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/release-badging.txt"
           grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"
-          ! grep -Fx application-debuggable "$RUNNER_TEMP/release-badging.txt"
+          if grep -Fx application-debuggable "$RUNNER_TEMP/release-badging.txt"; then
+            echo "Debuggable release input refused" >&2
+            exit 1
+          fi
           if "$tools/apksigner" verify "$apk"; then
             echo "Expected unsigned release candidate" >&2
             exit 1

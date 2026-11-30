@@ -11,10 +11,10 @@ test -s "$apk"
 test -s "$report/release-runtime-inventory.json"
 "$tools/zipalign" -c -P 16 -v 4 "$apk" > "$report/release-alignment.txt"
 "$analyzer" manifest print "$apk" > "$report/release-manifest.xml"
-"$analyzer" resources xml --file /res/xml/backup_rules.xml "$apk" > "$report/release-backup.xml"
-"$analyzer" resources xml --file /res/xml/data_extraction_rules.xml "$apk" > "$report/release-data-extraction.xml"
+"$tools/aapt2" dump resources "$apk" > "$report/release-resource-table.txt"
 "$analyzer" dex packages --defined-only "$apk" > "$report/release-dex.txt"
-python3 .github/scripts/verify_release_manifest.py "$report/release-manifest.xml" "$report/release-backup.xml" "$report/release-data-extraction.xml"
+python3 .github/scripts/verify_release_manifest.py "$report/release-manifest.xml" "$report/release-backup.xml" "$report/release-data-extraction.xml" \
+  --apk "$apk" --resource-table "$report/release-resource-table.txt" --apkanalyzer "$analyzer"
 python3 - <<'PY'
 import hashlib
 import json

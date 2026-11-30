@@ -38,6 +38,52 @@ class ReleaseManifestTest(unittest.TestCase):
     def test_expected_manifest(self):
         check_manifest(manifest())
 
+    def test_packaged_numeric_refs_and_shortened_paths(self):
+        root = manifest()
+        app = root.find("application")
+        app.set(A+"fullBackupContent", "@ref/0x7f0b0000")
+        app.set(A+"dataExtractionRules", "@ref/0x7f0b0001")
+        app.set(A+"appComponentFactory", "androidx.core.app.CoreComponentFactory")
+        app.find("service").set(A+"foregroundServiceType", "0x18")
+        ET.SubElement(app, "uses-library", {A+"name": "androidx.window.extensions", A+"required": "false"})
+        name = PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
+        ET.SubElement(root, "uses-permission", {A+"name": name})
+        ET.SubElement(root, "permission", {A+"name": name, A+"protectionLevel": "0x2"})
+        table = ("Package name=" + PACKAGE + " id=7f\n"
+                 "  type xml id=0b entryCount=2\n"
+                 "    resource 0x7f0b0000 xml/backup_rules\n"
+                 "      () (file) res/Ab.xml type=XML\n"
+                 "    resource 0x7f0b0001 xml/data_extraction_rules\n"
+                 "      () (file) res/Cd.xml type=XML\n")
+        entries = ["res/Ab.xml", "res/Cd.xml"]
+        self.assertEqual(check_manifest(root, table, entries), {
+            "fullBackupContent": "res/Ab.xml", "dataExtractionRules": "res/Cd.xml"})
+        for corrupt in (table.replace("xml/backup_rules", "xml/unreviewed"),
+                        table.replace("() (file) res/Ab.xml", "(v31) (file) res/Ab.xml"),
+                        table.replace("res/Ab.xml type=XML", "res/Ab.xml type=XML\n      (v31) (file) res/Other.xml type=XML"),
+                        table.replace("res/Ab.xml", "res/../Ab.xml"),
+                        table.replace("res/Ab.xml", "res/Cd.xml")):
+            with self.assertRaises(ValueError): check_manifest(root, corrupt, entries)
+        with self.assertRaises(ValueError): check_manifest(root, table, entries[:1])
+        app.set(A+"fullBackupContent", "@ref/0x7f0b0001")
+        with self.assertRaises(ValueError): check_manifest(root, table, entries)
+
+    def test_unknown_factory_library_or_numeric_flags_denied(self):
+        for attr, value in (("appComponentFactory", "unreviewed.Factory"),):
+            root = manifest()
+            root.find("application").set(A+attr, value)
+            with self.assertRaises(ValueError): check_manifest(root)
+        root = manifest()
+        library = ET.SubElement(root.find("application"), "uses-library", {
+            A+"name":"androidx.window.sidecar", A+"required":"true"})
+        with self.assertRaises(ValueError): check_manifest(root)
+        library.set(A+"required", "false")
+        library.set(A+"name", "unknown.library")
+        with self.assertRaises(ValueError): check_manifest(root)
+        root = manifest()
+        root.find("application/service").set(A+"foregroundServiceType", "0x1c")
+        with self.assertRaises(ValueError): check_manifest(root)
+
     def test_exact_androidx_private_startup_and_signature_permission(self):
         root = manifest()
         name = PACKAGE + ".DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"

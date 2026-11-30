@@ -174,7 +174,10 @@ jobs:
           grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"
           # Only 0.9 development/RC candidates, never a production version.
           grep -E "^package: .*versionName='0\.9\.0-(dev|rc[0-9]+)'( |$)" "$RUNNER_TEMP/release-badging.txt"
-          ! grep -Fx 'application-debuggable' "$RUNNER_TEMP/release-badging.txt"
+          if grep -Fx application-debuggable "$RUNNER_TEMP/release-badging.txt"; then
+            echo "Debuggable release input refused" >&2
+            exit 1
+          fi
           "$tools/zipalign" -c -P 16 4 "$RUNNER_TEMP/qualified-release-unsigned.apk"
           if "$tools/apksigner" verify "$RUNNER_TEMP/qualified-release-unsigned.apk"; then
             echo 'Release signing input was already signed' >&2
