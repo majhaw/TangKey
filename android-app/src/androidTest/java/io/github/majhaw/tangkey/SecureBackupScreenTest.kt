@@ -8,6 +8,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class SecureBackupScreenTest {
+    @Test fun secureContentPaddingUsesMaximumRatherThanAddingInsets() {
+        val bars = android.graphics.Insets.of(0, 40, 0, 24)
+        val cutout = android.graphics.Insets.of(12, 48, 8, 0)
+        val ime = android.graphics.Insets.of(0, 0, 0, 280)
+        assertEquals(android.graphics.Insets.of(12, 48, 8, 280), secureContentPadding(bars, cutout, ime))
+        assertEquals(android.graphics.Insets.of(12, 48, 8, 24),
+            secureContentPadding(bars, cutout, android.graphics.Insets.NONE))
+        assertEquals(android.graphics.Insets.NONE,
+            secureContentPadding(android.graphics.Insets.NONE, android.graphics.Insets.NONE, android.graphics.Insets.NONE))
+    }
+
+
     @Test fun clipboardCredentialRequiresExactCanonicalText() {
         val sample = "0123456789abcdef".repeat(4)
         val parsed = requireNotNull(CredentialTransfer.parse(sample))

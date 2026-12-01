@@ -2,7 +2,6 @@
 package io.github.majhaw.tangkey
 
 import android.app.Notification
-import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -341,11 +340,8 @@ internal class TangRecoveryService : Service() {
         }
     }
 
-    private fun notificationAvailable(): Boolean = try {
-        val manager = requireNotNull(getSystemService(NotificationManager::class.java))
-        manager.areNotificationsEnabled() &&
-            manager.getNotificationChannel(CHANNEL).importance != NotificationManager.IMPORTANCE_NONE
-    } catch (_: Exception) { false }
+    private fun notificationAvailable(): Boolean =
+        RecoveryNotifications.state(this) == RecoveryNotificationState.AVAILABLE
 
     private fun stopNow() {
         stopRequested.set(true)
@@ -382,13 +378,12 @@ internal class TangRecoveryService : Service() {
     }
 
     private fun notification(manager: NotificationManager, vpn: Boolean): Notification {
-        manager.createNotificationChannel(NotificationChannel(CHANNEL, "TangKey recovery service",
-            NotificationManager.IMPORTANCE_LOW))
+        RecoveryNotifications.ensureChannel(manager)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val stop = PendingIntent.getService(this, 1, Intent(this, TangRecoveryService::class.java).setAction(STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, CHANNEL)
+        return Notification.Builder(this, RecoveryNotifications.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentTitle("TangKey experimental recovery")
             .setContentText(if (vpn) "Only the confirmed VPN session. Tap Stop to revoke."
@@ -419,7 +414,6 @@ internal class TangRecoveryService : Service() {
         const val DURATION = "duration_ms"
         const val DISCOVERY = "discovery"
         const val START_TICKET = "temporary_start_ticket"
-        private const val CHANNEL = "tangkey-recovery"
         private const val NOTIFICATION_ID = 9091
         private val mutableState = MutableStateFlow<State>(State.STOPPED)
         val state = mutableState.asStateFlow()

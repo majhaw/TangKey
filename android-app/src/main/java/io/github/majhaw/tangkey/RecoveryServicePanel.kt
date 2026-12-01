@@ -73,8 +73,30 @@ internal fun RecoveryOptionsPanel() {
     var boot by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
+    val activity = LocalActivity.current as? ComponentActivity
+    var notificationState by remember(context) {
+        mutableStateOf(RecoveryNotifications.state(context, prepareChannel = true))
+    }
+    fun refreshNotifications() {
+        notificationState = RecoveryNotifications.state(context, prepareChannel = true)
+    }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
-        message = if (it) "Notifications allowed." else "Recovery requires notifications."
+        refreshNotifications()
+    }
+    val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        refreshNotifications()
+    }
+    DisposableEffect(activity, context) {
+        val lifecycle = activity?.lifecycle
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) refreshNotifications()
+        }
+        lifecycle?.addObserver(observer)
+        onDispose { lifecycle?.removeObserver(observer) }
+    }
+    fun manageNotifications() {
+        try { notificationSettings.launch(RecoveryNotifications.settingsIntent(context, notificationState)) }
+        catch (_: Exception) { message = "Notification settings unavailable." }
     }
     LaunchedEffect(context) {
         val values = withContext(Dispatchers.IO) { RecoveryOptions.duration(context) to BootRecoveryOptions.enabled(context) }
@@ -95,10 +117,28 @@ internal fun RecoveryOptionsPanel() {
             message = if (saved) "Duration saved for the next explicit grant." else "Duration could not be saved."
         }
     }) { Text("Save duration") }
-    if (Build.VERSION.SDK_INT >= 33) OutlinedButton(onClick = {
-        try { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
-        catch (_: Exception) { message = "Notification permission request unavailable." }
-    }) { Text("Allow recovery notifications") }
+    Text(when (notificationState) {
+        RecoveryNotificationState.AVAILABLE -> "Recovery notifications allowed."
+        RecoveryNotificationState.PERMISSION_REQUIRED -> "Recovery notifications permission required."
+        RecoveryNotificationState.APP_BLOCKED -> "App notifications disabled."
+        RecoveryNotificationState.CHANNEL_BLOCKED -> "Recovery notification channel disabled."
+        RecoveryNotificationState.UNAVAILABLE -> "Recovery notification status unavailable."
+    })
+    if (notificationState == RecoveryNotificationState.AVAILABLE) {
+        OutlinedButton(onClick = { manageNotifications() }) { Text("Manage recovery notifications") }
+    } else {
+        Button(onClick = {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                notificationState == RecoveryNotificationState.PERMISSION_REQUIRED) {
+                try { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+                catch (_: Exception) { manageNotifications() }
+            } else manageNotifications()
+        }) { Text("Allow recovery notifications") }
+        if (notificationState == RecoveryNotificationState.PERMISSION_REQUIRED) {
+            // Permanent denial can make the permission dialog return immediately.
+            OutlinedButton(onClick = { manageNotifications() }) { Text("Manage recovery notifications") }
+        }
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = boot, enabled = editable && !busy, onCheckedChange = { value ->
             busy = true
