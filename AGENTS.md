@@ -94,3 +94,7 @@ Keep weekly GitHub Actions and Gradle version checks (limit three open proposals
 
 ### Maintainer administrative and physical qualification direction (2026-12-01)
 Use Bash for Linux administration helpers, not Python without justified benefit. Consume mandatory exported TANGKEY_CLEVIS_COMMAND for client tests, validate before use, no repeated interactive command-copy prompt or eval; execute relative to the current working directory. Do not schedule, request or perform a reboot of the current Raspberry Pi now. Maintainer will perform the actual boot test later; record DEFERRED / NOT RUN, not waiver or PASS. Preserve the completed live qualification, continue independent release-readiness work. No real disk action or production authorization.
+
+
+### Single-APK physical delivery policy (2026-12-01)
+Following maintainer feedback that managing two APKs per campaign is burdensome, the operating approach is one APK for each physical campaign by default: Debug while indispensable diagnostic tools are required, Release-test for final representative acceptance. Continue automatic qualification of both variants and preserve all applicable security and release gates; an exceptional additional physical variant requires a concrete delta/risk justification. Do not equate skipped physical Release-test checks with PASS, waive them, or require redundant installation. Keep nonproduction signing distinct from production. The maintainer's reported #44 Debug 3/3 PASS and Release-test 2 NOT RUN follow this approach.
