@@ -67,6 +67,33 @@ class IdentityMaterialTest {
         } finally { payload.fill(0) }
     }
 
+    @Test fun expectedIdentityIsComparedBeforeLookup() {
+        val payload = IdentityMaterial.generate()
+        val before = payload.copyOf()
+        try {
+            val public = IdentityMaterial.metadata(payload)
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            val expected = listOf(public)
+            assertNotNull(IdentityMaterial.advertisement(payload, null, expected))
+            assertEquals(IdentityMaterial.recover(payload, public.exchangeKid, peer),
+                IdentityMaterial.recover(payload, public.exchangeKid, peer, expected))
+            assertNull(IdentityMaterial.advertisement(payload, "unknown", expected))
+            assertNull(IdentityMaterial.recover(payload, "unknown", peer, expected))
+            for (wrong in listOf(emptyList(), listOf(public, public),
+                listOf(PublicIdentity(peer, public.exchange)))) {
+                for (kid in listOf(null, public.signingKid, "unknown"))
+                    assertThrows(IllegalArgumentException::class.java) {
+                        IdentityMaterial.advertisement(payload, kid, wrong)
+                    }
+                for (kid in listOf(public.exchangeKid, "unknown"))
+                    assertThrows(IllegalArgumentException::class.java) {
+                        IdentityMaterial.recover(payload, kid, peer, wrong)
+                    }
+            }
+            assertArrayEquals(before, payload)
+        } finally { payload.fill(0); before.fill(0) }
+    }
+
     @Test fun storedExchangeKeyMatchesNativeOperation() {
         val payload = IdentityMaterial.generate()
         val scalar = payload.copyOfRange(198, 264)

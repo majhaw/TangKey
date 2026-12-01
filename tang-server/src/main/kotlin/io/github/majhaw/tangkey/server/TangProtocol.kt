@@ -79,7 +79,10 @@ class TangProtocol(
 
     fun dispatch(request: TangRequest, emit: (TangResponse) -> Unit) =
         dispatchGuarded(request) { response, current ->
-            if (current()) emit(response) else emit(TangResponse(403))
+            if (current()) emit(response) else {
+                response.body.fill(0)
+                emit(TangResponse(403))
+            }
         }
 
     /**
@@ -142,7 +145,11 @@ class TangProtocol(
             if (recovered == null) { emit(TangResponse(404)); return }
             val body = recovered.exchangeJson().toByteArray(Charsets.UTF_8)
             // Revocation after crypto must discard the result, never disclose it.
-            if (!current(request.peer, permit)) { emit(TangResponse(403)); return }
+            if (!current(request.peer, permit)) {
+                body.fill(0)
+                emit(TangResponse(403))
+                return
+            }
             deliver(TangResponse(200, "application/jwk+json", body)) { current(request.peer, permit) }
         } finally {
             budget.release()

@@ -181,3 +181,6 @@ Grouped next candidate objective: patch and version/ABI guard, fresh host/Androi
 
 
 B44: full qualification 46677873746, exact tree a0a412c36563b0502035763e2b77436743b329b0, main reuse 46682475598, signer 46682600576; actual code 1039, OpenSSL 4.1.1, 167 JVM, 170 API29, 103 API36 and separate VPN fixture. P44 owner-reported Debug 3/3 PASS (update, ARM, Clevis); Release-test 2 NOT RUN. Preserve original physical scope and all open gates; not a new qualified develop tree. SR-101/SR-203 unresolved, SR-301 advertisement budget implementation and new tests pending full CI. Actual Pi boot remains deferred. No release authorization.
+
+
+Atomic expected-identity comparison and response lifetime changes on develop strengthen FR-203/SR-203/SR-402, with full validation before every operation and no persistent private cache. B44 and P44 remain actual baseline; local 189 standalone core assertions pass, no new Android/CI evidence. No status elevated. No physical tests before finalized single Release-test RC by maintainer directive; actual boot and SR-101/SR-203 dispositions remain open.

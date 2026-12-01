@@ -91,6 +91,21 @@ class BoundWifiListenerTest {
         assertEquals(2, advertisements)
     }
 
+    @Test fun independentWireCopySurvivesEncodingAndIsClearedOnClose() {
+        val cb = listener().callbacks
+        assertTrue(cb.accepted(peer.address))
+        var wire: ByteArray? = null
+        try {
+            assertEquals(1, cb.received("GET /adv HTTP/1.1\r\nHost: tang\r\n\r\n".toByteArray()))
+            assertEquals(1, cb.responseStatus())
+            wire = requireNotNull(cb.response())
+            assertTrue(wire.decodeToString().endsWith("\r\n\r\n{}"))
+            assertTrue(cb.deliveryCurrent())
+        } finally { cb.childClosed(true) }
+        assertTrue(requireNotNull(wire).all { it == 0.toByte() })
+        assertNull(cb.response())
+    }
+
     @Test fun unauthorizedActualPeerCannotDispatch() {
         val cb = listener().callbacks
         try {

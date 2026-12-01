@@ -109,6 +109,29 @@ class BoundTangDispatcherTest {
         assertNull(d.openSession(local, peer) { true })
     }
 
+    @Test fun borrowedResponseBodyClearedAfterDeliveryAndDeliveryFailure() {
+        val d = dispatcher()
+        var borrowed: ByteArray? = null
+        var wireCopy: ByteArray? = null
+        assertTrue(session(d).dispatch(rec()) { response, current ->
+            assertTrue(current())
+            assertEquals(200, response.status)
+            borrowed = response.body
+            assertEquals(key, PublicJwk.parseRecovery(response.body))
+            wireCopy = response.body.copyOf()
+        })
+        assertTrue(requireNotNull(borrowed).all { it == 0.toByte() })
+        assertEquals(key, PublicJwk.parseRecovery(requireNotNull(wireCopy)))
+        requireNotNull(wireCopy).fill(0)
+        assertThrows(IllegalStateException::class.java) {
+            session(d).dispatch(rec()) { response, _ ->
+                borrowed = response.body
+                error("synthetic delivery failure")
+            }
+        }
+        assertTrue(requireNotNull(borrowed).all { it == 0.toByte() })
+    }
+
     @Test fun advertisementAlsoRequiresFinalGuard() {
         var guard: (() -> Boolean)? = null
         val s = session(dispatcher())
