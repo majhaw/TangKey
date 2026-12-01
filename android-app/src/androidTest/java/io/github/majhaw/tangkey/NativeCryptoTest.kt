@@ -148,10 +148,13 @@ class NativeCryptoTest {
     }
 
     @Test fun integratedSyntheticQualification() {
-        val report = CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8)
-        assertTrue(report, report.startsWith("Crypto qualification: PASS (functional)"))
-        assertTrue(report.contains("Round 1 fixed: n=8 "))
-        assertTrue(report.contains("Round 1 random: n=8 "))
+        // Exercise the same full bounded configuration offered in Settings.
+        val report = ProviderSelfCheck.run(java.util.concurrent.atomic.AtomicBoolean(false))
+        assertTrue(report, report.startsWith("Provider self-check: PASS (functional)"))
+        for (round in 1..2) {
+            assertTrue(report.contains("Round $round fixed: n=128 "))
+            assertTrue(report.contains("Round $round random: n=128 "))
+        }
         assertTrue(report.contains("Not proof of constant time"))
         android.util.Log.i("TangKeyCryptoProbe", report)
     }
@@ -159,9 +162,9 @@ class NativeCryptoTest {
     @Test fun integratedQualificationRefusesBusyOrCancelled() {
         val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
         try {
-            assertTrue(CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8).startsWith("Crypto qualification: BUSY"))
-            assertEquals("Crypto qualification: CANCELLED",
-                CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(true), 1, 8))
+            assertTrue(ProviderSelfCheck.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8).startsWith("Provider self-check: BUSY"))
+            assertEquals("Provider self-check: CANCELLED",
+                ProviderSelfCheck.run(java.util.concurrent.atomic.AtomicBoolean(true), 1, 8))
         } finally { lease.close() }
         val again = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
         again.close()

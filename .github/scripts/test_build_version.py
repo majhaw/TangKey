@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 import unittest
+import re
+import subprocess
+from pathlib import Path
 from build_version import BASE, WORKFLOW_ID, WORKFLOW_PATH, REPO, MAX_CODE, OFFSET, FLOOR, version, from_env, from_run, verify_manifest
 
 class BuildVersionTests(unittest.TestCase):
@@ -50,11 +53,36 @@ class BuildVersionTests(unittest.TestCase):
         release = "package: name='io.github.majhaw.tangkey' versionCode='1042' versionName='1.0.0-rc.1.1042'"
         verify_manifest(debug, "debug", expected)
         verify_manifest(release, "release", expected)
+        for bad_name in ("1.0.0", "1.0.0-rc.1.local", "1.0.0-rc.2.1042", "0.9.0-dev.1042", "1.0.0-rc.1.1043"):
+            with self.subTest(bad_name=bad_name), self.assertRaises(ValueError):
+                verify_manifest(release.replace("1.0.0-rc.1.1042", bad_name), "release", expected)
+        with self.assertRaises(ValueError):
+            verify_manifest(release, "production", expected)
         for bad in (debug.replace("1042","900"),debug.replace("-debug",""),debug.replace("1.0.0-rc.1", "0.9.0-dev"),debug+"\n"+debug,""):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 verify_manifest(bad, "debug", expected)
         with self.assertRaises(ValueError):
             verify_manifest(debug,"release",expected)
+
+    def test_independent_signer_gate_matches_qualified_namespace(self):
+        # Exercise the literal independent guard in the actual workflow;
+        # do not derive its allowlist from the build version policy.
+        workflow = (Path(__file__).resolve().parents[1] / "workflows/sign-test-apk.yml").read_text()
+        guards = [line.strip() for line in workflow.splitlines()
+                  if 'grep -E "' in line and "versionName=" in line]
+        self.assertEqual(1, len(guards))
+        match = re.fullmatch(r'grep -E "([^"]+)" "\$RUNNER_TEMP/release-badging.txt"', guards[0])
+        self.assertIsNotNone(match)
+        pattern = match.group(1)
+        code, expected = version(142)
+        for label, allowed in ((expected, True), ("1.0.0", False),
+                ("1.0.0-rc.1.local", False), ("1.0.0-rc.2.1042", False),
+                ("0.9.0-dev.1041", False), (expected + "-debug", False),
+                ("1.0.0-rc.1.0", False), ("1.0.0-rc.1.01042", False)):
+            with self.subTest(label=label):
+                line = f"package: name='io.github.majhaw.tangkey' versionCode='{code}' versionName='{label}'\n"
+                result = subprocess.run(["grep", "-Eq", pattern], input=line, text=True)
+                self.assertEqual(0 if allowed else 1, result.returncode)
 
 if __name__ == "__main__":
     unittest.main()

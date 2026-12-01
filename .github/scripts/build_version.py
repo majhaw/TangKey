@@ -48,6 +48,8 @@ def from_run(run):
     return version(run.get("run_number"))
 
 def verify_manifest(text, variant, expected):
+    if variant not in ("debug", "release"):
+        raise ValueError("Invalid APK variant")
     lines = [line for line in text.splitlines() if line.startswith("package: ")]
     if len(lines) != 1:
         raise ValueError("Missing or duplicate package metadata")

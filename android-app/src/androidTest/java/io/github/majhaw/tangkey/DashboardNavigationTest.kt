@@ -153,6 +153,24 @@ class DashboardNavigationTest {
         assertRecoveryInactive()
     }
 
+    @Test fun providerSelfCheckIsExplicitAndRefusesExistingRecoveryReservation() {
+        val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
+        try {
+            compose.onNodeWithText("Settings").performClick()
+            compose.onNodeWithText("Cryptographic provider self-check").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Copy provider report").assertDoesNotExist()
+            compose.onNodeWithText("Run provider self-check").performScrollTo().performClick()
+            val busy = "Provider self-check: BUSY"
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText(busy, substring = true).fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed()
+            assertNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
+            assertRecoveryInactive()
+        } finally { lease.close() }
+        requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve()).close()
+    }
+
     @Test fun publicKeyManagementMenuIsSeparateAndContainsOnlyStaticActions() {
         compose.onNodeWithText("Keys").performClick()
         compose.onNodeWithText("Open secure key management").performScrollTo().performClick()

@@ -20,9 +20,9 @@ import java.security.spec.ECFieldFp
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Debug-only, offline. No repository, files, real keys, or network access.
+/** Product offline provider self-check. No repository, files, real keys, or network access.
  * Holds the normal recovery reservation until the worker actually exits. */
-internal object CryptoQualification {
+internal object ProviderSelfCheck {
     private const val WIDTH = 66
     private const val MAX_NANOS = 60_000_000_000L
     private val one = BigInteger.ONE
@@ -72,9 +72,9 @@ internal object CryptoQualification {
 
     fun run(cancel: AtomicBoolean, rounds: Int = 2, samples: Int = 128): String {
         require(rounds in 1..3 && samples in 8..128)
-        if (cancel.get()) return "Crypto qualification: CANCELLED"
+        if (cancel.get()) return "Provider self-check: CANCELLED"
         val lease = RecoveryServiceInterlock.reserve()
-            ?: return "Crypto qualification: BUSY — stop Recovery first."
+            ?: return "Provider self-check: BUSY — stop Recovery first."
         val start = System.nanoTime()
         fun checkpoint() {
             if (cancel.get() || System.nanoTime() - start >= MAX_NANOS)
@@ -127,7 +127,7 @@ internal object CryptoQualification {
             rejectScalar(ByteArray(WIDTH) { 0xff.toByte() })
             checkpoint()
             val result = buildString {
-                appendLine("Crypto qualification: PASS (functional)")
+                appendLine("Provider self-check: PASS (functional)")
                 appendLine("Android API: ${Build.VERSION.SDK_INT}")
                 appendLine("Process architecture: ${System.getProperty("os.arch") ?: "unknown"}; 64bit=${Process.is64Bit()}")
                 appendLine("OpenSSL: ${OpenSslEcmrCandidate.providerVersion()}")
@@ -172,11 +172,11 @@ internal object CryptoQualification {
             checkpoint()
             return result
         } catch (_: InterruptedException) {
-            return if (cancel.get()) "Crypto qualification: CANCELLED" else "Crypto qualification: INCONCLUSIVE — time limit"
+            return if (cancel.get()) "Provider self-check: CANCELLED" else "Provider self-check: INCONCLUSIVE — time limit"
         } catch (_: Exception) {
-            return "Crypto qualification: FAIL — provider or functional check"
+            return "Provider self-check: FAIL — provider or functional check"
         } catch (_: LinkageError) {
-            return "Crypto qualification: FAIL — native provider unavailable"
+            return "Provider self-check: FAIL — native provider unavailable"
         } finally { lease.close() }
     }
 }
