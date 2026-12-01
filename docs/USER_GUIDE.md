@@ -46,3 +46,7 @@ Settings > About TangKey reports the installed version code, build number, varia
 
 
 No release claim: this guide describes candidate operation only. Actual Pi boot/fallback and final provider disposition remain acceptance gates. Record only sanitized build information and test outcomes, never credentials, fingerprints, network identifiers or archive paths in public reports.
+
+
+## Offline cryptographic provider self-check (RC1, pending qualification)
+After the verified single Release-test RC handover, stop Recovery and open Settings > Cryptographic provider self-check > Run provider self-check. Uses synthetic keys only, no saved identity, disk or network access. Foreground-only with explicit cancellation, normal service reservation, bounded exploratory timing. Copy provider report includes only synthetic results and public build provenance. Functional PASS is not proof of constant time. Debug-only network diagnostics and mutation/reset hooks remain excluded from Release. Do not install or run a new campaign before exact verified RC handover.
