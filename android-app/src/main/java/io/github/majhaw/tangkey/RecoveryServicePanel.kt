@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +65,12 @@ internal object RecoveryOptions {
 }
 
 @Composable
+internal fun RecoveryNotificationButton(state: RecoveryNotificationState, onClick: () -> Unit) {
+    // Primary Material color is green in both TangKey themes.
+    Button(onClick = onClick) { Text(RecoveryNotifications.actionLabel(state)) }
+}
+
+@Composable
 internal fun RecoveryOptionsPanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -75,16 +82,29 @@ internal fun RecoveryOptionsPanel() {
     var message by remember { mutableStateOf<String?>(null) }
     val activity = LocalActivity.current as? ComponentActivity
     var notificationState by remember(context) { mutableStateOf(RecoveryNotificationState.UNAVAILABLE) }
-    LaunchedEffect(context) {
-        notificationState = RecoveryNotifications.state(context, prepareChannel = true)
+    // A persisted navigation hint, never permission or authorization evidence.
+    var permissionRequested by rememberSaveable { mutableStateOf(RecoveryNotifications.requestAttempted(context)) }
+    var notificationMessage by remember { mutableStateOf<String?>(null) }
+    fun rememberRequest(attempted: Boolean) {
+        permissionRequested = attempted
+        RecoveryNotifications.rememberRequest(context, attempted)
     }
     fun refreshNotifications() {
         notificationState = RecoveryNotifications.state(context, prepareChannel = true)
+        if (notificationState == RecoveryNotificationState.AVAILABLE) {
+            if (permissionRequested) rememberRequest(false)
+            notificationMessage = null
+        }
     }
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+    LaunchedEffect(context) { refreshNotifications() }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        rememberRequest(!granted)
         refreshNotifications()
+        if (!granted && notificationState != RecoveryNotificationState.AVAILABLE)
+            notificationMessage = "Notifications not allowed. Tap the button again to open Android settings."
     }
     val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        notificationMessage = null
         refreshNotifications()
     }
     DisposableEffect(activity, context) {
@@ -97,7 +117,7 @@ internal fun RecoveryOptionsPanel() {
     }
     fun manageNotifications() {
         try { notificationSettings.launch(RecoveryNotifications.settingsIntent(context, notificationState)) }
-        catch (_: Exception) { message = "Notification settings unavailable." }
+        catch (_: Exception) { notificationMessage = "Notification settings unavailable." }
     }
     LaunchedEffect(context) {
         val values = withContext(Dispatchers.IO) { RecoveryOptions.duration(context) to BootRecoveryOptions.enabled(context) }
@@ -125,21 +145,16 @@ internal fun RecoveryOptionsPanel() {
         RecoveryNotificationState.CHANNEL_BLOCKED -> "Recovery notification channel disabled."
         RecoveryNotificationState.UNAVAILABLE -> "Recovery notification status unavailable."
     })
-    if (notificationState == RecoveryNotificationState.AVAILABLE) {
-        OutlinedButton(onClick = { manageNotifications() }) { Text("Manage recovery notifications") }
-    } else {
-        Button(onClick = {
-            if (Build.VERSION.SDK_INT >= 33 &&
-                notificationState == RecoveryNotificationState.PERMISSION_REQUIRED) {
-                try { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                catch (_: Exception) { manageNotifications() }
-            } else manageNotifications()
-        }) { Text("Allow recovery notifications") }
-        if (notificationState == RecoveryNotificationState.PERMISSION_REQUIRED) {
-            // Permanent denial can make the permission dialog return immediately.
-            OutlinedButton(onClick = { manageNotifications() }) { Text("Manage recovery notifications") }
-        }
+    RecoveryNotificationButton(notificationState) {
+        refreshNotifications()
+        if (RecoveryNotifications.requestPermissionFirst(notificationState, Build.VERSION.SDK_INT,
+                permissionRequested)) {
+            rememberRequest(true)
+            try { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            catch (_: Exception) { manageNotifications() }
+        } else manageNotifications()
     }
+    notificationMessage?.let { Text(it) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = boot, enabled = editable && !busy, onCheckedChange = { value ->
             busy = true

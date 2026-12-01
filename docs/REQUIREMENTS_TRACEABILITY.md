@@ -1,3 +1,55 @@
+# TangKey requirements-to-evidence matrix — current pre-1.0 review
+
+## Current requirements-to-evidence matrix
+
+Normative source: SRS.md, **35** requirements (21 FR, 14 SR), including FR-305 and SR-403 (external VPN requirements added after the historical 33-row table). All IDs appear exactly once in this current matrix; historical material is retained below. This is a review of available evidence, not a declaration of final acceptance. A = automated component evidence, P = partial with remaining physical/security/integration gate, N = no qualifying evidence for indicated requirement. Historical physical reports remain attributed to their original candidate; nothing in this table marks the new develop tree qualified.
+
+Automated baseline B42: main f45d2db6989403cdd4f5baaaf9ccff163abf34d0, tree 1073cebe61d377ad1ca72ced786607fd4f95e52a, full run 46590484683, 168 API29 + 101 API36 + separate VPN fixture, host Clevis/Debian13, packaging and audits PASS; main reuse 46598653469, signer 46598733822 SUCCESS. Physical P38: nine valid reported network subcases, exact #38 candidate. P39: 11/11 owner-reported physical checks on #39, issue #21 comment 7296283195; ARM aarch64 API36 AndroidOpenSSL functional report, VPN and disposable LUKS2 image, separate release-test restore and declared recovery, notification/temporary/journal/discovery/reboot reminder. P42: C08, C06-A/B, C07-A/B owner-reported PASS on exact #42 Debug build github:46590484683:1, notification button usability reservation. No inferred device result for changed binaries, unreported subcases or Release-test #42.
+
+| ID | Status | Current evidence and implementation | Remaining acceptance |
+|---|---|---|---|
+| FR-101 | P | TangProtocol + host reference B42; P38/P39 endpoint recovery. | Actual disposable Pi boot and final endpoint delta. |
+| FR-102 | P | Es512/PublicJwk/IdentityKeyring, host JOSE/B42, P39 pinned Clevis and identity compare. | Physical retained-generation advertisement/rotation when safe. |
+| FR-103 | P | OpenSslEcmrCandidate, scalar boundary/core tests B42; P39 ARM functional and Pi regular-file recovery. | Provider timing disposition and actual Pi boot. |
+| FR-104 | P | PinnedClevisCommands, actual installed UI P39, host pinned binding B42. | Real boot only on approved disposable storage. |
+| FR-201 | P | AndroidIdentityStore encrypted persistence tests B42; P39 in-place preservation. | Physical process death/reboot and full multi-generation migration where applicable. |
+| FR-202 | P | AEAD/Keystore/tamper tests B42, P39 identity and restore. | Hardware wrapping interpretation and physical lifecycle, not EC hardware isolation. |
+| FR-203 | P | Missing/corrupt record fail-closed B42; P39 update preservation. | No silent replacement on residual hardware failure scenarios. |
+| FR-204 | P | IdentityKeyring/RotationActions/RetirementActions, retention and old/new/retired host B42. | Disposable multi-generation physical rotation/retirement with independently verified fallback; never mutate needed identity. |
+| FR-205 | P | BackupWorkflow/secure activities, B42 negative tests; P39 independent release-test restore and verify. | Applicable multi-generation/SAF cancellation and changed C05 route, no repeat destructive migration. |
+| FR-301 | P | Settings validation and native rebind B42; P38/P39 operation. | Unreported collision/changed-port device case if necessary. |
+| FR-302 | P | BoundWifiListener/BoundTangDispatcher/native ingress, B42; P38 real scoped tests. | Residual Wi-Fi-specific alternate ingress/permission closure evidence where missing. |
+| FR-303 | P | ServerSettings exact allowlists/AP profile B42; P38 physical network campaign. | Unreported specific AP/client deny cases. |
+| FR-304 | P | NetworkDiscovery B42; P39 DNS-SD present then withdrawn, unrelated service remained. | Final applicable changed-path regression only; do not extend to VPN. |
+| FR-305 | P | AndroidVpnMonitor/VpnSessionGate/BoundWifiNative explicit session and allowlist, B42 same-handle underlay denial + old grant denied; P38/P39 physical VPN. | Residual A+ witness limitation retained; revalidate only changed runtime/affected hardware cases. |
+| FR-401 | P | RecoveryAuthorization, lifecycle B42; P38/P39 automatic and Stop. | Any residual Wi-Fi mode/disabled behavior not established on final candidate. |
+| FR-402 | P | Monotonic deadline and epoch/ticket tests B42; P38/P39 expiry. | Missing duration extremes/pending-review transition as applicable. |
+| FR-403 | P | BiometricGrant/TemporaryStartHandoff B42; P38 biometric. | Unreported strong-biometric refusal/lock/Wi-Fi subcases where applicable. |
+| FR-501 | P | TangRecoveryService/notification policy B42; P39 notification Stop and P42 permission state/denial. | New unique button, permanent-denial route and relevant actual revocation/closure. |
+| FR-502 | P | RecoveryBootReceiver conditional policy B42; P39 modern reminder. | API29 physical first-unlock boot and any missing locked-screen behavior; platform restrictions explicit. |
+| FR-503 | P | Policy/lifecycle/interlock and actual service refusal B42; P38/P39/P42 network and permission feedback. | Applicable actual permission-loss/identity-unavailable closure and changed notification UX. |
+| FR-601 | P | DashboardNavigationTest B42 and P39/P42 navigation/theme/insets/About. | New version identity, public menu and single green button; narrow/accessibility review. |
+| SR-101 | P | Reviewed provider primitives, B42 native/core tests, P39 ARM synthetic functional and exploratory timing. | Value-dependent BN import/comparison, JCA lifetime and whole-path disposition; new per-ABI configuration evidence pending. |
+| SR-102 | A | PublicJwk/P521 strict parsing and native point validation, B42. | Repeat full qualification on exact final tree. |
+| SR-103 | P | Public-only protocol, encrypted storage, sanitized journal/report, secure windows B42; P39 journal. | C05 public-only menu/secure windows and device synthetic capture test; JVM/native lifetime residual. |
+| SR-201 | P | AEAD atomic authenticated record, tamper tests B42; P39 in-place/restore. | Residual physical interruption/reboot and actual wrapping behavior. |
+| SR-202 | A | Actual release manifest and backup-rule audit B42. | Verify final APK and applicable platform behavior. |
+| SR-203 | P | Missing/corrupt identity fail closed B42; source-level memory ownership review. | Whole-path copies/zeroization and residual real device behavior. |
+| SR-301 | P | Bounded framing, connection/work/deadline/rate tests and native fixture B42. | Physical native pressure where genuinely missing; advertisement cost not covered by /rec quota. |
+| SR-302 | A | TangProtocol and NativeHttpCodec strict methods/paths/framing/schema B42. | Final host/actual client regression. |
+| SR-401 | P | Release manifest, permission allowlist and diagnostic exclusion audit B42. | Final privacy/permission review; manifest alone not unsolicited-traffic proof. |
+| SR-402 | P | Recovery authorization and final guard/epoch tests B42; P38 network and P42 denial. | Residual actual closure/permission/race evidence; no atomic revocation claim. |
+| SR-403 | P | Exact interface, endpoint/peer filters and per-session consent; B42 actual fixture and P38/P39 VPN. | A+ bounded telemetry residual explicitly recorded; no claim of VPN/client cryptographic identity. |
+| SR-601 | P | B42 signed/pinned sources, resolved inventory, SBOM, Maven/AAR origins, advisory/notice/ELF audits. | New version and ABI evidence, fresh dependency/advisory dispositions; no zero-advisory clearance or reproducible-build claim. |
+| SR-602 | P | B42 isolated nonproduction signed candidates, exact source/signature evidence; new version guard pending. | Production approval, separate certificate, fail-closed production procedure, no in-place test-to-production claim. |
+| SR-603 | P | B42 reviewed protected-main exact-tree reuse/signer, read-only qualification token and isolated environment. | Review new signer version checks; final credential boundaries and no production signature. |
+
+## Current release blockers and decision
+
+Actual Pi 5/Trixie LUKS2 boot/fallback (17b) is NOT RUN; P39 image test explicitly actualBootTest=false. Whole-path cryptographic side-channel/provider/security disposition remains open despite functional ARM evidence. No physical PASS is inferred for an unreported subcase or a changed APK. Complete the next full qualification and audit of exact signed APKs before one consolidated physical delta; no production signing/publication without explicit final approval.
+
+## Historical matrix and evidence (superseded for current status)
+
 # TangKey 0.9 requirements-to-evidence matrix
 
 Baseline: eighth full PR #33 run [46375514801](https://github.com/majhaw/TangKey/actions/runs/46375514801), job 141701989859, head a50b41a08d27db50b749153148038dcdbbe5206e, exact tree 29bd608fc824d8c376a0e30ca9b9126954c9dfb7. All required steps passed, 146 instrumented methods executed on API29 x86_64. The following references identify reviewed source/test classes at that baseline, with the latest develop-only additions marked pending. See SRS.md for normative text; no requirement is removed or downgraded here.

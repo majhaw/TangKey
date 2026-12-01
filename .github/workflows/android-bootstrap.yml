@@ -35,6 +35,9 @@ jobs:
         run: |
           python3 .github/scripts/test_ci_qualification.py
           python3 .github/scripts/test_build_provenance.py
+          python3 .github/scripts/test_build_version.py
+          python3 .github/scripts/test_check_requirements_traceability.py
+          python3 .github/scripts/check_requirements_traceability.py
           bash -n tang-core/native/test-android.sh
           bash -n tang-core/native/stop-android-emulator.sh
           python3 tang-core/native/test_stop_android_emulator.py
@@ -65,7 +68,11 @@ jobs:
       - name: Download and verify Gradle
         if: github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/version-run.json"
+          python3 .github/scripts/build_version.py --verify-current-run "$RUNNER_TEMP/version-run.json"
           curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' https://services.gradle.org/distributions/gradle-9.7.0-bin.zip -o "$RUNNER_TEMP/gradle.zip"
           echo "84fbba45c7f4c64abc77460e1c00f541e9f960e3c7ed2538f1ede19eacd873ae  $RUNNER_TEMP/gradle.zip" | sha256sum --check
           unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
@@ -203,6 +210,7 @@ jobs:
           mkdir -p artifacts
           cp android-app/build/outputs/apk/debug/android-app-debug.apk artifacts/TangKey-bootstrap-debug.apk
           python3 .github/scripts/build_provenance.py --root . --assets android-app/build/generated/tangkey-native/assets --verify-apk artifacts/TangKey-bootstrap-debug.apk
+          python3 .github/scripts/build_version.py --verify-apk artifacts/TangKey-bootstrap-debug.apk --variant debug --aapt "$ANDROID_HOME/build-tools/37.0.0/aapt"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs artifacts/TangKey-bootstrap-debug.apk
           cd artifacts
           sha256sum TangKey-bootstrap-debug.apk > SHA256SUMS.txt
@@ -221,6 +229,7 @@ jobs:
           apk=android-app/build/outputs/apk/release/android-app-release-unsigned.apk
           python3 .github/scripts/build_provenance.py --root . --assets android-app/build/generated/tangkey-native/assets --verify-apk "$apk"
           tools="$ANDROID_HOME/build-tools/37.0.0"
+          python3 .github/scripts/build_version.py --verify-apk "$apk" --variant release --aapt "$tools/aapt"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/release-badging.txt"
           grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"

@@ -90,6 +90,11 @@ assert not any(node["ref"] == "project::transport-qualification" for node in inv
 }, indent=2) + "\n")
 print("Exact packaged native library set, ELF alignment, reviewed system linkage, product exports and license presence verified; unsigned candidate only.")
 PY
+python3 .github/scripts/test_native_build_evidence.py
+python3 .github/scripts/native_build_evidence.py verify \
+  --directory android-app/build/generated/tangkey-native/evidence \
+  --debug android-app/build/outputs/apk/debug/android-app-debug.apk --release "$apk" \
+  --jni tang-core/native/ecmr_jni.c --output "$report/release-native-build-evidence.json"
 python3 .github/scripts/test_create_sbom.py
 python3 .github/scripts/create_sbom.py "$report/release-runtime-inventory.json" "$report/release-packaged-native.json" "$report/release-runtime.cdx.json"
 python3 .github/scripts/test_scan_runtime_advisories.py

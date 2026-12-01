@@ -29,7 +29,7 @@ awk -v fp="$fingerprint" '$2=="VALIDSIG" && ($3==fp || $NF==fp) { ok=1 } END {ex
 # Publish generated directories only once all architectures have built and
 # passed the ELF checks. A failure never substitutes a host or platform crypto library.
 stage="$work/stage"
-mkdir -p "$stage/jniLibs" "$stage/productJniLibs" "$stage/assets/licenses"
+mkdir -p "$stage/jniLibs" "$stage/productJniLibs" "$stage/assets/licenses" "$stage/evidence"
 python3 "$repo/.github/scripts/build_provenance.py" --root "$repo" --assets "$stage/assets"
 for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   case "$abi" in
@@ -66,6 +66,9 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   test ! -s "$work/unexpected-$abi.txt"
   "$toolchain/llvm-strip" --strip-unneeded "$lib"
   cp "$lib" "$stage/productJniLibs/$abi/libtangkey_ecmr.so"
+  python3 "$repo/.github/scripts/native_build_evidence.py" capture --abi "$abi" \
+    --compiler "$toolchain/$cc" --source "$src" --jni "$repo/tang-core/native/ecmr_jni.c" \
+    --elf "$lib" --output "$stage/evidence/$abi.json"
   probe="$stage/jniLibs/$abi/libtangkey_ingress_probe.so"
   "$toolchain/$cc" -std=c17 -O2 -Wall -Wextra -Werror -fPIC -fvisibility=hidden \
     -fstack-protector-strong -D_FORTIFY_SOURCE=2 -shared \

@@ -55,6 +55,7 @@ internal fun aboutReport(context: Context): String {
         catch (_: LinkageError) { "Unavailable" }
     return listOf(
         "TangKey ${info.versionName ?: "Unknown"} (version code ${info.longVersionCode})",
+        "Build number: ${if (build?.buildId?.startsWith("github:") == true) info.longVersionCode.toString() else "Local (not distributable)"}",
         "Package: ${context.packageName}",
         "Variant: ${if (debug) "Debug" else "Release (non-debuggable)"}",
         "Native provider: $provider",

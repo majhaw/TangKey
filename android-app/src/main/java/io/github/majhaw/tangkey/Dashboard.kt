@@ -84,18 +84,50 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var destination by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var returnToGuide by rememberSaveable { mutableStateOf(false) }
     var guideOpen by remember { mutableStateOf(false) }
+    var keyMenuOpen by remember { mutableStateOf(false) }
     val selected = Destination.valueOf(destination)
     val context = LocalContext.current
     val state by TangRecoveryService.state.collectAsState()
     fun reopenGuide() {
         destination = Destination.HOME.name
         returnToGuide = false
+        keyMenuOpen = false
         guideOpen = true
     }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (returnToGuide) reopenGuide()
     }
-    BackHandler(enabled = returnToGuide && selected != Destination.HOME) { reopenGuide() }
+    fun closeKeyMenu() {
+        keyMenuOpen = false
+        if (returnToGuide) reopenGuide()
+    }
+    BackHandler(enabled = keyMenuOpen || (returnToGuide && selected != Destination.HOME)) {
+        if (keyMenuOpen) closeKeyMenu() else reopenGuide()
+    }
+    if (keyMenuOpen) {
+        PublicKeyManagementMenu(close = { closeKeyMenu() },
+            recoveryActive = state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED,
+            stop = { requestRecoveryStop(context) }, open = { action ->
+            keyMenuOpen = false
+            val intent = when (action) {
+                KeyManagementAction.EXPORT -> Intent(context, SecureBackupActivity::class.java)
+                    .putExtra(SecureBackupActivity.EXPORT_REVIEW, true)
+                KeyManagementAction.VERIFY -> Intent(context, SecureRestoreActivity::class.java)
+                    .putExtra(SecureRestoreActivity.VERIFY_ONLY, true)
+                KeyManagementAction.RESTORE -> Intent(context, SecureRestoreActivity::class.java)
+                KeyManagementAction.ROTATE -> Intent(context, SecureRestoreActivity::class.java)
+                    .putExtra(SecureRestoreActivity.ROTATION_ONLY, true)
+                KeyManagementAction.RETIRE -> Intent(context, SecureRestoreActivity::class.java)
+                    .putExtra(SecureRestoreActivity.RETIREMENT_ONLY, true)
+            }
+            try { backupLauncher.launch(intent) }
+            catch (_: Exception) {
+                keyMenuOpen = true
+                android.widget.Toast.makeText(context, "Secure key management unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        })
+        return
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
@@ -132,7 +164,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             DashboardCard {
                                 Text("Encrypted backup & recovery", style = MaterialTheme.typography.titleMedium)
                                 Text("Export, verify, restore, rotate or retire keys in the protected identity workflow.")
-                                Button(onClick = { context.startActivity(Intent(context, SecureBackupActivity::class.java)) }) {
+                                Button(onClick = { keyMenuOpen = true }) {
                                     Text("Open secure key management")
                                 }
                             }
@@ -162,10 +194,41 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             openBackup = {
                 guideOpen = false
                 returnToGuide = true
-                try { backupLauncher.launch(Intent(context, SecureBackupActivity::class.java)) }
-                catch (_: Exception) { reopenGuide() }
+                keyMenuOpen = true
             }
         )
+    }
+}
+
+internal enum class KeyManagementAction(val label: String) {
+    EXPORT("Review identity for export"),
+    VERIFY("Verify current identity backup"),
+    RESTORE("Restore encrypted identity"),
+    ROTATE("Rotate experimental identity"),
+    RETIRE("Retire retained experimental keys")
+}
+
+/** Static public action menu, no repository/URI/credential/session inputs.
+ * Replaces the dashboard composition rather than drawing over identity details.
+ * Every operation starts a separate existing FLAG_SECURE activity.
+ */
+@Composable
+internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
+                                     stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (recoveryActive) TextButton(onClick = stop) { Text("Stop") }
+            }
+            Text("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
+            Text("Identity details and credentials open in protected windows.")
+            KeyManagementAction.entries.forEach { action ->
+                Button(onClick = { open(action) }, modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+            }
+            OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+        }
     }
 }
 

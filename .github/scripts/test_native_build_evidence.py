@@ -1,0 +1,70 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-only
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+from native_build_evidence import ABIS, FLAGS, config, digest, verify
+
+class NativeEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.jni = self.root / "jni.c"
+        self.jni.write_bytes(b"synthetic")
+        self.records = self.root / "records"
+        self.records.mkdir()
+        self.debug, self.release = self.root / "debug.apk", self.root / "release.apk"
+        for apk in (self.debug, self.release):
+            with zipfile.ZipFile(apk, "w") as z:
+                for abi in ABIS:
+                    z.writestr(f"lib/{abi}/libtangkey_ecmr.so", abi.encode())
+        for abi, (target, width) in ABIS.items():
+            data = {"abi": abi, "target": target, "pointerBytes": width,
+                    "configurationFlags": {key: False for key in FLAGS},
+                    "configurationSha256": "1"*64, "libcryptoArchiveSha256": "2"*64,
+                    "jniSourceSha256": digest(self.jni),
+                    "cryptoElfSha256": hashlib.sha256(abi.encode()).hexdigest()}
+            (self.records / (abi + ".json")).write_text(json.dumps(data))
+
+    def verify(self):
+        return verify(self.records, self.debug, self.release, self.jni)
+
+    def test_selected_macros_and_pointer_width(self):
+        flags = config("#define __SIZEOF_POINTER__ 8\n#define OPENSSL_NO_EC_NISTP_64_GCC_128\n#define OTHER /private/path", "arm64-v8a")
+        self.assertTrue(flags["OPENSSL_NO_EC_NISTP_64_GCC_128"])
+        self.assertEqual(set(FLAGS), set(flags))
+        for bad in ("", "#define __SIZEOF_POINTER__ 4", "#define __SIZEOF_POINTER__ 8\n#define OPENSSL_NO_EC",
+                    "#define __SIZEOF_POINTER__ 8\n#define __SIZEOF_POINTER__ 8"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                config(bad, "arm64-v8a")
+
+    def test_all_abi_records_and_both_apks(self):
+        result = self.verify()
+        self.assertEqual(set(ABIS), {record["abi"] for record in result["abis"]})
+        self.assertEqual(digest(self.release), result["releaseApkSha256"])
+
+    def test_missing_and_changed_record(self):
+        p = self.records / "x86.json"
+        old = p.read_text()
+        p.unlink()
+        with self.assertRaises(ValueError):
+            self.verify()
+        record = json.loads(old)
+        record["jniSourceSha256"] = "0"*64
+        p.write_text(json.dumps(record))
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_packaged_bytes_mismatch(self):
+        with zipfile.ZipFile(self.release, "w") as z:
+            for abi in ABIS:
+                z.writestr(f"lib/{abi}/libtangkey_ecmr.so", b"changed")
+        with self.assertRaises(ValueError):
+            self.verify()
+
+if __name__ == "__main__":
+    unittest.main()

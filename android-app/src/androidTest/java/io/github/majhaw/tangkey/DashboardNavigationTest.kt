@@ -103,6 +103,32 @@ class DashboardNavigationTest {
         }
     }
 
+    @Test fun recoveryNotificationActionIsUniqueAndRoutesDeniedPermissionToSettings() {
+        compose.onNodeWithText("Settings").performClick()
+        val allow = "Allow recovery notifications"
+        val manage = "Manage recovery notifications"
+        val matcher = hasText(allow) or hasText(manage)
+        compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+        assertEquals(1, compose.onAllNodes(matcher).fetchSemanticsNodes().size)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val before = RecoveryNotifications.requestAttempted(context)
+        try {
+            RecoveryNotifications.rememberRequest(context, true)
+            assertTrue(RecoveryNotifications.requestAttempted(context))
+            RecoveryNotifications.rememberRequest(context, false)
+            assertFalse(RecoveryNotifications.requestAttempted(context))
+        } finally { RecoveryNotifications.rememberRequest(context, before) }
+        for (state in RecoveryNotificationState.entries) {
+            assertEquals(if (state == RecoveryNotificationState.AVAILABLE) manage else allow,
+                RecoveryNotifications.actionLabel(state))
+            assertEquals(state == RecoveryNotificationState.PERMISSION_REQUIRED,
+                RecoveryNotifications.requestPermissionFirst(state, 36, false))
+            assertFalse(RecoveryNotifications.requestPermissionFirst(state, 36, true))
+            assertFalse(RecoveryNotifications.requestPermissionFirst(state, 29, false))
+        }
+        assertRecoveryInactive()
+    }
+
     @Test fun aboutShowsInstalledVersionAndBuildProvenance() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val build = requireNotNull(BuildProvenance.read(context))
@@ -116,9 +142,32 @@ class DashboardNavigationTest {
         @Suppress("DEPRECATION")
         val installed = context.packageManager.getPackageInfo(context.packageName, 0)
         assertTrue(report.contains("TangKey ${installed.versionName} (version code ${installed.longVersionCode})"))
+        if (build.buildId.startsWith("github:")) {
+            assertTrue(installed.longVersionCode > 900)
+            assertTrue(installed.versionName?.endsWith(".${installed.longVersionCode}-debug") == true)
+            assertTrue(report.contains("Build number: ${installed.longVersionCode}"))
+        }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("About TangKey").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed()
+        assertRecoveryInactive()
+    }
+
+    @Test fun publicKeyManagementMenuIsSeparateAndContainsOnlyStaticActions() {
+        compose.onNodeWithText("Keys").performClick()
+        compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
+        compose.onNodeWithText("Key management").assertIsDisplayed()
+        for (action in KeyManagementAction.entries) {
+            compose.onNodeWithText(action.label).performScrollTo().assertIsDisplayed()
+        }
+        compose.onNodeWithText("Cryptographic identity").assertDoesNotExist()
+        compose.onNodeWithText("Copy recovery credential").assertDoesNotExist()
+        compose.onNodeWithText("Recovery credential").assertDoesNotExist()
+        compose.activityRule.scenario.onActivity {
+            assertEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        compose.onNodeWithText("Close").performScrollTo().performClick()
+        compose.onNodeWithText("Keys").assertIsSelected()
         assertRecoveryInactive()
     }
 

@@ -90,6 +90,9 @@ jobs:
           gh api "repos/$repo/contents/.github/scripts/ci_qualification.py?ref=$current" --jq .content |
             base64 --decode > "$RUNNER_TEMP/ci_qualification.py"
           python3 "$RUNNER_TEMP/ci_qualification.py" --verify-signing-source "$current" "$tree" "$RUN_ID"
+          gh api "repos/$repo/contents/.github/scripts/build_version.py?ref=$current" --jq .content |
+            base64 --decode > "$RUNNER_TEMP/build_version.py"
+          gh api "repos/$repo/actions/runs/$RUN_ID" > "$RUNNER_TEMP/version-run.json"
           gh api "repos/$repo/actions/runs/$RUN_ID/artifacts?per_page=100" |
             jq -e '[.artifacts[] | select(.name == "tangkey-bootstrap-debug" and .expired == false)] |
               if length == 1 then .[0] else error("missing or ambiguous APK artifact") end' > "$RUNNER_TEMP/source-artifact.json"
@@ -172,8 +175,11 @@ jobs:
           grep -Fx 'application-debuggable' "$RUNNER_TEMP/badging.txt"
           "$tools/aapt" dump badging "$RUNNER_TEMP/qualified-release-unsigned.apk" > "$RUNNER_TEMP/release-badging.txt"
           grep -F "package: name='io.github.majhaw.tangkey'" "$RUNNER_TEMP/release-badging.txt"
-          # Only 0.9 development/RC candidates, never a production version.
-          grep -E "^package: .*versionName='0\.9\.0-(dev|rc[0-9]+)'( |$)" "$RUNNER_TEMP/release-badging.txt"
+          # Independent hard nonproduction gate, even if a future version policy changes.
+          grep -E "^package: .*versionName='0\.9\.0-dev\.[1-9][0-9]*'( |$)" "$RUNNER_TEMP/release-badging.txt"
+          # Only the version belonging to the actual qualified run, never production.
+          python3 "$RUNNER_TEMP/build_version.py" --source-run "$RUNNER_TEMP/version-run.json" --verify-apk "$RUNNER_TEMP/qualified.apk" --variant debug --aapt "$tools/aapt"
+          python3 "$RUNNER_TEMP/build_version.py" --source-run "$RUNNER_TEMP/version-run.json" --verify-apk "$RUNNER_TEMP/qualified-release-unsigned.apk" --variant release --aapt "$tools/aapt"
           if grep -Fx application-debuggable "$RUNNER_TEMP/release-badging.txt"; then
             echo "Debuggable release input refused" >&2
             exit 1
@@ -212,6 +218,8 @@ jobs:
             --out "$release_out/TangKey-test-release.apk" "$RUNNER_TEMP/qualified-release-unsigned.apk"
           unset TEST_KEYSTORE_PASSWORD
           rm -f "$key"
+          python3 "$RUNNER_TEMP/build_version.py" --source-run "$RUNNER_TEMP/version-run.json" --verify-apk "$out/TangKey-test-debug.apk" --variant debug --aapt "$tools/aapt"
+          python3 "$RUNNER_TEMP/build_version.py" --source-run "$RUNNER_TEMP/version-run.json" --verify-apk "$release_out/TangKey-test-release.apk" --variant release --aapt "$tools/aapt"
           "$tools/apksigner" verify --verbose --print-certs "$out/TangKey-test-debug.apk" > "$out/CERTIFICATE.txt"
           python3 - "$out/CERTIFICATE.txt" <<'PY'
           import os, re, sys
