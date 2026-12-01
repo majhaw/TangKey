@@ -35,9 +35,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Experimental local identity management. No network or recovery activation. */
+/** Advanced identity metadata and explicit re-creation after intentional deletion. */
 @Composable
-internal fun IdentityPanel() {
+internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChanged: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
@@ -82,6 +82,7 @@ internal fun IdentityPanel() {
                     }
                 }
                 if (operation == null) DebugActivityJournal.identity(provision, state)
+                if (provision || operation != null) onIdentityChanged()
             } finally {
                 busy = false
             }
@@ -126,8 +127,10 @@ internal fun IdentityPanel() {
         }
     }
     Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
-    Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
-        onClick = { confirm = true }) { Text("Initialize identity") }
+    if (allowExplicitInitialization) {
+        Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
+            onClick = { confirm = true }) { Text("Create new identity") }
+    }
 
     VariantIdentityReset(state as? IdentityState.Ready,
         !busy && !refreshPending && !confirm && mutationAllowed, actions) { action -> run(operation = action) }

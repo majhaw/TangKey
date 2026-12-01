@@ -181,7 +181,7 @@ private data class VpnReview(val monitor: AndroidVpnMonitor, val review: VpnSess
                              val duration: Long, val biometric: Boolean)
 
 @Composable
-internal fun RecoveryServicePanel() {
+internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean) {
     val context = LocalContext.current
     val activity = LocalActivity.current as? ComponentActivity
     val state by TangRecoveryService.state.collectAsState()
@@ -204,8 +204,9 @@ internal fun RecoveryServicePanel() {
     var duration by remember { mutableStateOf<Long?>(null) }
     var identity by remember { mutableStateOf<IdentityState?>(null) }
     var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(resumed, state) {
+    LaunchedEffect(resumed, state, identityRevision) {
         if (resumed) {
+            identity = null
             duration = withContext(Dispatchers.IO) { RecoveryOptions.duration(context) }
             if (state !is TangRecoveryService.State.LISTENING) {
                 identity = withContext(Dispatchers.IO) { IdentityPanelActions.forContext(context.applicationContext).refresh() }
@@ -489,7 +490,7 @@ internal fun RecoveryServicePanel() {
         onDispose { cancelBiometric(); activity?.lifecycle?.removeObserver(observer) }
     }
     val listening = state as? TangRecoveryService.State.LISTENING
-    val canStart = resumed && duration != null && !preparing && biometricSignal == null &&
+    val canStart = resumed && identityReady && identity is IdentityState.Ready && duration != null && !preparing && biometricSignal == null &&
         (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
     val remaining = listening?.deadlineMillis?.let { ((it - now).coerceAtLeast(0) + 999) / 1000 }
     val available = listening != null &&

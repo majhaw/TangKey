@@ -40,7 +40,7 @@ class DashboardNavigationTest {
         assertRecoveryInactive()
     }
 
-    @Test fun fourDestinationsNavigateWithoutStartingRecovery() {
+    @Test fun threeDestinationsNavigateWithoutStartingRecovery() {
         compose.onNodeWithText("Recovery overview").assertIsDisplayed()
         compose.onNodeWithText("Home").assertIsSelected()
         assertRecoveryInactive()
@@ -49,7 +49,7 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Close").assertIsDisplayed().performClick()
         compose.onNodeWithText("Set up TangKey").assertDoesNotExist()
         assertRecoveryInactive()
-        navigate("Keys", "Cryptographic identity")
+        compose.onNodeWithText("Keys").assertDoesNotExist()
         navigate("Settings", "Network readiness")
         navigate("Activity", "Recovery activity")
         navigate("Home", "Recovery overview")
@@ -57,8 +57,8 @@ class DashboardNavigationTest {
 
     @Test fun guideCategoryReturnsWithAndroidBack() {
         compose.onNodeWithText("Setup guide").performClick()
-        compose.onNodeWithText("Manage keys").performScrollTo().performClick()
-        compose.onNodeWithText("Keys").assertIsSelected()
+        compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
+        compose.onNodeWithText("Settings").assertIsSelected()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Configure network").performScrollTo().performClick()
@@ -174,10 +174,11 @@ class DashboardNavigationTest {
     }
 
     @Test fun publicKeyManagementMenuIsSeparateAndContainsOnlyStaticActions() {
-        compose.onNodeWithText("Keys").performClick()
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
-        compose.onNodeWithText("Key management").assertIsDisplayed()
-        for (action in KeyManagementAction.entries) {
+        compose.onNodeWithText("Advanced key management").assertIsDisplayed()
+        for (action in KeyManagementAction.entries.filter { it !in setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE) }) {
             compose.onNodeWithText(action.label).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("Cryptographic identity").assertDoesNotExist()
@@ -187,22 +188,23 @@ class DashboardNavigationTest {
             assertEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
         }
         compose.onNodeWithText("Close").performScrollTo().performClick()
-        compose.onNodeWithText("Keys").assertIsSelected()
+        compose.onNodeWithText("Settings").assertIsSelected()
         assertRecoveryInactive()
     }
 
     @Test fun keyMenuDisablesOnlyMutationsWhileRecoveryLeaseIsHeld() {
-        compose.onNodeWithText("Keys").performClick()
-        compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
+        compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Backup & restore").performScrollTo().performClick()
+        val actions = listOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
         val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
         try {
             compose.onNodeWithText("Stop Recovery before modifying the identity.").assertIsDisplayed()
-            for (action in KeyManagementAction.entries) {
+            for (action in actions) {
                 val node = compose.onNodeWithText(action.label).performScrollTo()
                 if (action.mutation) node.assertIsNotEnabled() else node.assertIsEnabled()
             }
         } finally { lease.close() }
-        for (action in KeyManagementAction.entries)
+        for (action in actions)
             compose.onNodeWithText(action.label).performScrollTo().assertIsEnabled()
         compose.onNodeWithText("Close").performScrollTo().performClick()
         assertRecoveryInactive()
@@ -247,10 +249,14 @@ class DashboardNavigationTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val stored = io.github.majhaw.tangkey.security.AndroidSettingsStore(context).load()
         assertNull((stored as? io.github.majhaw.tangkey.security.SettingsState.Ready)?.settings?.vpnProfile)
-        compose.onNodeWithText("VPN automatic").performScrollTo().performClick()
-        compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Configure a VPN profile and grant required network permissions in Settings.").fetchSemanticsNodes().isNotEmpty()
-        }
+        val identity = io.github.majhaw.tangkey.security.IdentityPanelActions.forContext(context).refresh()
+        val vpn = compose.onNodeWithText("VPN automatic").performScrollTo()
+        if (identity is io.github.majhaw.tangkey.security.IdentityState.Ready) {
+            vpn.performClick()
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("Configure a VPN profile and grant required network permissions in Settings.").fetchSemanticsNodes().isNotEmpty()
+            }
+        } else vpn.assertIsNotEnabled()
         compose.onNodeWithText("Confirm current VPN session").assertDoesNotExist()
         assertRecoveryInactive()
     }
