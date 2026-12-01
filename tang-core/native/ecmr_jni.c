@@ -37,9 +37,16 @@ Java_io_github_majhaw_tangkey_core_OpenSslEcmrCandidate_multiplyNative(
     ctx = BN_CTX_secure_new();
     d = BN_secure_new();
     if (!group || !ctx || !d) goto cleanup;
+    /* Reserve the entire public input width before importing the scalar.
+     * BN_clear retains allocated capacity and clears unused words. In the
+     * reviewed OpenSSL 4.1.1 implementation BN_copy with CONSTTIME uses
+     * this capacity rather than the secret-dependent significant width.
+     * Import and range comparison themselves are not constant-time. */
+    if (BN_set_bit(d, SCALAR_SIZE * 8 - 1) != 1) goto cleanup;
+    BN_clear(d);
+    BN_set_flags(d, BN_FLG_CONSTTIME);
     if (!BN_bin2bn(secret, SCALAR_SIZE, d)) goto cleanup;
     OPENSSL_cleanse(secret, sizeof(secret));
-    BN_set_flags(d, BN_FLG_CONSTTIME);
     const BIGNUM *order = EC_GROUP_get0_order(group);
     if (!order) goto cleanup;
     if (BN_is_zero(d) || BN_cmp(d, order) >= 0) {

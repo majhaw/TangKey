@@ -184,3 +184,6 @@ B44: full qualification 46677873746, exact tree a0a412c36563b0502035763e2b774367
 
 
 Atomic expected-identity comparison and response lifetime changes on develop strengthen FR-203/SR-203/SR-402, with full validation before every operation and no persistent private cache. B44 and P44 remain actual baseline; local 189 standalone core assertions pass, no new Android/CI evidence. No status elevated. No physical tests before finalized single Release-test RC by maintainer directive; actual boot and SR-101/SR-203 dispositions remain open.
+
+
+B45 exact engineering qualification 46711341479, tree d84a06b38fb986990f86d5e5c1bb06f14b007ec9: 456 application tests and separate VPN/native/interop/audits PASS; actual source APK and audit independent checks completed, exact main reuse and test signer SUCCESS; SR-301 shared advertisement quota regressions now passed on pinned JVM/Android, SR-203 buffer lifetime improvements qualified. Preserve physical statuses; no physical 1041 or new production clearance. New public-width native scalar allocation mitigation on develop unqualified (local JNI 148 synthetic vectors only); SR-101/SR-203 remain open, actual Pi boot deferred. No requirement ID/status removed.

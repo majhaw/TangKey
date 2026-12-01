@@ -72,6 +72,31 @@ class NativeCryptoTest {
         } finally { last.fill(0); exact.fill(0); above.fill(0); oversized.fill(0) }
     }
 
+    @Test fun syntheticScalarsAcrossWordBoundariesPreserveGroupRelation() {
+        val key = Es512.generateSigningKey().public as ECPublicKey
+        val point = PublicJwk.fromJava(key)
+        val prime = (key.params.curve.field as ECFieldFp).p
+        val one = BigInteger.ONE
+        fun fixed(value: BigInteger): ByteArray {
+            val raw = value.toByteArray()
+            val offset = if (raw.size > 66) raw.size - 66 else 0
+            return ByteArray(66).also { raw.copyInto(it, 66 - (raw.size - offset), offset) }
+        }
+        for (bit in listOf(0, 7, 8, 31, 32, 63, 64, 127, 128, 255, 256, 511, 512, 519, 520)) {
+            val value = one.shiftLeft(bit)
+            val a = fixed(value)
+            val b = fixed(key.params.order.subtract(value))
+            try {
+                val result = OpenSslEcmrCandidate.recover(a, point)
+                val inverse = OpenSslEcmrCandidate.recover(b, point)
+                assertEquals(result.x, inverse.x)
+                val y = BigInteger(1, Base64.getUrlDecoder().decode(result.y))
+                val neg = Base64.getUrlEncoder().withoutPadding().encodeToString(fixed(prime.subtract(y).mod(prime)))
+                assertEquals(neg, inverse.y)
+            } finally { a.fill(0); b.fill(0) }
+        }
+    }
+
     @Test fun integratedSyntheticQualification() {
         val report = CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8)
         assertTrue(report, report.startsWith("Crypto qualification: PASS (functional)"))

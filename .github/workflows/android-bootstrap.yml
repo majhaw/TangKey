@@ -123,8 +123,8 @@ jobs:
           print(f'Executed Android unit tests: {count}')
           core = [ET.parse(path).getroot() for path in glob.glob('tang-core/build/test-results/test/TEST-*.xml')]
           core_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in core)
-          if core_count < 29:
-              raise SystemExit(f'Expected at least twenty-nine executed core tests, got {core_count}')
+          if core_count < 30:
+              raise SystemExit(f'Expected at least thirty executed core tests, got {core_count}')
           print(f'Executed core tests: {core_count}')
           server = [ET.parse(path).getroot() for path in glob.glob('tang-server/build/test-results/test/TEST-*.xml')]
           server_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in server)
