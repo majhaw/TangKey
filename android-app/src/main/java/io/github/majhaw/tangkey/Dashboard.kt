@@ -105,7 +105,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         if (keyMenuOpen) closeKeyMenu() else reopenGuide()
     }
     if (keyMenuOpen) {
-        PublicKeyManagementMenu(close = { closeKeyMenu() }, open = { action ->
+        PublicKeyManagementMenu(close = { closeKeyMenu() },
+            recoveryActive = state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED,
+            stop = { requestRecoveryStop(context) }, open = { action ->
             keyMenuOpen = false
             val intent = when (action) {
                 KeyManagementAction.EXPORT -> Intent(context, SecureBackupActivity::class.java)
@@ -211,11 +213,15 @@ internal enum class KeyManagementAction(val label: String) {
  * Every operation starts a separate existing FLAG_SECURE activity.
  */
 @Composable
-internal fun PublicKeyManagementMenu(close: () -> Unit, open: (KeyManagementAction) -> Unit) {
+internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
+                                     stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Key management", style = MaterialTheme.typography.headlineSmall)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (recoveryActive) TextButton(onClick = stop) { Text("Stop") }
+            }
             Text("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
             Text("Identity details and credentials open in protected windows.")
             KeyManagementAction.entries.forEach { action ->

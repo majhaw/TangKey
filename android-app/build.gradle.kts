@@ -92,7 +92,7 @@ tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
 val buildTangNative by tasks.registering(Exec::class) {
     workingDir(rootProject.projectDir)
     commandLine("bash", "tang-core/native/build-android.sh")
-    inputs.files(rootProject.file(".github/scripts/build_provenance.py"), rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"), rootProject.file("tang-core/native/ingress_probe.c"), rootProject.file("tang-core/native/ingress_exports.map"), rootProject.file("tang-core/native/ingress_product_exports.map"))
+    inputs.files(rootProject.file(".github/scripts/build_provenance.py"), rootProject.file(".github/scripts/native_build_evidence.py"), rootProject.file("tang-core/native/build-android.sh"), rootProject.file("tang-core/native/ecmr_jni.c"), rootProject.file("tang-core/native/exports.map"), rootProject.file("tang-core/native/ingress_probe.c"), rootProject.file("tang-core/native/ingress_exports.map"), rootProject.file("tang-core/native/ingress_product_exports.map"))
     outputs.dir(layout.buildDirectory.dir("generated/tangkey-native"))
     // Do not reuse outputs after a toolchain change; the script verifies the source digest.
     outputs.upToDateWhen { false }
