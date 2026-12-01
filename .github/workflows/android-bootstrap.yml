@@ -32,7 +32,9 @@ jobs:
         run: |
           bash .github/scripts/check-development-continuity.sh "$BASE_SHA" "$HEAD_SHA"
       - name: Test CI qualification policy
-        run: python3 .github/scripts/test_ci_qualification.py
+        run: |
+          python3 .github/scripts/test_ci_qualification.py
+          python3 .github/scripts/test_build_provenance.py
       - name: Plan qualification
         id: plan
         env:

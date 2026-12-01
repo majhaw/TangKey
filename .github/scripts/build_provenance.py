@@ -46,6 +46,20 @@ def metadata(root):
             "sourceState": state, "buildId": build}
 
 
+def verify_apk(root, assets, apk_path):
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise ValueError("Exact CI verification requires a GitHub Actions identity")
+    expected = metadata(root)
+    raw = (assets / ASSET).read_bytes()
+    if len(raw) > 1024 or json.loads(raw) != expected:
+        raise ValueError("Generated build provenance mismatch")
+    with zipfile.ZipFile(apk_path) as apk:
+        name = "assets/" + ASSET
+        if apk.namelist().count(name) != 1 or apk.read(name) != raw:
+            raise ValueError("Packaged build provenance mismatch")
+    print("Verified packaged build provenance against exact CI checkout and run.")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, required=True)
@@ -54,17 +68,7 @@ def main():
     args = parser.parse_args()
     file = args.assets / ASSET
     if args.verify_apk:
-        if os.environ.get("GITHUB_ACTIONS") != "true":
-            raise ValueError("Exact CI verification requires a GitHub Actions identity")
-        expected = metadata(args.root)
-        raw = file.read_bytes()
-        if len(raw) > 1024 or json.loads(raw) != expected:
-            raise ValueError("Generated build provenance mismatch")
-        with zipfile.ZipFile(args.verify_apk) as apk:
-            name = "assets/" + ASSET
-            if apk.namelist().count(name) != 1 or apk.read(name) != raw:
-                raise ValueError("Packaged build provenance mismatch")
-        print("Verified packaged build provenance against exact CI checkout and run.")
+        verify_apk(args.root, args.assets, args.verify_apk)
     else:
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(json.dumps(metadata(args.root), sort_keys=True) + "\n", encoding="utf-8")
