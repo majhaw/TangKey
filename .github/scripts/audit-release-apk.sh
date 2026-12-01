@@ -103,7 +103,8 @@ python3 .github/scripts/test_audit_packaged_licenses.py
 python3 .github/scripts/audit_packaged_licenses.py "$apk" "$report/release-packaged-licenses.json" \
   --native-assets android-app/build/generated/tangkey-native/assets \
   --netty-assets transport-netty/build/generated/netty-notices/assets \
-  --inventory "$report/release-runtime-inventory.json"
+  --inventory "$report/release-runtime-inventory.json" \
+  --debug-apk android-app/build/outputs/apk/debug/android-app-debug.apk
 python3 .github/scripts/test_verify_runtime_origins.py
 python3 .github/scripts/verify_runtime_origins.py "$report/release-runtime-inventory.json" "$report/release-runtime-origins.json"
 python3 .github/scripts/test_verify_graphics_origin.py
