@@ -87,16 +87,18 @@ class SecureRestoreActivity : Activity() {
         if (Build.VERSION.SDK_INT < 30) {
             getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
         }
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 24, 24, 24)
+            val padding = (20 * resources.displayMetrics.density + 0.5f).toInt()
+            setPadding(padding, padding, padding, padding)
             isSaveEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
             if (Build.VERSION.SDK_INT >= 30) {
                 importantForContentCapture = View.IMPORTANT_FOR_CONTENT_CAPTURE_NO_EXCLUDE_DESCENDANTS
             }
         }
-        setContentView(ScrollView(this).apply { isSaveEnabled = false; addView(body) })
+        installSecureContent(ScrollView(this).apply { isSaveEnabled = false; addView(body) })
     }
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or

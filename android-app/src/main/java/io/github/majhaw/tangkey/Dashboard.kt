@@ -142,6 +142,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             DashboardCard { AppearancePanel(appearance, onAppearanceChanged) }
                             DashboardCard { SettingsPanel() }
                             DashboardCard { RecoveryOptionsPanel() }
+                            DashboardCard { AboutPanel() }
                             DashboardCard { LicensePanel() }
                         }
                         Destination.ACTIVITY -> {

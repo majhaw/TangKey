@@ -76,7 +76,8 @@ class SecureBackupActivity : Activity() {
         if (Build.VERSION.SDK_INT < 30) {
             getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
         }
-        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         val scroll = ScrollView(this).apply {
             isSaveEnabled = false
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
@@ -91,7 +92,7 @@ class SecureBackupActivity : Activity() {
             filterTouchesWhenObscured = true
         }
         scroll.addView(body)
-        setContentView(scroll)
+        installSecureContent(scroll)
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {

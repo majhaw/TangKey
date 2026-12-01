@@ -12,6 +12,29 @@ import org.junit.Test
 /** Actual Android started-service refusal, not a mock of onStartCommand.
  * The emulator must remain unprivileged and have no precise location grant. */
 class TangRecoveryServiceTest {
+    @Test fun notificationPolicyRequiresPermissionAppAndChannel() {
+        val low = android.app.NotificationManager.IMPORTANCE_LOW
+        val none = android.app.NotificationManager.IMPORTANCE_NONE
+        assertEquals(RecoveryNotificationState.PERMISSION_REQUIRED, RecoveryNotifications.classify(false, true, low))
+        assertEquals(RecoveryNotificationState.APP_BLOCKED, RecoveryNotifications.classify(true, false, low))
+        assertEquals(RecoveryNotificationState.CHANNEL_BLOCKED, RecoveryNotifications.classify(true, true, none))
+        assertEquals(RecoveryNotificationState.UNAVAILABLE, RecoveryNotifications.classify(true, true, null))
+        assertEquals(RecoveryNotificationState.UNAVAILABLE, RecoveryNotifications.classify(true, true, -1))
+        assertEquals(RecoveryNotificationState.AVAILABLE, RecoveryNotifications.classify(true, true, low))
+    }
+
+    @Test fun notificationSettingsTargetOnlyOwnPackageAndRecoveryChannel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val app = RecoveryNotifications.settingsIntent(context, RecoveryNotificationState.PERMISSION_REQUIRED)
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, app.action)
+        assertEquals(context.packageName, app.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE))
+        val channel = RecoveryNotifications.settingsIntent(context, RecoveryNotificationState.CHANNEL_BLOCKED)
+        assertEquals(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS, channel.action)
+        assertEquals(context.packageName, channel.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE))
+        assertEquals(RecoveryNotifications.CHANNEL, channel.getStringExtra(android.provider.Settings.EXTRA_CHANNEL_ID))
+    }
+
+
     private fun assertRepeatedRefusal(action: String, reason: RecoveryStopReason, invalidDuration: Boolean) {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

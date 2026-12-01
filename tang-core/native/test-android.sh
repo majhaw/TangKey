@@ -7,6 +7,7 @@ emulator="$ANDROID_HOME/emulator/emulator"
 manager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
+source "$repo/tang-core/native/stop-android-emulator.sh"
 api="${1:-29}"
 case "$api" in
   29) memory=3072 ;;
@@ -58,28 +59,30 @@ cleanup() {
     # diagnostics, never a maintainer's physical-device logs. A dead or
     # unreachable system may yield no evidence; keep the original failure.
     echo "::group::Android API $api failure diagnostics (exit $original_status)"
-    timeout 5 "$adb" get-state || true
-    timeout 5 "$adb" shell getprop sys.boot_completed || true
-    timeout 5 "$adb" shell pidof system_server || true
-    timeout 5 "$adb" shell getprop dalvik.vm.heapsize || true
-    timeout 5 "$adb" shell getprop dalvik.vm.heapgrowthlimit || true
-    timeout 5 "$adb" shell getprop qemu.dalvik.vm.heapsize || true
-    timeout 10 "$adb" logcat -b crash -d -t 200 -v threadtime || true
-    timeout 10 "$adb" logcat -b system -d -t 400 -v threadtime || true
-    timeout 10 "$adb" logcat -b events -d -t 400 -v threadtime || true
-    timeout 10 "$adb" logcat -b main -d -t 300 -v threadtime \
+    timeout --kill-after=2s 5 "$adb" get-state || true
+    timeout --kill-after=2s 5 "$adb" shell getprop sys.boot_completed || true
+    timeout --kill-after=2s 5 "$adb" shell pidof system_server || true
+    timeout --kill-after=2s 5 "$adb" shell getprop dalvik.vm.heapsize || true
+    timeout --kill-after=2s 5 "$adb" shell getprop dalvik.vm.heapgrowthlimit || true
+    timeout --kill-after=2s 5 "$adb" shell getprop qemu.dalvik.vm.heapsize || true
+    timeout --kill-after=2s 10 "$adb" logcat -b crash -d -t 200 -v threadtime || true
+    timeout --kill-after=2s 10 "$adb" logcat -b system -d -t 400 -v threadtime || true
+    timeout --kill-after=2s 10 "$adb" logcat -b events -d -t 400 -v threadtime || true
+    timeout --kill-after=2s 10 "$adb" logcat -b main -d -t 300 -v threadtime \
       AndroidRuntime:V ActivityManager:W Watchdog:V '*:S' || true
     ps -p "$pid" -o pid,stat,rss,etime || true
     free -m || true
     echo "::endgroup::"
   fi
-  timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
-  kill "$pid" >/dev/null 2>&1 || true
-  wait "$pid" 2>/dev/null || true
+  if ! stop_android_emulator "$adb" "$pid"; then
+    echo "Android API $api emulator teardown did not complete" >&2
+    if (( original_status == 0 )); then original_status=1; fi
+  fi
   tail -n 30 "$RUNNER_TEMP/tangkey-emulator-$api.log" || true
   return "$original_status"
 }
-trap 'cleanup "$?"' EXIT
+# Explicitly propagate cleanup failure as well as the original test status.
+trap 'status=$?; trap - EXIT; cleanup "$status" || status=$?; exit "$status"' EXIT
 # Fail promptly if the emulator exits, rather than waiting for an absent device.
 deadline=$((SECONDS + 300))
 while true; do
@@ -124,10 +127,10 @@ done
 # diagnostic listener startup. No automatic retry or skip on failure.
 if [[ "$api" == 29 ]]; then
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.IngressCapabilityTest,io.github.majhaw.tangkey.ProbeReportTest,io.github.majhaw.tangkey.LoopbackServiceTest,io.github.majhaw.tangkey.WifiBindDiagnosticTest,io.github.majhaw.tangkey.WifiListenerDiagnosticTest,io.github.majhaw.tangkey.IdentityPanelActionsTest,io.github.majhaw.tangkey.SettingsPanelActionsTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.LocalActivityJournalTest,io.github.majhaw.tangkey.IdentityBackupTest,io.github.majhaw.tangkey.KeyringStoreTest,io.github.majhaw.tangkey.EncryptedArchiveIoTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.RecoveryServiceInterlockTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.StartTicketSlotTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest'
-  expected=164
+  expected=168
 else
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.SettingsPanelActionsTest'
-  expected=97
+  expected=101
 fi
 report="$RUNNER_TEMP/tangkey-instrumentation-$api.txt"
 "$adb" logcat -c
