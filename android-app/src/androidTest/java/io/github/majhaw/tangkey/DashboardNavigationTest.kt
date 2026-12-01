@@ -3,6 +3,8 @@ package io.github.majhaw.tangkey
 
 import android.content.Intent
 import android.view.WindowManager
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
@@ -189,10 +191,27 @@ class DashboardNavigationTest {
         assertRecoveryInactive()
     }
 
+    @Test fun keyMenuDisablesOnlyMutationsWhileRecoveryLeaseIsHeld() {
+        compose.onNodeWithText("Keys").performClick()
+        compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
+        val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
+        try {
+            compose.onNodeWithText("Stop Recovery before modifying the identity.").assertIsDisplayed()
+            for (action in KeyManagementAction.entries) {
+                val node = compose.onNodeWithText(action.label).performScrollTo()
+                if (action.mutation) node.assertIsNotEnabled() else node.assertIsEnabled()
+            }
+        } finally { lease.close() }
+        for (action in KeyManagementAction.entries)
+            compose.onNodeWithText(action.label).performScrollTo().assertIsEnabled()
+        compose.onNodeWithText("Close").performScrollTo().performClick()
+        assertRecoveryInactive()
+    }
+
     @Test fun secureIdentityActivitiesProtectWindowWithoutMutation() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java)) {
+        for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java, SecureIdentityActivity::class.java)) {
             val activity = instrumentation.startActivitySync(Intent(context, type)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             try {

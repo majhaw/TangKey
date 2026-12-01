@@ -31,7 +31,10 @@ sealed interface IdentityState {
     ) : IdentityState
 }
 
-class IdentityUnavailableException : IllegalStateException("Identity unavailable")
+enum class IdentityFailure { STORAGE, STALE, CAPACITY, UNAVAILABLE, ARCHIVE_FORMAT, ARCHIVE_AUTHENTICATION, CREDENTIAL_FORMAT, EXPIRED }
+
+class IdentityUnavailableException(val reason: IdentityFailure = IdentityFailure.STORAGE) :
+    IllegalStateException("Identity unavailable")
 
 /**
  * Single-process repository. V1 identity remains readable unchanged.
@@ -104,7 +107,9 @@ internal class AndroidIdentityStore(
         check(confirmed)
         safe {
             withRecord { payload, ring, key ->
-                check(publicState(payload, ring, key) == expected)
+                if (publicState(payload, ring, key) != expected) throw IdentityUnavailableException(IdentityFailure.STALE)
+                if (expected.retained.size + 1 >= IdentityKeyring.MAX_GENERATIONS)
+                    throw IdentityUnavailableException(IdentityFailure.CAPACITY)
                 val prior = if (ring) payload.copyOf() else IdentityKeyring.fromIdentity(payload)
                 try {
                     val next = IdentityKeyring.rotate(prior)
@@ -177,6 +182,12 @@ internal class AndroidIdentityStore(
             }
         } }
 
+    /** Explicit rotation preserves every old generation. Backup is recommended,
+     * not a mandatory prerequisite for the product management action.
+     */
+    fun rotateConfirmed(confirmed: Boolean, expected: IdentityState.Ready): IdentityState.Ready =
+        rotate(confirmed, expected)
+
     /** Confirmed promotion, no new keys or backup prerequisite. */
     fun makeActive(confirmed: Boolean, expected: IdentityState.Ready, selected: PublicIdentity): IdentityState.Ready =
         changeRing(confirmed, expected) { IdentityKeyring.makeActive(it, selected) }
@@ -192,7 +203,8 @@ internal class AndroidIdentityStore(
             check(confirmed)
             safe {
                 withRecord { payload, ring, key ->
-                    check(ring && publicState(payload, true, key) == expected)
+                    if (!ring || publicState(payload, true, key) != expected)
+                        throw IdentityUnavailableException(IdentityFailure.STALE)
                     val next = change(payload)
                     try { persist(next, true, key, publicState(next, true, key)) }
                     finally { next.fill(0) }
@@ -209,7 +221,9 @@ internal class AndroidIdentityStore(
         RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
             check(confirmed)
             safe {
-                check(unlocked() && expected != IdentityState.Uninitialized && state() == expected)
+                if (!unlocked()) throw IdentityUnavailableException(IdentityFailure.UNAVAILABLE)
+                if (expected == IdentityState.Uninitialized || state() != expected)
+                    throw IdentityUnavailableException(IdentityFailure.STALE)
                 val known = setOf("initialized", "initialized.bak", "initialized.new",
                     "identity.enc", "identity.enc.bak", "identity.enc.new")
                 if (!directory.exists()) check(directory.mkdir())
@@ -271,18 +285,20 @@ internal class AndroidIdentityStore(
         RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
             check(confirmed)
             safe {
-                check(unlocked() && expected != IdentityState.Unavailable && state() == expected)
+                if (!unlocked() || expected == IdentityState.Unavailable)
+                    throw IdentityUnavailableException(IdentityFailure.UNAVAILABLE)
+                if (state() != expected) throw IdentityUnavailableException(IdentityFailure.STALE)
                 val snapshot = envelope.copyOf()
                 val ring = IdentityBackup.isKeyringEnvelope(snapshot)
-                val payload = if (ring) IdentityBackup.openKeyring(snapshot, credential)
-                    else IdentityBackup.open(snapshot, credential)
+                val payload = authenticateImport(snapshot, credential)
                 try {
                     if (expected == IdentityState.Uninitialized) {
                         reserve()
                         persistReserved(payload, ring)
                     } else {
                         withRecord { current, currentRing, key ->
-                            check(publicState(current, currentRing, key) == expected)
+                            if (publicState(current, currentRing, key) != expected)
+                                throw IdentityUnavailableException(IdentityFailure.STALE)
                             persist(payload, ring, key, publicState(payload, ring, key))
                         }
                     }
@@ -373,7 +389,8 @@ internal class AndroidIdentityStore(
     }
 
     private fun <T> safe(action: () -> T): T =
-        try { action() } catch (_: Exception) { throw IdentityUnavailableException() }
+        try { action() } catch (e: IdentityUnavailableException) { throw e }
+        catch (_: Exception) { throw IdentityUnavailableException() }
 
     private fun <T> withRecord(action: (ByteArray, Boolean, SecretKey) -> T): T =
         withAuthenticatedRecord { payload, ring, key ->

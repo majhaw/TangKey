@@ -325,6 +325,46 @@ class KeyringStoreTest {
         }
     }
 
+    @Test fun importSessionUsesExactSnapshotAndIsSingleUse() {
+        val archived = source.initialize()
+        val existing = target.initialize()
+        source.exportBackup(true, archived).use { backup ->
+            val input = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+            val snapshot = backup.envelope.copyOf()
+            val session = io.github.majhaw.tangkey.security.IdentityImportSession.prepare(existing, snapshot, input)
+            session.use {
+                assertTrue(input.all { it == '\u0000' })
+                snapshot.fill(0)
+                assertEquals(listOf(archived.identity), it.generations)
+                assertEquals(existing, target.state())
+                val result = it.commit(true, target)
+                assertEquals(archived.identity, result.identity)
+                assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
+            }
+        }
+    }
+
+    @Test fun importSessionExpiresAndRejectsChangedTargetWithoutWriting() {
+        val archived = source.initialize()
+        val existing = target.initialize()
+        source.exportBackup(true, archived).use { backup ->
+            fun prepare(clock: () -> Long) = io.github.majhaw.tangkey.security.IdentityImportSession.prepare(
+                existing, backup.envelope, io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential), clock)
+            var now = 0L
+            prepare { now }.use {
+                now = 300_000L
+                assertTrue(it.expired())
+                assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
+                assertEquals(existing, target.state())
+            }
+            prepare { now }.use {
+                val rotated = target.rotate(true, existing)
+                assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
+                assertEquals(rotated, target.state())
+            }
+        }
+    }
+
     @Test fun corruptV2BackupRejectedBeforeReservation() {
         val rotated = source.rotate(true, source.initialize())
         source.exportBackup(true).use { backup ->

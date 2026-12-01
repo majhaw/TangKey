@@ -29,6 +29,8 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice|location"
             android:stopWithTask="false" />
+        <activity android:name=".SecureIdentityActivity" android:exported="false"
+            android:excludeFromRecents="true" />
         <activity android:name=".SecureRestoreActivity" android:exported="false"
             android:excludeFromRecents="true" />
         <activity android:name=".SecureBackupActivity" android:exported="false"

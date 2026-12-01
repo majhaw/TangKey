@@ -4,19 +4,19 @@ Maintainer authorizes all M01–M22 in one consolidated RC2; no physical verific
 
 | ID | Deliverable / verification | Status |
 | --- | --- | --- |
-| M01 | Authenticated backup import over readable identity; explicit warning and confirmation, exact target and archive binding | Repository implemented; UI and tests pending execution |
-| M02 | Delete entire local identity, preserve settings | Repository implemented; UI and tests pending execution |
-| M03 | Delete any generation; explicitly choose successor for active deletion; last uses whole deletion | Core/repository implemented; UI pending |
-| M04 | Select active existing generation, no generated keys | Core/repository implemented; UI pending |
-| M05 | Mutations disabled while Recovery owns lease, explicit Stop action and automatic refresh; read-only actions available | Pending |
+| M01 | Authenticated backup import over readable identity; explicit warning and confirmation, exact target and archive binding | Repository and protected UI implemented; tests pending execution |
+| M02 | Delete entire local identity, preserve settings | Repository and protected UI implemented; tests pending execution |
+| M03 | Delete any generation; explicitly choose successor for active deletion; last uses whole deletion | Core/repository/protected UI implemented; tests pending execution |
+| M04 | Select active existing generation, no generated keys | Core/repository/protected UI implemented; tests pending execution |
+| M05 | Mutations disabled while Recovery owns lease, explicit Stop action and automatic refresh; read-only actions available | Lease-aware menu and protected screen controls implemented; regression pending |
 | M06 | Targeted retained-pin advertisement exposes only requested retained verification key and active exchange key; no trust bypass | Core and retained-pin Clevis fixture updated; qualification pending |
-| M07 | Remove redundant credential prompts; no mandatory backup prerequisite for newly authorized mutations | Pending |
-| M08 | Preserve public selections/confirmation across picker only while valid; no persistent credentials or stale grants | Pending |
-| M09 | Distinct sanitized diagnostics for archive authentication/shape, service busy, capacity, storage and stale confirmation | Pending |
+| M07 | Remove redundant credential prompts; no mandatory backup prerequisite for newly authorized mutations | Product mutations require explicit confirmation; one-time import credential session; export readback retained |
+| M08 | Preserve public selections/confirmation across picker only while valid; no persistent credentials or stale grants | Single credential picker before public import confirmation; no saved secret; lifecycle regression pending |
+| M09 | Distinct sanitized diagnostics for archive authentication/shape, service busy, capacity, storage and stale confirmation | Typed import and mutation diagnostics implemented; read-only verification and broader review pending |
 | M10 | Refresh identities and Clevis commands after every mutation | Pending |
-| M11 | Explicit deletion of unavailable identity, never silent repair | Repository implemented; UI and tests pending |
+| M11 | Explicit deletion of unavailable identity, never silent repair | Repository and protected UI implemented; tests pending |
 | M12 | Review four-generation bound, archive and response sizes and performance; keep bound unless justified safe change | Pending review |
-| M13 | Remove experimental product terminology without exposing debug diagnostics | Pending |
+| M13 | Remove experimental product terminology without exposing debug diagnostics | Product identity menus and Recovery notification updated; full terminology review pending |
 | M14 | SR-101 source and evidence disposition, no unsupported constant-time claim | Open |
 | M15 | SR-203 owned-buffer and provider memory lifetime disposition, no unsupported erasure claim | Open |
 | M16 | Test interruption, storage errors, stale snapshot, service race and deletion fail-closed behavior | Initial repository design; fault coverage pending |

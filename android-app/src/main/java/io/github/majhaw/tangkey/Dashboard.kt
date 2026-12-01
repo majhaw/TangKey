@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
+import io.github.majhaw.tangkey.security.RecoveryServiceInterlock
 import io.github.majhaw.tangkey.security.SettingsPanelActions
 import io.github.majhaw.tangkey.security.SettingsState
 import io.github.majhaw.tangkey.security.NetworkPrerequisites
@@ -88,6 +89,8 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     val selected = Destination.valueOf(destination)
     val context = LocalContext.current
     val state by TangRecoveryService.state.collectAsState()
+    val reserved by RecoveryServiceInterlock.reserved.collectAsState()
+    val recoveryActive = reserved || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED)
     fun reopenGuide() {
         destination = Destination.HOME.name
         returnToGuide = false
@@ -106,7 +109,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     if (keyMenuOpen) {
         PublicKeyManagementMenu(close = { closeKeyMenu() },
-            recoveryActive = state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED,
+            recoveryActive = recoveryActive,
             stop = { requestRecoveryStop(context) }, open = { action ->
             keyMenuOpen = false
             val intent = when (action) {
@@ -115,10 +118,10 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 KeyManagementAction.VERIFY -> Intent(context, SecureRestoreActivity::class.java)
                     .putExtra(SecureRestoreActivity.VERIFY_ONLY, true)
                 KeyManagementAction.RESTORE -> Intent(context, SecureRestoreActivity::class.java)
-                KeyManagementAction.ROTATE -> Intent(context, SecureRestoreActivity::class.java)
-                    .putExtra(SecureRestoreActivity.ROTATION_ONLY, true)
-                KeyManagementAction.RETIRE -> Intent(context, SecureRestoreActivity::class.java)
-                    .putExtra(SecureRestoreActivity.RETIREMENT_ONLY, true)
+                KeyManagementAction.ROTATE, KeyManagementAction.RETIRE,
+                KeyManagementAction.PROMOTE, KeyManagementAction.DELETE_IDENTITY ->
+                    Intent(context, SecureIdentityActivity::class.java)
+                        .putExtra(SecureIdentityActivity.ACTION, action.name)
             }
             try { backupLauncher.launch(intent) }
             catch (_: Exception) {
@@ -144,7 +147,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { TabIcon(Destination.HOME) }
                 Spacer(Modifier.width(10.dp))
                 Text("TangKey", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED)
+                if (recoveryActive)
                     TextButton(onClick = { requestRecoveryStop(context) }) { Text("Stop") }
             }
             key(selected) {
@@ -163,7 +166,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             DashboardCard { IdentityPanel() }
                             DashboardCard {
                                 Text("Encrypted backup & recovery", style = MaterialTheme.typography.titleMedium)
-                                Text("Export, verify, restore, rotate or retire keys in the protected identity workflow.")
+                                Text("Export, verify, import, rotate, select or delete keys in protected identity management.")
                                 Button(onClick = { keyMenuOpen = true }) {
                                     Text("Open secure key management")
                                 }
@@ -201,12 +204,14 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
 }
 
-internal enum class KeyManagementAction(val label: String) {
-    EXPORT("Review identity for export"),
-    VERIFY("Verify current identity backup"),
-    RESTORE("Restore encrypted identity"),
-    ROTATE("Rotate experimental identity"),
-    RETIRE("Retire retained experimental keys")
+internal enum class KeyManagementAction(val label: String, val mutation: Boolean = true) {
+    EXPORT("Review identity for export", false),
+    VERIFY("Verify current identity backup", false),
+    RESTORE("Import encrypted identity"),
+    ROTATE("Rotate identity"),
+    PROMOTE("Choose active generation"),
+    RETIRE("Delete a generation"),
+    DELETE_IDENTITY("Delete entire identity")
 }
 
 /** Static public action menu, no repository/URI/credential/session inputs.
@@ -221,12 +226,15 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (recoveryActive) TextButton(onClick = stop) { Text("Stop") }
+                if (recoveryActive) TextButton(onClick = stop) { Text("Stop Recovery") }
             }
             Text("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
             Text("Identity details and credentials open in protected windows.")
+            if (recoveryActive) Text("Stop Recovery before modifying the identity.",
+                color = MaterialTheme.colorScheme.error)
             KeyManagementAction.entries.forEach { action ->
-                Button(onClick = { open(action) }, modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+                Button(enabled = !recoveryActive || !action.mutation, onClick = { open(action) },
+                    modifier = Modifier.fillMaxWidth()) { Text(action.label) }
             }
             OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         }
