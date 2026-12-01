@@ -103,6 +103,23 @@ class DashboardNavigationTest {
         }
     }
 
+    @Test fun aboutShowsInstalledVersionAndBuildProvenance() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val build = requireNotNull(BuildProvenance.read(context))
+        val report = aboutReport(context)
+        assertTrue(report.contains("Package: " + context.packageName))
+        assertTrue(report.contains("Variant: Debug"))
+        assertTrue(report.contains("Native provider: OpenSSL"))
+        assertTrue(report.contains("Build ID: " + build.buildId))
+        assertTrue(report.contains("Source tree: " + build.sourceTree))
+        assertTrue(report.contains("Checkout commit: " + build.checkoutCommit))
+        assertTrue(report.contains("0.9.0-dev-debug"))
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("About TangKey").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed()
+        assertRecoveryInactive()
+    }
+
     @Test fun secureIdentityActivitiesProtectWindowWithoutMutation() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
@@ -112,6 +129,20 @@ class DashboardNavigationTest {
             try {
                 instrumentation.runOnMainSync {
                     assertTrue(activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        val content = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                        val scroll = content.getChildAt(0) as android.widget.ScrollView
+                        val bars = android.view.WindowInsets.Type.systemBars()
+                        val ime = android.view.WindowInsets.Type.ime()
+                        val synthetic = android.view.WindowInsets.Builder()
+                            .setInsets(bars, android.graphics.Insets.of(0, 40, 0, 24))
+                            .setVisible(bars, true)
+                            .setInsets(ime, android.graphics.Insets.of(0, 0, 0, 280))
+                            .setVisible(ime, true).build()
+                        repeat(2) { scroll.dispatchApplyWindowInsets(synthetic) }
+                        assertEquals(40, scroll.paddingTop)
+                        assertEquals(280, scroll.paddingBottom)
+                    }
                 }
             } finally {
                 instrumentation.runOnMainSync { activity.finish() }

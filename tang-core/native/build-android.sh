@@ -30,6 +30,7 @@ awk -v fp="$fingerprint" '$2=="VALIDSIG" && ($3==fp || $NF==fp) { ok=1 } END {ex
 # passed the ELF checks. A failure never substitutes a host or platform crypto library.
 stage="$work/stage"
 mkdir -p "$stage/jniLibs" "$stage/productJniLibs" "$stage/assets/licenses"
+python3 "$repo/.github/scripts/build_provenance.py" --root "$repo" --assets "$stage/assets"
 for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   case "$abi" in
     arm64-v8a) target=android-arm64; cc=aarch64-linux-android29-clang ;;

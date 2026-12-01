@@ -74,8 +74,9 @@ internal fun RecoveryOptionsPanel() {
     var busy by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     val activity = LocalActivity.current as? ComponentActivity
-    var notificationState by remember(context) {
-        mutableStateOf(RecoveryNotifications.state(context, prepareChannel = true))
+    var notificationState by remember(context) { mutableStateOf(RecoveryNotificationState.UNAVAILABLE) }
+    LaunchedEffect(context) {
+        notificationState = RecoveryNotifications.state(context, prepareChannel = true)
     }
     fun refreshNotifications() {
         notificationState = RecoveryNotifications.state(context, prepareChannel = true)

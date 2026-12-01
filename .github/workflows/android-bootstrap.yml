@@ -197,6 +197,7 @@ jobs:
         run: |
           mkdir -p artifacts
           cp android-app/build/outputs/apk/debug/android-app-debug.apk artifacts/TangKey-bootstrap-debug.apk
+          python3 .github/scripts/build_provenance.py --root . --assets android-app/build/generated/tangkey-native/assets --verify-apk artifacts/TangKey-bootstrap-debug.apk
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs artifacts/TangKey-bootstrap-debug.apk
           cd artifacts
           sha256sum TangKey-bootstrap-debug.apk > SHA256SUMS.txt
@@ -213,6 +214,7 @@ jobs:
         run: |
           mkdir -p release-artifacts
           apk=android-app/build/outputs/apk/release/android-app-release-unsigned.apk
+          python3 .github/scripts/build_provenance.py --root . --assets android-app/build/generated/tangkey-native/assets --verify-apk "$apk"
           tools="$ANDROID_HOME/build-tools/37.0.0"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/release-badging.txt"
