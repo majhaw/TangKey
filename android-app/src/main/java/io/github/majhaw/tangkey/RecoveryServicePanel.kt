@@ -82,21 +82,29 @@ internal fun RecoveryOptionsPanel() {
     var message by remember { mutableStateOf<String?>(null) }
     val activity = LocalActivity.current as? ComponentActivity
     var notificationState by remember(context) { mutableStateOf(RecoveryNotificationState.UNAVAILABLE) }
-    LaunchedEffect(context) {
-        notificationState = RecoveryNotifications.state(context, prepareChannel = true)
+    // A persisted navigation hint, never permission or authorization evidence.
+    var permissionRequested by rememberSaveable { mutableStateOf(RecoveryNotifications.requestAttempted(context)) }
+    var notificationMessage by remember { mutableStateOf<String?>(null) }
+    fun rememberRequest(attempted: Boolean) {
+        permissionRequested = attempted
+        RecoveryNotifications.rememberRequest(context, attempted)
     }
     fun refreshNotifications() {
         notificationState = RecoveryNotifications.state(context, prepareChannel = true)
+        if (notificationState == RecoveryNotificationState.AVAILABLE) {
+            if (permissionRequested) rememberRequest(false)
+            notificationMessage = null
+        }
     }
-    // This flag selects a UI route only; it is never permission evidence.
-    // After any denied request, the same button leads to system settings.
-    var permissionRequested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(context) { refreshNotifications() }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        permissionRequested = !granted
+        rememberRequest(!granted)
         refreshNotifications()
-        if (!granted) message = "Notifications not allowed. Tap the button again to open Android settings."
+        if (!granted && notificationState != RecoveryNotificationState.AVAILABLE)
+            notificationMessage = "Notifications not allowed. Tap the button again to open Android settings."
     }
     val notificationSettings = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        notificationMessage = null
         refreshNotifications()
     }
     DisposableEffect(activity, context) {
@@ -109,7 +117,7 @@ internal fun RecoveryOptionsPanel() {
     }
     fun manageNotifications() {
         try { notificationSettings.launch(RecoveryNotifications.settingsIntent(context, notificationState)) }
-        catch (_: Exception) { message = "Notification settings unavailable." }
+        catch (_: Exception) { notificationMessage = "Notification settings unavailable." }
     }
     LaunchedEffect(context) {
         val values = withContext(Dispatchers.IO) { RecoveryOptions.duration(context) to BootRecoveryOptions.enabled(context) }
@@ -141,11 +149,12 @@ internal fun RecoveryOptionsPanel() {
         refreshNotifications()
         if (RecoveryNotifications.requestPermissionFirst(notificationState, Build.VERSION.SDK_INT,
                 permissionRequested)) {
-            permissionRequested = true
+            rememberRequest(true)
             try { permission.launch(Manifest.permission.POST_NOTIFICATIONS) }
             catch (_: Exception) { manageNotifications() }
         } else manageNotifications()
     }
+    notificationMessage?.let { Text(it) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = boot, enabled = editable && !busy, onCheckedChange = { value ->
             busy = true

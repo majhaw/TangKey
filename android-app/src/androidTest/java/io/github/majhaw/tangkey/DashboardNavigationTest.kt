@@ -110,6 +110,14 @@ class DashboardNavigationTest {
         val matcher = hasText(allow) or hasText(manage)
         compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
         assertEquals(1, compose.onAllNodes(matcher).fetchSemanticsNodes().size)
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val before = RecoveryNotifications.requestAttempted(context)
+        try {
+            RecoveryNotifications.rememberRequest(context, true)
+            assertTrue(RecoveryNotifications.requestAttempted(context))
+            RecoveryNotifications.rememberRequest(context, false)
+            assertFalse(RecoveryNotifications.requestAttempted(context))
+        } finally { RecoveryNotifications.rememberRequest(context, before) }
         for (state in RecoveryNotificationState.entries) {
             assertEquals(if (state == RecoveryNotificationState.AVAILABLE) manage else allow,
                 RecoveryNotifications.actionLabel(state))

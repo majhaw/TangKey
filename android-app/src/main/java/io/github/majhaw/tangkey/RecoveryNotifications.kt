@@ -25,6 +25,22 @@ internal object RecoveryNotifications {
     fun requestPermissionFirst(state: RecoveryNotificationState, api: Int, alreadyRequested: Boolean): Boolean =
         api >= 33 && state == RecoveryNotificationState.PERMISSION_REQUIRED && !alreadyRequested
 
+    // Navigation hint only. Actual permission/app/channel status is always read
+    // from Android independently. Persist across tabs and process recreation.
+    private const val UI_PREFS = "recovery_notification_ui"
+    private const val ATTEMPTED = "permission_request_attempted"
+
+    fun requestAttempted(context: Context): Boolean = try {
+        context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE).getBoolean(ATTEMPTED, false)
+    } catch (_: Exception) { false }
+
+    fun rememberRequest(context: Context, attempted: Boolean) {
+        try {
+            context.getSharedPreferences(UI_PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(ATTEMPTED, attempted).apply()
+        } catch (_: Exception) { /* Session-local hint still permits settings access. */ }
+    }
+
     fun ensureChannel(manager: NotificationManager) {
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "TangKey recovery service",
