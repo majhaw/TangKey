@@ -64,5 +64,73 @@ class PhysicalSmokeTest(unittest.TestCase):
             smoke.observe("config", 9, 5, run=lambda *_: self.fail("Invalid bounds"))
 
 
+class DisposableImageTest(unittest.TestCase):
+    def simulate(self, *, curl_status=7, offline_status=1, offline_output=b"",
+                 online_failure=False, replace_file=False):
+        calls, pauses, paths = [], [], []
+        def run(args, data):
+            calls.append((args, data))
+            if args[:2] == ["cryptsetup", "luksFormat"]:
+                volume = Path(args[-1])
+                paths.append(volume)
+                self.assertEqual(volume.name, "volume.img")
+                self.assertTrue(volume.is_file() and not volume.is_symlink())
+                self.assertEqual(volume.stat().st_size, smoke.IMAGE_SIZE)
+                self.assertEqual(volume.stat().st_mode & 0o077, 0)
+                self.assertNotIn("/dev/", str(volume))
+                if replace_file:
+                    volume.unlink()
+                    volume.symlink_to("/dev/null")
+                return 0, b""
+            if args[:3] == ["clevis", "luks", "bind"]:
+                self.assertNotIn("-y", args)
+                self.assertEqual(json.loads(args[-1]), CFG)
+                return (1 if online_failure else 0), b""
+            if args[0] == "curl":
+                return curl_status, b""
+            if args[:3] == ["clevis", "luks", "pass"]:
+                return ((offline_status, offline_output) if len(pauses) == 1 else (0, b"synthetic-recovered"))
+            if args[:2] == ["cryptsetup", "open"]:
+                self.assertIn("--test-passphrase", args)
+                if args[args.index("--key-slot") + 1] == "1":
+                    self.assertEqual(data, b"synthetic-recovered")
+            return 0, b""
+        result = smoke.image_observe(json.dumps(CFG), run=run, pause=pauses.append)
+        self.assertTrue(all(not path.parent.exists() for path in paths))
+        self.assertFalse(result["actualBootTest"])
+        return result, calls, pauses
+
+    def test_complete_image_sequence(self):
+        result, calls, pauses = self.simulate()
+        self.assertEqual(result["status"], "PASS")
+        self.assertEqual(len(result["completed"]), 4)
+        self.assertEqual(len(pauses), 2)
+        self.assertEqual(sum(a[:2] == ["cryptsetup", "luksFormat"] for a, _ in calls), 1)
+        self.assertEqual(sum(a[:3] == ["clevis", "luks", "pass"] for a, _ in calls), 3)
+
+    def test_offline_response_and_timeout_not_pass(self):
+        for status, expected in ((0, "FAIL"), (28, "INCONCLUSIVE")):
+            result, _, pauses = self.simulate(curl_status=status)
+            self.assertEqual(result["status"], expected)
+            self.assertEqual(len(pauses), 1)
+
+    def test_offline_key_and_timeout_not_pass(self):
+        for status, output, expected in ((0, b"key", "FAIL"), (1, b"key", "FAIL"),
+                                         (124, b"", "INCONCLUSIVE")):
+            result, _, pauses = self.simulate(offline_status=status, offline_output=output)
+            self.assertEqual(result["status"], expected)
+            self.assertEqual(len(pauses), 1)
+
+    def test_failures_stop_without_retry(self):
+        result, calls, pauses = self.simulate(online_failure=True)
+        self.assertEqual(result["status"], "FAIL")
+        self.assertFalse(pauses)
+        self.assertEqual(sum(a[:3] == ["clevis", "luks", "bind"] for a, _ in calls), 1)
+        result, calls, pauses = self.simulate(replace_file=True)
+        self.assertEqual(result["status"], "INCONCLUSIVE")
+        self.assertEqual(len(calls), 1)
+        self.assertFalse(pauses)
+
+
 if __name__ == "__main__":
     unittest.main()

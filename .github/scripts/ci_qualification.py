@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -15,12 +16,12 @@ SHA = re.compile(r"[0-9a-f]{40}\Z")
 DOC = re.compile(r"(?:README|CONTRIBUTING|AGENTS|SECURITY)\.md|docs/[A-Za-z0-9_-]+\.md")
 WORKFLOW = ".github/workflows/android-bootstrap.yml"
 WORKFLOW_ID = 434146545
-# These files are not consumed by the qualification build or its tests.
-# A signer change still requires review, full PR qualification and independent
-# signing checks. Never infer independence from a directory or filename suffix.
-POST_QUALIFICATION_CI = frozenset({
-    ".github/workflows/sign-test-apk.yml",
-    ".github/dependabot.yml",
+# All CI changes require independent predecessor-policy approval of the
+# original full PR proof, not another compilation solely because of a path.
+REQUIRED_ARTIFACTS = frozenset({
+    "tangkey-bootstrap-debug",
+    "tangkey-qualified-release-unsigned",
+    "tangkey-release-audit",
 })
 FULL_STEPS = (
     "Set up Java 25 LTS",
@@ -83,15 +84,8 @@ def docs_only(delta):
 
 
 def qualification_ci_changed(delta):
-    """Unknown CI paths, deletions and nonregular entries force full fallback."""
-    return any(
-        path.startswith(".github/") and not (
-            path in POST_QUALIFICATION_CI and new == "100644"
-            and ((status == "M" and old == "100644")
-                 or (status == "A" and old == "000000"))
-        )
-        for old, new, status, path in delta
-    )
+    """Any CI change needs an additional independent proof check."""
+    return any(path == ".github" or path.startswith(".github/") for _, _, _, path in delta)
 
 
 def validate_docs(delta, target):
@@ -138,7 +132,7 @@ def merged_pr(api, repo, current, before):
     return candidates[0] if len(candidates) == 1 else None
 
 
-def reuse_proof(api, repo, current, before, tree, mode):
+def reuse_proof(api, repo, current, before, tree, mode, *, available=False):
     # Only a single squash-style commit on main and a same-repository merged PR.
     pr = merged_pr(api, repo, current, before)
     if pr is None:
@@ -166,6 +160,10 @@ def reuse_proof(api, repo, current, before, tree, mode):
         jobs = api(f"/actions/runs/{rid}/attempts/{attempt}/jobs?per_page=100")["jobs"]
         matching = [job for job in jobs if job.get("name") == "build-debug"]
         if len(matching) == 1 and succeeded_job(matching[0], mode, tree):
+            # A newer successful run with deleted/expired artifacts must not
+            # obscure another still usable original proof for this same tree.
+            if available and mode == "full" and not reusable_artifacts(api, rid):
+                continue
             return rid
     return None
 
@@ -251,7 +249,7 @@ def automatic_signing_source(api, repo, current, tree, trigger_id):
             or len(parents) != 1 or not SHA.fullmatch(parents[0].get("sha", ""))):
         raise ValueError("Untrusted merged tree")
     before = parents[0]["sha"]
-    original = reuse_proof(api, repo, current, before, tree, "full")
+    original = reuse_proof(api, repo, current, before, tree, "full", available=True)
     if original is not None and signing_source_proof(api, repo, current, tree, original):
         return original
     if reuse_proof(api, repo, current, before, tree, "docs") is not None:
@@ -296,6 +294,63 @@ def make_api(repo, token):
     return api
 
 
+def reusable_artifacts(api, run_id, now=None):
+    """Check availability of the exact source run's required artifacts.
+    Signing still independently downloads and validates their actual bytes."""
+    if type(run_id) is not int or run_id < 1:
+        return False
+    now = dt.datetime.now(dt.timezone.utc) if now is None else now
+    payload = api(f"/actions/runs/{run_id}/artifacts?per_page=100")
+    artifacts = payload["artifacts"]
+    # Fail closed on incomplete or ambiguous evidence, never guess a ZIP.
+    if payload["total_count"] != len(artifacts) or len(artifacts) > 100:
+        return False
+    seen = set()
+    for name in REQUIRED_ARTIFACTS:
+        matches = [a for a in artifacts if a.get("name") == name]
+        if len(matches) != 1:
+            return False
+        a = matches[0]
+        aid, size = a.get("id"), a.get("size_in_bytes")
+        if (type(aid) is not int or aid < 1 or aid in seen
+                or type(size) is not int or size < 1
+                or a.get("expired") is not False
+                or not re.fullmatch(r"sha256:[0-9a-f]{64}", a.get("digest") or "")
+                or date(a["expires_at"]) <= now):
+            return False
+        seen.add(aid)
+    return True
+
+
+def predecessor_accepts(before, current, tree, run_id):
+    """Use the verifier from the already-qualified protected predecessor,
+    not a second copy of the changed verifier. Both policies must accept.
+    The verifier runs read-only with the existing Actions read token.
+    This is complementary to mandatory pre-merge review, not protection
+    against a malicious authorized change to the workflow itself."""
+    if not all(SHA.fullmatch(x) for x in (before, current, tree)):
+        return False
+    if type(run_id) is not int or run_id < 1:
+        return False
+    # Require the predecessor policy to be an ordinary tracked file.
+    path = ".github/scripts/ci_qualification.py"
+    entry = git("ls-tree", before, "--", path).decode("ascii").splitlines()
+    if len(entry) != 1 or not re.fullmatch(r"100644 blob [0-9a-f]{40}\t" + re.escape(path), entry[0]):
+        return False
+    source = git("show", before + ":" + path)
+    if not 0 < len(source) <= 1_000_000:
+        return False
+    with tempfile.TemporaryDirectory(prefix="tangkey-previous-policy-") as directory:
+        verifier = Path(directory) / "previous.py"
+        verifier.write_bytes(source)
+        result = subprocess.run(
+            [sys.executable, "-I", str(verifier), "--verify-signing-source",
+             current, tree, str(run_id)],
+            cwd=directory, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=90, check=False)
+        return result.returncode == 0
+
+
 def plan(event_name, event, current, tree, repo, api_factory):
     if event_name == "pull_request":
         pr = event["pull_request"]
@@ -312,15 +367,20 @@ def plan(event_name, event, current, tree, repo, api_factory):
     if git("rev-list", "--parents", "-n", "1", current).decode().split() != [current, before]:
         return "full", "Not a single-parent push", None
     delta = changes(before, current)
-    # Rebuild for changes to the qualification trust boundary, not for
-    # independently checked downstream signing or update-proposal metadata.
-    if qualification_ci_changed(delta):
-        return "full", "Qualification CI trust boundary changed", before
     expected = "docs" if docs_only(delta) else "full"
-    run = reuse_proof(api_factory(), repo, current, before, tree, expected)
-    if run:
-        return "reuse", f"Identical tree qualified by PR run {run} ({expected})", before
-    return "full", "No trusted exact-tree PR evidence", before
+    api = api_factory()
+    run = reuse_proof(api, repo, current, before, tree, expected,
+                      available=expected == "full")
+    if not run:
+        return "full", "No trusted exact-tree PR evidence with required available artifacts", before
+    if expected == "full":
+        if not signing_source_proof(api, repo, current, tree, run):
+            return "full", "Original full source failed independent signing-proof checks", before
+        if not reusable_artifacts(api, run):
+            return "full", "Qualified source artifacts unavailable or ambiguous", before
+        if qualification_ci_changed(delta) and not predecessor_accepts(before, current, tree, run):
+            return "full", "Previous protected qualification policy did not accept original proof", before
+    return "reuse", f"Identical tree qualified by PR run {run} ({expected}); original evidence verified", before
 
 
 def main():
