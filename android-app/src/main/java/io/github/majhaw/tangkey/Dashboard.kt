@@ -175,6 +175,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             DashboardCard { SettingsPanel() }
                             DashboardCard { RecoveryOptionsPanel() }
                             DashboardCard { AboutPanel() }
+                            DashboardCard { ProviderSelfCheckPanel() }
                             DashboardCard { LicensePanel() }
                         }
                         Destination.ACTIVITY -> {

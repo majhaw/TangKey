@@ -2,7 +2,7 @@
 
 TangKey is an independent, native Android Tang server for Network-Bound Disk Encryption (NBDE), intended to support LUKS volume unlocking using the official Clevis client on Linux.
 
-**Status:** Design / pre-alpha. No production-ready server or APK is available yet. Do not use for sensitive data.
+**Status:** 1.0.0 RC1 engineering qualification in preparation. No finalized RC or authorized production release is available yet. Do not use for sensitive data.
 
 ## Goals
 
@@ -30,6 +30,7 @@ TangKey is an independent, native Android Tang server for Network-Bound Disk Enc
 - [Live checkpoint (issue #21)](https://github.com/majhaw/TangKey/issues/21)
 - [Decision log](docs/DECISIONS.md)
 - [Qualification evidence](docs/QUALIFICATION.md)
+- [RC1 acceptance plan](docs/RC1_ACCEPTANCE.md)
 - [Security policy](SECURITY.md)
 - [Contribution guidelines](CONTRIBUTING.md)
 

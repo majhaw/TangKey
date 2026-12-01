@@ -128,6 +128,27 @@ class CoreTest {
         } finally { one.fill(0) }
     }
 
+    @Test fun syntheticScalarWidthsMatchIndependentPublicPointReference() {
+        val one = BigInteger.ONE
+        val values = listOf(one, P521.order.subtract(one)) +
+            listOf(7, 8, 31, 32, 63, 64, 127, 128, 255, 256, 511, 512, 519, 520)
+                .flatMap { bit ->
+                    val value = one.shiftLeft(bit)
+                    listOf(value.subtract(one), value, value.add(one))
+                }
+        for (value in values) {
+            // Public, synthetic scalars only. BC multiplication is a test
+            // reference, not a production private-scalar implementation.
+            val expected = P521.domain.g.multiply(value).normalize()
+            val expectedJwk = PublicJwk.fromCoordinates(
+                P521.encode(P521.fixed(expected.affineXCoord.toBigInteger())),
+                P521.encode(P521.fixed(expected.affineYCoord.toBigInteger())))
+            val scalar = P521.fixed(value)
+            try { assertEquals(expectedJwk, OpenSslEcmrCandidate.recover(scalar, generator())) }
+            finally { scalar.fill(0) }
+        }
+    }
+
     @Test fun ecmrMatchesReferenceJoseForGeneratedKeys() {
         repeat(4) { i ->
             val local = P521.generate()

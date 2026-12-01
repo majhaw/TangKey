@@ -30,7 +30,7 @@ for name in ("LoopbackQualificationService", "IngressCapabilityProbe", "WifiBind
              "WifiListenerDiagnostic", "ExperimentalIdentityOperations", "QualificationActivityJournal", "NettyLoopbackServer", "CryptoQualification"):
     if name in dex:
         raise SystemExit("Unexpected diagnostic class: " + name)
-for name in ("TangRecoveryService", "SecureRestoreActivity", "SecureBackupActivity"):
+for name in ("TangRecoveryService", "SecureRestoreActivity", "SecureBackupActivity", "ProviderSelfCheck", "ProviderSelfCheckPanelKt"):
     if name not in dex:
         raise SystemExit("Missing product class: " + name)
 toolchain = Path(os.environ["ANDROID_HOME"])/"ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin"
