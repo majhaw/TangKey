@@ -1,7 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import importlib.util
+import io
 import json
 import unittest
+from contextlib import redirect_stderr
+from unittest.mock import patch
 from pathlib import Path
 
 spec = importlib.util.spec_from_file_location("physical_smoke", Path(__file__).with_name("physical-smoke.py"))
@@ -16,6 +19,33 @@ def copied(cfg):
 
 
 class PhysicalSmokeTest(unittest.TestCase):
+    def test_environment_command_and_prompt_fallback(self):
+        def forbidden(_):
+            self.fail("A supplied environment variable must not prompt")
+        self.assertEqual(json.loads(smoke.read_configuration(
+            {smoke.CLEVIS_COMMAND_ENV: copied(CFG)}, prompt=forbidden)), CFG)
+        for value in ("", "not a command", copied(CFG) + "; echo unwanted"):
+            with self.assertRaisesRegex(ValueError, "Invalid TANGKEY_CLEVIS_COMMAND"):
+                smoke.read_configuration({smoke.CLEVIS_COMMAND_ENV: value}, prompt=forbidden)
+        self.assertEqual(json.loads(smoke.read_configuration({}, prompt=lambda _: copied(CFG))), CFG)
+
+    def test_preflight_distinguishes_luks_subcommands(self):
+        present = set(smoke.SMOKE_TOOLS + ("cryptsetup", "curl", "timeout"))
+        which = lambda name: "/usr/bin/" + name if name in present else None
+        self.assertEqual(smoke.missing_tools(False, which=which), [])
+        self.assertEqual(smoke.missing_tools(True, which=which),
+                         ["clevis-luks-bind", "clevis-luks-pass"])
+        self.assertEqual(smoke.missing_tools(True, which=lambda name: "/bin/" + name), [])
+
+    def test_sanitized_client_error_does_not_log_command_or_output(self):
+        stderr = io.StringIO()
+        with patch.object(smoke.subprocess, "run", return_value=smoke.subprocess.CompletedProcess(
+                ["clevis"], 2, b"secret stdout", b"secret stderr")), redirect_stderr(stderr):
+            self.assertEqual(smoke.clevis(["encrypt", "tang", "secret config"], b"payload"),
+                             ("client-error", b""))
+        self.assertIn("exit 2", stderr.getvalue())
+        self.assertNotIn("secret", stderr.getvalue())
+
     def test_exact_command(self):
         self.assertEqual(json.loads(smoke.configuration(copied(CFG))), CFG)
 
@@ -66,7 +96,7 @@ class PhysicalSmokeTest(unittest.TestCase):
 
 class DisposableImageTest(unittest.TestCase):
     def simulate(self, *, curl_status=7, offline_status=1, offline_output=b"",
-                 online_failure=False, replace_file=False):
+                 online_failure=False, replace_file=False, bind_status=None):
         calls, pauses, paths = [], [], []
         def run(args, data):
             calls.append((args, data))
@@ -85,7 +115,7 @@ class DisposableImageTest(unittest.TestCase):
             if args[:3] == ["clevis", "luks", "bind"]:
                 self.assertNotIn("-y", args)
                 self.assertEqual(json.loads(args[-1]), CFG)
-                return (1 if online_failure else 0), b""
+                return (bind_status if bind_status is not None else (1 if online_failure else 0)), b""
             if args[0] == "curl":
                 return curl_status, b""
             if args[:3] == ["clevis", "luks", "pass"]:
@@ -120,6 +150,20 @@ class DisposableImageTest(unittest.TestCase):
             result, _, pauses = self.simulate(offline_status=status, offline_output=output)
             self.assertEqual(result["status"], expected)
             self.assertEqual(len(pauses), 1)
+
+    def test_bind_exit_code_and_progress_are_sanitized(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr):
+            result, _, pauses = self.simulate(bind_status=2)
+        self.assertEqual(result["status"], "INCONCLUSIVE")
+        self.assertEqual(result["reason"], "pinned-bind")
+        self.assertEqual(result["exitCode"], 2)
+        self.assertEqual(result["completed"], ["initial-fallback"])
+        self.assertFalse(pauses)
+        self.assertIn("pinned-bind", stderr.getvalue())
+        self.assertIn("clevis-luks", stderr.getvalue())
+        self.assertNotIn(CFG["url"], stderr.getvalue())
+        self.assertNotIn(CFG["thp"], stderr.getvalue())
 
     def test_failures_stop_without_retry(self):
         result, calls, pauses = self.simulate(online_failure=True)
