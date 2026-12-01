@@ -212,7 +212,7 @@ class SecureIdentityActivity : Activity() {
             }
             KeyManagementAction.PROMOTE -> {
                 if (ready != null) choices(ready.retained, selected, ready) { selected = it; show() }
-                eligible = selected != null && selected in all.drop(1)
+                eligible = selected != null && all.drop(1).any { it == selected }
                 label = "Make active"
                 "The selected generation becomes active; all other keys remain retained. No new keys are generated."
             }
@@ -222,8 +222,8 @@ class SecureIdentityActivity : Activity() {
                     line("Choose the replacement active generation:")
                     choices(ready.retained, replacement, ready) { replacement = it; show() }
                 }
-                eligible = selected != null && selected in all &&
-                    (selected != ready?.identity || all.size == 1 || replacement in all.drop(1))
+                eligible = selected != null && all.any { it == selected } &&
+                    (selected != ready?.identity || all.size == 1 || all.drop(1).any { it == replacement })
                 label = "Delete selected generation permanently"
                 "The selected private keys will be permanently removed. Dependent disks may become inaccessible. Deleting the last generation removes the entire identity. Keep a verified backup and independent fallback."
             }

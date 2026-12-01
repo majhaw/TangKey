@@ -20,9 +20,9 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL, Android Keystore-backed AES-256-GCM 
 | FR-104 | Display a Clevis binding command including a verified SHA-256 signing thumbprint and current URL. |
 | FR-201 | Generate distinct signing and exchange keys using a secure RNG; persist identity across restarts. |
 | FR-202 | Protect private keys using authenticated encryption backed by Android Keystore. |
-| FR-203 | Never silently replace missing or corrupted initialized keys. |
-| FR-204 | Display public key fingerprints and support controlled rotation retaining old recovery keys until retirement. |
-| FR-205 | Provide explicit encrypted export/import with independent recovery credentials and warnings about cloning identity. |
+| FR-203 | Never silently replace missing or corrupted initialized keys; allow separately confirmed explicit whole-identity deletion while Recovery is stopped. |
+| FR-204 | Display public key fingerprints; rotate retaining old recovery keys, explicitly select an existing active generation, or delete a generation with an explicit successor when necessary; allow confirmed deletion of the whole identity without removing settings. Block mutations while Recovery owns the identity. |
+| FR-205 | Provide explicit encrypted export/import with independent recovery credentials and warnings about cloning identity; authenticate and confirm replacement of an existing readable identity against the exact archive and current identity. |
 | FR-301 | Configurable port 1024–65535; default 9090; detect bind errors and warn before URL changes. |
 | FR-302 | Bind to authorized network addresses only; re-evaluate policy on connectivity changes and each recovery. |
 | FR-303 | Configure trusted Wi-Fi profiles and optional client IP filters; neither is cryptographic identity. |

@@ -13,18 +13,18 @@ Maintainer authorizes all M01–M22 in one consolidated RC2; no physical verific
 | M07 | Remove redundant credential prompts; no mandatory backup prerequisite for newly authorized mutations | Product mutations require explicit confirmation; one-time import credential session; export readback retained |
 | M08 | Preserve public selections/confirmation across picker only while valid; no persistent credentials or stale grants | Single credential picker before public import confirmation; no saved secret; lifecycle regression pending |
 | M09 | Distinct sanitized diagnostics for archive authentication/shape, service busy, capacity, storage and stale confirmation | Typed import and mutation diagnostics implemented; read-only verification and broader review pending |
-| M10 | Refresh identities and Clevis commands after every mutation | Pending |
+| M10 | Refresh identities and Clevis commands after every mutation | Existing lifecycle refresh and listening-snapshot command path reviewed; targeted regression still pending |
 | M11 | Explicit deletion of unavailable identity, never silent repair | Repository and protected UI implemented; tests pending |
-| M12 | Review four-generation bound, archive and response sizes and performance; keep bound unless justified safe change | Pending review |
+| M12 | Review four-generation bound, archive and response sizes and performance; keep bound unless justified safe change | Review: retain four generations (1589-byte ring; 1621-byte envelope); no demonstrated need to expand |
 | M13 | Remove experimental product terminology without exposing debug diagnostics | Product identity menus and Recovery notification updated; full terminology review pending |
 | M14 | SR-101 source and evidence disposition, no unsupported constant-time claim | Open |
 | M15 | SR-203 owned-buffer and provider memory lifetime disposition, no unsupported erasure claim | Open |
-| M16 | Test interruption, storage errors, stale snapshot, service race and deletion fail-closed behavior | Initial repository design; fault coverage pending |
-| M17 | Both-engine real Clevis multigeneration regressions after promotion/deletion, old/new pins, no trust bypass | Initial retained-pin fixture; remaining scenarios pending |
-| M18 | Review pinned dependency compatibility and PR #3; fresh supply-chain gate | Pending review |
-| M19 | Align SRS, architecture, key lifecycle, threat model, user guide and requirements traceability | Pending |
-| M20 | Consolidate historical physical evidence by exact candidate; RC1 5/5 maintainer-reported only | RC1 report added; final consolidation pending |
-| M21 | Prepare impact-based single RC2 physical campaign, no routine replay | Pending |
-| M22 | Define safe migration between incompatible Release-test/production certificates, verified backup/fallback; production approval separate | Pending |
+| M16 | Test interruption, storage errors, stale snapshot, service race and deletion fail-closed behavior | Added AtomicFile failed-write and tombstone interrupted-deletion tests; execution and broader fault review pending |
+| M17 | Both-engine real Clevis multigeneration regressions after promotion/deletion, old/new pins, no trust bypass | Both-engine fixture extends through retained-pin enrollment, original promotion and deleted-key rejection; execution pending |
+| M18 | Review pinned dependency compatibility and PR #3; fresh supply-chain gate | AGP #3 reviewed; retain pinned 9.3.1 pending compatible evidence, fresh supply-chain gate still required |
+| M19 | Align SRS, architecture, key lifecycle, threat model, user guide and requirements traceability | SRS/lifecycle/user/traceability updated; architecture/threat model review pending |
+| M20 | Consolidate historical physical evidence by exact candidate; RC1 5/5 maintainer-reported only | RC1 report and traceability added; preserve historical evidence |
+| M21 | Prepare impact-based single RC2 physical campaign, no routine replay | RC2_ACCEPTANCE draft; finalize after full code review |
+| M22 | Define safe migration between incompatible Release-test/production certificates, verified backup/fallback; production approval separate | TEST_SIGNING migration plan documented |
 
-No new build, APK or physical request at this source increment. Existing format and generation limit preserved; existing backup-required legacy rotation/retirement entrypoints are unchanged pending UI/action review. Unknown files are preserved. An interrupted explicit full deletion may leave the namespace unavailable until explicit retry; there is no automatic regeneration, no claim of cross-Keystore/filesystem atomicity or absolute erasure. Do not equate source changes with qualified behavior.
+No new build, APK or physical request at this source increment. Existing format and generation limit preserved; legacy backup-required entrypoints remain internal compatibility paths; the new product UI uses explicit-confirmation mutations. Unknown files are preserved. An interrupted explicit full deletion may leave the namespace unavailable until explicit retry; there is no automatic regeneration, no claim of cross-Keystore/filesystem atomicity or absolute erasure. Do not equate source changes with qualified behavior.

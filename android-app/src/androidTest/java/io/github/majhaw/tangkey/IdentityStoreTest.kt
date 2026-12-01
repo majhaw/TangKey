@@ -223,6 +223,34 @@ class IdentityStoreTest {
         assertEquals(IdentityState.Uninitialized, store.state())
     }
 
+    @Test fun interruptedAtomicWritePreservesLastCommittedIdentity() {
+        val ready = store.initialize()
+        val before = record.readBytes()
+        val atomic = android.util.AtomicFile(record)
+        val output = atomic.startWrite()
+        output.write(byteArrayOf(1, 2, 3))
+        atomic.failWrite(output)
+        assertArrayEquals(before, record.readBytes())
+        assertEquals(ready, store.state())
+    }
+
+    @Test fun interruptedExplicitDeletionFailsClosedAndCanBeRetried() {
+        val ready = store.initialize()
+        val before = record.readBytes()
+        File(directory, "initialized").writeBytes(byteArrayOf(0x54, 0x4b, 0x44, 1))
+        assertEquals(IdentityState.Unavailable, store.state())
+        assertTrue(keyStore().containsAlias(alias))
+        assertArrayEquals(before, record.readBytes())
+        assertThrows(IdentityUnavailableException::class.java) {
+            store.advertisementFor(ready, null)
+        }
+        assertThrows(IdentityUnavailableException::class.java) { store.initialize() }
+        assertThrows(IdentityUnavailableException::class.java) { store.deleteIdentity(true, ready) }
+        assertEquals(IdentityState.Uninitialized, store.deleteIdentity(true, IdentityState.Unavailable))
+        assertFalse(keyStore().containsAlias(alias))
+        assertFalse(directory.exists())
+    }
+
     @Test fun signingAndRecoveryUsePersistedIdentity() {
         val public = store.initialize().identity
         val adv = requireNotNull(store.advertisement(public.signingKid))
