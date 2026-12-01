@@ -97,12 +97,63 @@ class NativeCryptoTest {
         }
     }
 
+    /** Qualification-only observations of the wrapper, using public synthetic
+     * scalars with differing widths. No real identity, network or device files.
+     * Timings are deliberately not asserted as a security threshold. */
+    @Test fun syntheticWidthTimingObservations() {
+        val point = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+        val random = java.util.Random(0x54414e47L)
+        val count = 64
+        fun scalar(bits: Int): ByteArray {
+            val value = BigInteger(bits - 1, random).setBit(bits - 1)
+            val raw = value.toByteArray()
+            try { return ByteArray(66).also { raw.copyInto(it, 66 - raw.size) } }
+            finally { raw.fill(0) }
+        }
+        // 256-bit and 520-bit positive scalars are both strictly below the
+        // P-521 group order; fixed-length buffers differ only in values.
+        val short = Array(count) { scalar(256) }
+        val wide = Array(count) { scalar(520) }
+        fun time(input: ByteArray): Long {
+            val start = System.nanoTime()
+            OpenSslEcmrCandidate.recover(input, point)
+            return System.nanoTime() - start
+        }
+        fun summary(values: LongArray): String {
+            val sorted = values.sortedArray()
+            return "p10=${sorted[(count - 1) / 10]} p50=${sorted[(count - 1) / 2]} p90=${sorted[(count - 1) * 9 / 10]}"
+        }
+        try {
+            repeat(16) {
+                time(short[it]); time(wide[it])
+            }
+            repeat(2) { round ->
+                val shortTimes = LongArray(count)
+                val wideTimes = LongArray(count)
+                val order = (0 until count).toMutableList()
+                java.util.Collections.shuffle(order, random)
+                for (i in order) {
+                    if (random.nextBoolean()) {
+                        shortTimes[i] = time(short[i]); wideTimes[i] = time(wide[i])
+                    } else {
+                        wideTimes[i] = time(wide[i]); shortTimes[i] = time(short[i])
+                    }
+                }
+                assertTrue(shortTimes.all { it > 0 } && wideTimes.all { it > 0 })
+                val paired = LongArray(count) { wideTimes[it] - shortTimes[it] }
+                android.util.Log.i("TangKeyCryptoProbe",
+                    "WIDTH round=${round + 1} n=$count units=ns short256 ${summary(shortTimes)} wide520 ${summary(wideTimes)} pairedDelta ${summary(paired)} exploratory")
+            }
+        } finally { short.forEach { it.fill(0) }; wide.forEach { it.fill(0) } }
+    }
+
     @Test fun integratedSyntheticQualification() {
         val report = CryptoQualification.run(java.util.concurrent.atomic.AtomicBoolean(false), 1, 8)
         assertTrue(report, report.startsWith("Crypto qualification: PASS (functional)"))
         assertTrue(report.contains("Round 1 fixed: n=8 "))
         assertTrue(report.contains("Round 1 random: n=8 "))
         assertTrue(report.contains("Not proof of constant time"))
+        android.util.Log.i("TangKeyCryptoProbe", report)
     }
 
     @Test fun integratedQualificationRefusesBusyOrCancelled() {

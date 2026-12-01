@@ -8,15 +8,15 @@ from pathlib import Path
 import re
 import subprocess
 
-BASE = "0.9.0-dev"
+BASE = "1.0.0-rc.1"
 OFFSET = 900
 WORKFLOW_ID = 434146545
 WORKFLOW_PATH = ".github/workflows/android-bootstrap.yml"
 REPO = "majhaw/TangKey"
 MAX_CODE = 2_100_000_000
-# Last independently verified and delivered CI candidate. Review the floor
-# with each new grouped candidate. Never reset this namespace at 1.0.
-FLOOR = 1039
+# Last independently verified CI source candidate (1041, not delivered).
+# Review the floor with each new grouped candidate. Never reset the namespace at 1.0.
+FLOOR = 1041
 LOCAL_CODE = 900
 
 def positive(value):

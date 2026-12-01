@@ -127,10 +127,10 @@ done
 # diagnostic listener startup. No automatic retry or skip on failure.
 if [[ "$api" == 29 ]]; then
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.IngressCapabilityTest,io.github.majhaw.tangkey.ProbeReportTest,io.github.majhaw.tangkey.LoopbackServiceTest,io.github.majhaw.tangkey.WifiBindDiagnosticTest,io.github.majhaw.tangkey.WifiListenerDiagnosticTest,io.github.majhaw.tangkey.IdentityPanelActionsTest,io.github.majhaw.tangkey.SettingsPanelActionsTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.LocalActivityJournalTest,io.github.majhaw.tangkey.IdentityBackupTest,io.github.majhaw.tangkey.KeyringStoreTest,io.github.majhaw.tangkey.EncryptedArchiveIoTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.RecoveryServiceInterlockTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.StartTicketSlotTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest'
-  expected=175
+  expected=176
 else
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.SettingsPanelActionsTest'
-  expected=107
+  expected=108
 fi
 report="$RUNNER_TEMP/tangkey-instrumentation-$api.txt"
 "$adb" logcat -c
@@ -142,6 +142,15 @@ IFS=, read -r -a class_array <<< "$classes"
 for class in "${class_array[@]}"; do
   grep -Fq "INSTRUMENTATION_STATUS: class=$class" "$report"
 done
+# Preserve bounded, synthetic-only timing observations and JCA provider names
+# before the API36 VPN fixture clears logcat. Presence is required; no latency
+# threshold is used as a claim of side-channel safety.
+"$adb" logcat -d -s TangKeyCryptoProbe:I '*:S' | tee "$RUNNER_TEMP/tangkey-crypto-observations-$api.txt"
+for round in 1 2; do
+  [[ "$(grep -c "WIDTH round=$round n=64 units=ns short256 " "$RUNNER_TEMP/tangkey-crypto-observations-$api.txt")" == 1 ]]
+done
+grep -Fq 'JCA probe: keygen=' "$RUNNER_TEMP/tangkey-crypto-observations-$api.txt"
+grep -Fq 'Not proof of constant time. No identity data used.' "$RUNNER_TEMP/tangkey-crypto-observations-$api.txt"
 # The existing API29 full suite still requires actual native diagnostic output.
 if [[ "$api" == 29 ]]; then
   "$adb" logcat -d -s TangKeyIngress:I '*:S' | tee "$RUNNER_TEMP/tangkey-ingress-probe.txt"
