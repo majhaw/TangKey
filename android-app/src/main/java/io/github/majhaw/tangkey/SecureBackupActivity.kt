@@ -54,6 +54,7 @@ class SecureBackupActivity : Activity() {
     private lateinit var body: LinearLayout
     private var secretView: CredentialView? = null
     private var activityResumed = false
+    private var firstExportReview = false
     private var pickerPending = false
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
@@ -72,6 +73,7 @@ class SecureBackupActivity : Activity() {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        firstExportReview = savedInstanceState == null && intent.getBooleanExtra(EXPORT_REVIEW, false)
         // API 29 has activity-level capture control but no public View setter.
         if (Build.VERSION.SDK_INT < 30) {
             getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
@@ -108,7 +110,12 @@ class SecureBackupActivity : Activity() {
         super.onPostResume()
         activityResumed = true
         if (pickerReturned) consumePicker()
-        else if (!pickerPending) showStart()
+        else if (!pickerPending) {
+            if (firstExportReview) {
+                firstExportReview = false
+                review()
+            } else showStart()
+        }
     }
 
     override fun onPause() {
@@ -353,5 +360,8 @@ class SecureBackupActivity : Activity() {
         fun wipe() { chars.fill('\u0000'); visibility = INVISIBLE; invalidate() }
     }
 
-    private companion object { const val PICK_ARCHIVE = 81 }
+    companion object {
+        internal const val EXPORT_REVIEW = "io.github.majhaw.tangkey.EXPORT_REVIEW"
+        private const val PICK_ARCHIVE = 81
+    }
 }
