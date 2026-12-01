@@ -7,6 +7,7 @@ emulator="$ANDROID_HOME/emulator/emulator"
 manager="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
+source "$repo/tang-core/native/stop-android-emulator.sh"
 api="${1:-29}"
 case "$api" in
   29) memory=3072 ;;
@@ -58,28 +59,30 @@ cleanup() {
     # diagnostics, never a maintainer's physical-device logs. A dead or
     # unreachable system may yield no evidence; keep the original failure.
     echo "::group::Android API $api failure diagnostics (exit $original_status)"
-    timeout 5 "$adb" get-state || true
-    timeout 5 "$adb" shell getprop sys.boot_completed || true
-    timeout 5 "$adb" shell pidof system_server || true
-    timeout 5 "$adb" shell getprop dalvik.vm.heapsize || true
-    timeout 5 "$adb" shell getprop dalvik.vm.heapgrowthlimit || true
-    timeout 5 "$adb" shell getprop qemu.dalvik.vm.heapsize || true
-    timeout 10 "$adb" logcat -b crash -d -t 200 -v threadtime || true
-    timeout 10 "$adb" logcat -b system -d -t 400 -v threadtime || true
-    timeout 10 "$adb" logcat -b events -d -t 400 -v threadtime || true
-    timeout 10 "$adb" logcat -b main -d -t 300 -v threadtime \
+    timeout --kill-after=2s 5 "$adb" get-state || true
+    timeout --kill-after=2s 5 "$adb" shell getprop sys.boot_completed || true
+    timeout --kill-after=2s 5 "$adb" shell pidof system_server || true
+    timeout --kill-after=2s 5 "$adb" shell getprop dalvik.vm.heapsize || true
+    timeout --kill-after=2s 5 "$adb" shell getprop dalvik.vm.heapgrowthlimit || true
+    timeout --kill-after=2s 5 "$adb" shell getprop qemu.dalvik.vm.heapsize || true
+    timeout --kill-after=2s 10 "$adb" logcat -b crash -d -t 200 -v threadtime || true
+    timeout --kill-after=2s 10 "$adb" logcat -b system -d -t 400 -v threadtime || true
+    timeout --kill-after=2s 10 "$adb" logcat -b events -d -t 400 -v threadtime || true
+    timeout --kill-after=2s 10 "$adb" logcat -b main -d -t 300 -v threadtime \
       AndroidRuntime:V ActivityManager:W Watchdog:V '*:S' || true
     ps -p "$pid" -o pid,stat,rss,etime || true
     free -m || true
     echo "::endgroup::"
   fi
-  timeout 10 "$adb" emu kill >/dev/null 2>&1 || true
-  kill "$pid" >/dev/null 2>&1 || true
-  wait "$pid" 2>/dev/null || true
+  if ! stop_android_emulator "$adb" "$pid"; then
+    echo "Android API $api emulator teardown did not complete" >&2
+    if (( original_status == 0 )); then original_status=1; fi
+  fi
   tail -n 30 "$RUNNER_TEMP/tangkey-emulator-$api.log" || true
   return "$original_status"
 }
-trap 'cleanup "$?"' EXIT
+# Explicitly propagate cleanup failure as well as the original test status.
+trap 'status=$?; trap - EXIT; cleanup "$status" || status=$?; exit "$status"' EXIT
 # Fail promptly if the emulator exits, rather than waiting for an absent device.
 deadline=$((SECONDS + 300))
 while true; do

@@ -35,6 +35,8 @@ jobs:
         run: |
           python3 .github/scripts/test_ci_qualification.py
           python3 .github/scripts/test_build_provenance.py
+          bash -n tang-core/native/test-android.sh tang-core/native/stop-android-emulator.sh
+          python3 tang-core/native/test_stop_android_emulator.py
       - name: Plan qualification
         id: plan
         env:
