@@ -15,7 +15,7 @@ import org.junit.Test
 /** Debug-only runtime smoke tests. All generated keys and scalars are test-only. */
 class NativeCryptoTest {
     @Test fun bundledProviderVersion() {
-        assertTrue(OpenSslEcmrCandidate.providerVersion().startsWith("OpenSSL 4.1.0 "))
+        assertTrue(OpenSslEcmrCandidate.providerVersion().startsWith("OpenSSL 4.1.1 "))
     }
 
     @Test fun signingAndPublicKeyValidation() {
