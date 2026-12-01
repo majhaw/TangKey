@@ -48,6 +48,19 @@ class CoreTest {
         assertEquals(key, PublicJwk.fromUncompressed(key.uncompressed()))
     }
 
+    @Test fun ownedRecoveryOutputClearedOnSuccessAndRefusal() {
+        val key = generator()
+        val valid = key.uncompressed()
+        assertEquals(key, consumeRecoveredPoint(valid))
+        assertTrue(valid.all { it == 0.toByte() })
+        val invalid = ByteArray(133) { 0xff.toByte() }.also { it[0] = 4 }
+        assertThrows(IllegalArgumentException::class.java) { consumeRecoveredPoint(invalid) }
+        assertTrue(invalid.all { it == 0.toByte() })
+        val short = byteArrayOf(4, 1)
+        assertThrows(IllegalArgumentException::class.java) { consumeRecoveredPoint(short) }
+        assertTrue(short.all { it == 0.toByte() })
+    }
+
     @Test fun rejectPrivateAndUnknownFields() {
         val json = generator().canonicalJson()
         for (suffix in listOf(""","d":"secret"}""", ""","kid":"anything"}""", ""","use":"enc"}""")) {

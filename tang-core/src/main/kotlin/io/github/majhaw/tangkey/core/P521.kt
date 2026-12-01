@@ -41,11 +41,13 @@ internal object P521 {
     fun fixed(value: BigInteger): ByteArray {
         require(value.signum() >= 0 && value.bitLength() <= 521)
         val bytes = value.toByteArray()
-        val offset = if (bytes.size > SIZE) 1 else 0
-        require(bytes.size - offset <= SIZE)
-        return ByteArray(SIZE).also {
-            bytes.copyInto(it, SIZE - (bytes.size - offset), offset)
-        }
+        try {
+            val offset = if (bytes.size > SIZE) 1 else 0
+            require(bytes.size - offset <= SIZE)
+            return ByteArray(SIZE).also {
+                bytes.copyInto(it, SIZE - (bytes.size - offset), offset)
+            }
+        } finally { bytes.fill(0) }
     }
 
     fun validate(x: ByteArray, y: ByteArray) {
