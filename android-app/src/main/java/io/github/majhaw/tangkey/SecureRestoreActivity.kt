@@ -14,9 +14,6 @@ import android.view.WindowManager
 import android.view.contentcapture.ContentCaptureManager
 import android.widget.Button
 import android.widget.CheckBox
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import io.github.majhaw.tangkey.core.PublicIdentity
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -67,6 +64,7 @@ class SecureRestoreActivity : Activity() {
     private var archive: Uri? = null
     private val credentialFile = CredentialFileSelection()
     private var session: IdentityImportSession? = null
+    private var queuedCommit: IdentityImportSession? = null
     private var field: EditText? = null
     private var mutation: Button? = null
     private var stop: Button? = null
@@ -128,6 +126,8 @@ class SecureRestoreActivity : Activity() {
         clearInput()
         session?.close()
         session = null
+        queuedCommit?.close()
+        queuedCommit = null
         credentialFile.clear()
         if (pending == 0 && !returned) archive = null
         clearControls()
@@ -139,6 +139,8 @@ class SecureRestoreActivity : Activity() {
         gate.cancel()
         session?.close()
         session = null
+        queuedCommit?.close()
+        queuedCommit = null
         clearInput()
         main.removeCallbacks(tick)
         worker.shutdownNow()
@@ -176,6 +178,8 @@ class SecureRestoreActivity : Activity() {
         clearInput()
         session?.close()
         session = null
+        queuedCommit?.close()
+        queuedCommit = null
         archive = null
         credentialFile.clear()
         pending = 0
@@ -188,6 +192,8 @@ class SecureRestoreActivity : Activity() {
         credentialFile.clear()
         session?.close()
         session = null
+        queuedCommit?.close()
+        queuedCommit = null
         pending = request
         try {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -349,6 +355,8 @@ class SecureRestoreActivity : Activity() {
     private fun commit(prepared: IdentityImportSession) {
         if (session !== prepared) return
         val token = gate.start()
+        session = null
+        queuedCommit = prepared
         // The worker is responsible for closing a dispatched session. Pause
         // cancels before dispatch/ownership transfer but not an active write.
         clearControls()
@@ -365,7 +373,7 @@ class SecureRestoreActivity : Activity() {
                 finally { prepared.close() }
                 main.post {
                     if (activityResumed && gate.isCurrent(token)) {
-                        session = null
+                        queuedCommit = null
                         reset(message)
                     }
                 }

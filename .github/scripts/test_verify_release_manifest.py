@@ -17,7 +17,7 @@ def manifest():
     intent = ET.SubElement(main, "intent-filter")
     ET.SubElement(intent, "action", {A+"name":"android.intent.action.MAIN"})
     ET.SubElement(intent, "category", {A+"name":"android.intent.category.LAUNCHER"})
-    for name in ("SecureRestoreActivity", "SecureBackupActivity"):
+    for name in ("SecureRestoreActivity", "SecureBackupActivity", "SecureIdentityActivity"):
         ET.SubElement(app, "activity", {A+"name":"."+name, A+"exported":"false",
                                        A+"excludeFromRecents":"true"})
     ET.SubElement(app, "service", {A+"name":".TangRecoveryService", A+"exported":"false",
