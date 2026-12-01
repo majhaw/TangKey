@@ -18,9 +18,9 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL, Android Keystore-backed AES-256-GCM 
 | FR-102 | Publish signed public JWK sets and RFC 7638 thumbprints; verify reference compatibility before release. |
 | FR-103 | Implement ECMR recovery compatible with unmodified Clevis. |
 | FR-104 | Display a Clevis binding command including a verified SHA-256 signing thumbprint and current URL. |
-| FR-201 | Generate distinct signing and exchange keys using a secure RNG; persist identity across restarts. |
+| FR-201 | Generate distinct signing and exchange keys using a secure RNG; initialize automatically only within first-use setup after Android unlock and after offering prior import. Persist identity across restarts; initialization shall not authorize or start Recovery. |
 | FR-202 | Protect private keys using authenticated encryption backed by Android Keystore. |
-| FR-203 | Never silently replace missing or corrupted initialized keys; allow separately confirmed explicit whole-identity deletion while Recovery is stopped. |
+| FR-203 | Never silently replace missing or corrupted initialized keys; preserve lifecycle history distinguishing fresh storage from intentionally deleted or previously initialized identity. Allow separately confirmed explicit whole-identity deletion while Recovery is stopped; no automatic regeneration after deletion. |
 | FR-204 | Display public key fingerprints; rotate retaining old recovery keys, explicitly select an existing active generation, or delete a generation with an explicit successor when necessary; allow confirmed deletion of the whole identity without removing settings. Block mutations while Recovery owns the identity. |
 | FR-205 | Provide explicit encrypted export/import with independent recovery credentials and warnings about cloning identity; authenticate and confirm replacement of an existing readable identity against the exact archive and current identity. |
 | FR-301 | Configurable port 1024–65535; default 9090; detect bind errors and warn before URL changes. |
@@ -34,7 +34,7 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL, Android Keystore-backed AES-256-GCM 
 | FR-501 | Operate independently of the UI using an Android-compliant foreground service with persistent notification and emergency stop. |
 | FR-502 | Support locked-screen operation and optional restart after boot when platform rules permit; no promise of pre-first-unlock operation. |
 | FR-503 | Suspend or stop on policy failure, permissions loss, unauthorized network or inaccessible keys. |
-| FR-601 | English dashboard, settings, key management, network policy, authorization, local activity log, diagnostics and license screen. |
+| FR-601 | English Home/Settings/Activity dashboard, advanced key management in Settings, separate Backup & restore access, network policy, authorization, local activity log, diagnostics and license screen. No persistent backup availability or verification-status indicator. |
 
 ## Security requirements
 

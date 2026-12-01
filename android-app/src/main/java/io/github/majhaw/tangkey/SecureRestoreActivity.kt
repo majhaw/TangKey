@@ -367,7 +367,7 @@ class SecureRestoreActivity : Activity() {
                 val message = try {
                     if (!gate.isCurrent(token)) throw IdentityUnavailableException(IdentityFailure.EXPIRED)
                     prepared.commit(true, store)
-                    "Identity imported. Return to Keys to review the refreshed state. Clear the clipboard if used."
+                    "Identity imported. Return to Home or Settings to review the refreshed state. Clear the clipboard if used."
                 } catch (e: Exception) { identityFailureMessage(e) }
                 catch (_: LinkageError) { "Cryptographic provider unavailable. Refresh identity status." }
                 finally { prepared.close() }

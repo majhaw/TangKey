@@ -387,7 +387,7 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                 Text(when (identity) {
                     is IdentityState.Ready -> "Available at last check."
                     IdentityState.Uninitialized -> if (startup == IdentityStartup.DELETED) "Identity intentionally deleted. Create explicitly or import." else "Continue setup for automatic initialization, or import first."
-                    IdentityState.Unavailable -> "Unavailable. Do not erase or replace existing keys."
+                    IdentityState.Unavailable -> "Unavailable. No automatic repair. Review advanced key management."
                     null -> "Checking identity…"
                 })
                 if (startup == IdentityStartup.FRESH) {

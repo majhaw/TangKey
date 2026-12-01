@@ -208,3 +208,6 @@ Actual synthetic x86_64 API29/API36 provider self-checks PASS, AndroidOpenSSL ke
 
 
 RC1 P46: maintainer-reported 5/5 applicable differential checks on delivered 1044 (R1, R2.1, R2.2, R4, 17b-E); R3 suspended for M01–M06. Actual Pi boot deferred / NOT RUN. Preserve original attribution and earlier evidence; no new PASS inferred for RC2. See RC2_SCOPE and RC2_ACCEPTANCE. SR-101/SR-203 unresolved for production.
+
+
+RC2 scope extension M23/M24/M25/M27 (M26 rejected): FR-201/203/204/205/503/601, SR-201/202/203 — first-use setup and optional import, durable nonsecret lifecycle history, fail-closed loss/corruption and deliberate deletion, three-tab navigation and separate backup/advanced menus. New source tests in IdentityStoreTest, KeyringStoreTest, DashboardNavigationTest; no test execution evidence, all 35 requirement IDs retained. No backup status indicator. Existing physical and automated evidence remains attributable only to its original artifact.

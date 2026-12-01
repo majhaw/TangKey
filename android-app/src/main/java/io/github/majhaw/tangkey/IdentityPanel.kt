@@ -106,7 +106,9 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
     }
     when (val observed = state) {
         null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
-        IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
+        IdentityState.Uninitialized -> Text(if (allowExplicitInitialization)
+            "Identity intentionally deleted. Create a new identity explicitly or import a backup."
+            else "Identity not initialized. Continue the first-time setup or import an identity.")
         IdentityState.Unavailable -> Text("Identity unavailable. No automatic repair. Explicit deletion is available in secure key management; it permanently removes local keys.",
             color = MaterialTheme.colorScheme.error)
         is IdentityState.Ready -> {

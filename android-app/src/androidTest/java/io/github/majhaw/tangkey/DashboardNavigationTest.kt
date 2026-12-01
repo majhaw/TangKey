@@ -210,6 +210,42 @@ class DashboardNavigationTest {
         assertRecoveryInactive()
     }
 
+    @Test fun advancedMutationsRemainDisabledUntilRecoveryLeaseReleased() {
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
+        compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
+        val actions = listOf(KeyManagementAction.ROTATE, KeyManagementAction.PROMOTE,
+            KeyManagementAction.RETIRE, KeyManagementAction.DELETE_IDENTITY)
+        val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
+        try {
+            compose.onNodeWithText("Stop Recovery before modifying the identity.").assertIsDisplayed()
+            actions.forEach { compose.onNodeWithText(it.label).performScrollTo().assertIsNotEnabled() }
+        } finally { lease.close() }
+        actions.forEach { compose.onNodeWithText(it.label).performScrollTo().assertIsEnabled() }
+        compose.onNodeWithText("Close").performScrollTo().performClick()
+        assertRecoveryInactive()
+    }
+
+    @Test fun firstUseOffersRestoreWithoutAutomaticallyGeneratingDuringRead() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = io.github.majhaw.tangkey.security.AndroidIdentityStore(app)
+        val before = store.state()
+        if (store.startupState() == io.github.majhaw.tangkey.security.IdentityStartup.FRESH) {
+            compose.waitUntil(5_000) {
+                compose.onAllNodesWithText("First-time setup").fetchSemanticsNodes().size == 1
+            }
+            compose.onNodeWithText("Continue setup").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Import or restore an identity").performScrollTo().performClick()
+            compose.onNodeWithText(KeyManagementAction.RESTORE.label).performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Close").performScrollTo().performClick()
+        }
+        compose.onNodeWithText("Backup & restore").performScrollTo().assertIsDisplayed()
+        for (status in listOf("Backup verified", "Backup not verified", "Backup exported", "Backup outdated"))
+            compose.onNodeWithText(status).assertDoesNotExist()
+        assertEquals(before, store.state())
+        assertRecoveryInactive()
+    }
+
     @Test fun secureIdentityActivitiesProtectWindowWithoutMutation() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

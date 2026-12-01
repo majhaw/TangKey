@@ -1,6 +1,6 @@
 # RC2 grouped development scope — 2026-12-02
 
-Maintainer authorizes all M01–M22 in one consolidated RC2; no physical verification before complete RC2. Follow AGENTS.md latest directives: develop without routine compilation, one frozen milestone PR after all independently actionable engineering work, exact-tree required full CI, squash merge and non-compiling exact-tree reuse, isolated nonproduction signature verification, one Release-test APK and differential physical campaign. Preserve RC1 and historical evidence, no production signing/publication.
+Maintainer authorizes M01–M25 and M27 in one consolidated RC2; M26 is explicitly rejected; no physical verification before complete RC2. Follow AGENTS.md latest directives: develop without routine compilation, one frozen milestone PR after all independently actionable engineering work, exact-tree required full CI, squash merge and non-compiling exact-tree reuse, isolated nonproduction signature verification, one Release-test APK and differential physical campaign. Preserve RC1 and historical evidence, no production signing/publication.
 
 | ID | Deliverable / verification | Status |
 | --- | --- | --- |
@@ -26,5 +26,10 @@ Maintainer authorizes all M01–M22 in one consolidated RC2; no physical verific
 | M20 | Consolidate historical physical evidence by exact candidate; RC1 5/5 maintainer-reported only | RC1 report and traceability added; preserve historical evidence |
 | M21 | Prepare impact-based single RC2 physical campaign, no routine replay | RC2_ACCEPTANCE draft; finalize after full code review |
 | M22 | Define safe migration between incompatible Release-test/production certificates, verified backup/fallback; production approval separate | TEST_SIGNING migration plan documented |
+| M23 | Automatic first-use initialization after Android unlock; offer import before generation; no separate cryptographic creation confirmation and no Recovery start | Repository and first-use UI implemented; tests pending execution |
+| M24 | Persist nonsecret lifecycle history distinguishing fresh, existing, unavailable and deliberately deleted identity; explicit creation/import only after deletion | Repository, migration and interruption coverage added; tests pending execution |
+| M25 | Home/Settings/Activity tabs; remove Keys; Settings advanced identity management and distinct Backup & restore access from Home/Settings | UI implemented; regression pending |
+| M26 | Persistent backup availability/status indicator | REJECTED by maintainer: historical verification cannot establish continuing file availability. No indicator, verification history, path or URI persistence. Manual export/import/verify retained. |
+| M27 | First-use setup guide, startup validation and debug/release regression | Setup/validation and navigation/source tests added; qualification pending |
 
-No new build, APK or physical request at this source increment. Existing format and generation limit preserved; legacy backup-required entrypoints remain internal compatibility paths; the new product UI uses explicit-confirmation mutations. Unknown files are preserved. An interrupted explicit full deletion may leave the namespace unavailable until explicit retry; there is no automatic regeneration, no claim of cross-Keystore/filesystem atomicity or absolute erasure. Do not equate source changes with qualified behavior.
+No new build, APK or physical request at this source increment. Existing format and generation limit preserved; legacy backup-required entrypoints remain internal compatibility paths; the new product UI uses explicit-confirmation mutations. Unknown files are preserved. An interrupted explicit full deletion may leave the namespace unavailable until explicit retry; first-use generation is prohibited after intentional deletion or known loss, no claim of cross-Keystore/filesystem atomicity or absolute erasure. Do not equate source changes with qualified behavior.

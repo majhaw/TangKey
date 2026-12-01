@@ -149,7 +149,7 @@ class BackupWorkflowTest {
             for (name in listOf(from, to)) {
                 ks.deleteEntry("io.github.majhaw.tangkey.identity.v1.$name")
                 File(app.noBackupFilesDir, "tangkey-identity-$name").deleteRecursively()
-            android.util.AtomicFile(AndroidIdentityStore(app, name).historyFile).delete()
+                android.util.AtomicFile(AndroidIdentityStore(app, name).historyFile).delete()
             }
         }
     }
