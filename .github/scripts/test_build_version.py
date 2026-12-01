@@ -76,9 +76,9 @@ class BuildVersionTests(unittest.TestCase):
         pattern = match.group(1)
         code, expected = version(145)
         for label, allowed in ((expected, True), ("1.0.0", False),
-                ("1.0.0-rc.2.local", False), ("1.0.0-rc.1.1045", False),
+                ("1.0.0-rc.2.local", False), ("1.0.0-rc.1.1045", False), ("1.0.0-rc.3.1045", False),
                 ("0.9.0-dev.1044", False), (expected + "-debug", False),
-                ("1.0.0-rc.2.0", False), ("1.0.0-rc.1.01045", False)):
+                ("1.0.0-rc.2.0", False), ("1.0.0-rc.2.01045", False)):
             with self.subTest(label=label):
                 line = f"package: name='io.github.majhaw.tangkey' versionCode='{code}' versionName='{label}'\n"
                 result = subprocess.run(["grep", "-Eq", pattern], input=line, text=True)

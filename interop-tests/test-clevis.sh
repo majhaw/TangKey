@@ -53,6 +53,21 @@ new_exchange="$(sed -n 's/^ROTATED_EXCHANGE_KID=//p' "$work/server.log")"
 [[ "$new_signing" =~ ^[A-Za-z0-9_-]{43}$ && "$new_exchange" =~ ^[A-Za-z0-9_-]{43}$ ]]
 [[ "$new_signing" != "$signing" && "$new_exchange" != "$exchange" ]]
 timeout 180 docker exec -e "NEW_SIGNING_KID=$new_signing" -e "NEW_EXCHANGE_KID=$new_exchange" "$client" /bin/bash /usr/local/bin/clevis-roundtrip rotated
+for phase in promoted deleted; do
+    case "$phase" in
+        promoted) command=promote-original; marker=PROMOTED ;;
+        deleted) command=delete-rotated; marker=DELETED ;;
+    esac
+    printf '%s\n' "$command" >&3
+    for ((i=0;i<30;i++)); do
+        kill -0 "$pid" || exit 1
+        if grep -q "^marker_EXCHANGE_KID=" "$work/server.log"; then break; fi
+        sleep 1
+    done
+    test "$(sed -n "s/^marker_SIGNING_KID=//p" "$work/server.log")" = "$signing"
+    test "$(sed -n "s/^marker_EXCHANGE_KID=//p" "$work/server.log")" = "$exchange"
+    timeout 180 docker exec -e "NEW_SIGNING_KID=$new_signing" -e "NEW_EXCHANGE_KID=$new_exchange" "$client" /bin/bash /usr/local/bin/clevis-roundtrip "$phase"
+done
 exec 3>&-
 # Stop the actual server, not merely the client or its network route.
 kill "$pid"
