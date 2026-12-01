@@ -93,6 +93,52 @@ object IdentityKeyring {
         }
     }
 
+    /** Promote a retained generation without generating or changing any key.
+     * Preserve the relative order of all other pairs. Caller owns the result.
+     */
+    fun makeActive(payload: ByteArray, selected: PublicIdentity): ByteArray {
+        val before = metadata(payload).generations
+        require(selected in before.drop(1)) { "Select a retained generation" }
+        return selectGenerations(payload, before, listOf(selected) + before.filter { it != selected })
+    }
+
+    /** Delete one generation while retaining a nonempty ring. Active deletion
+     * requires an explicit distinct retained replacement; deleting the last
+     * generation is a separate repository-wide deletion operation.
+     */
+    fun remove(payload: ByteArray, selected: PublicIdentity, replacement: PublicIdentity?): ByteArray {
+        val before = metadata(payload).generations
+        require(before.size > 1 && selected in before) { "Select an existing generation in a nonempty remaining ring" }
+        val remaining = before.filter { it != selected }
+        val wanted = if (selected == before.first()) {
+            require(replacement != null && replacement in remaining) { "Select the replacement active generation" }
+            listOf(replacement) + remaining.filter { it != replacement }
+        } else {
+            require(replacement == null) { "Retained deletion must not change active generation" }
+            remaining
+        }
+        return selectGenerations(payload, before, wanted)
+    }
+
+    private fun selectGenerations(payload: ByteArray, before: List<PublicIdentity>,
+                                  wanted: List<PublicIdentity>): ByteArray {
+        val result = ByteArray(HEADER + wanted.size * IdentityMaterial.SIZE)
+        try {
+            MAGIC.copyInto(result)
+            result[4] = wanted.size.toByte()
+            for ((target, identity) in wanted.withIndex()) {
+                val source = HEADER + before.indexOf(identity) * IdentityMaterial.SIZE
+                payload.copyInto(result, HEADER + target * IdentityMaterial.SIZE,
+                    source, source + IdentityMaterial.SIZE)
+            }
+            check(metadata(result).generations == wanted)
+            return result
+        } catch (e: Throwable) {
+            result.fill(0)
+            throw e
+        }
+    }
+
     /** SHA-256 kid subset consistent with the existing protocol route.
      * Hidden signing keys sign the current advertised keys, not old exchange keys.
      */

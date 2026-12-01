@@ -77,7 +77,18 @@ rotated)
     cryptsetup open --test-passphrase --key-slot 1 --key-file "$recovered" "$volume"
     rm -f "$recovered"
 
-    # New enrollment pins the new active signing key, not a hidden key.
+    # A retained signing thumbprint must authenticate the active exchange key.
+    # No trust bypass; actual Clevis 20 checks all advertised verification keys.
+    legacy_config="$(printf '{"url":"%s","thp":"%s"}' "$url" "$SIGNING_KID")"
+    timeout 30 clevis encrypt tang "$legacy_config" < "$work/plain" > "$work/legacy-jwe"
+    timeout 30 clevis decrypt < "$work/legacy-jwe" > "$work/recovered"
+    cmp "$work/plain" "$work/recovered"
+    legacy_header="$(cut -d. -f1 "$work/legacy-jwe")"
+    legacy_kid="$(printf '"%s"\n' "$legacy_header" | jose fmt -j- -SyOg kid -Su-)"
+    test "$legacy_kid" = "$NEW_EXCHANGE_KID"
+    echo 'Retained signing thumbprint authenticated the current exchange key'
+
+    # New enrollment pins the new active signing key.
     config="$(printf '{"url":"%s","thp":"%s"}' "$url" "$NEW_SIGNING_KID")"
     timeout 30 clevis encrypt tang "$config" < "$work/plain" > "$work/new-jwe"
     timeout 30 clevis decrypt < "$work/new-jwe" > "$work/recovered"

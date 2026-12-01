@@ -75,7 +75,14 @@ class IdentityKeyringTest {
             val retained = m.retained.single()
             val adv = requireNotNull(IdentityKeyring.advertisement(next, retained.signingKid))
             val ordinary = requireNotNull(IdentityKeyring.advertisement(next, m.active.signingKid))
-            assertEquals(payloadOf(ordinary), payloadOf(adv))
+            val targeted = payloadOf(adv)
+            assertNotEquals(payloadOf(ordinary), targeted)
+            assertTrue(targeted.contains(m.active.signing.x))
+            assertTrue(targeted.contains(m.active.exchange.x))
+            assertTrue(targeted.contains(retained.signing.x))
+            assertFalse(targeted.contains(retained.exchange.x))
+            assertFalse(payloadOf(ordinary).contains(retained.signing.x))
+            assertFalse(targeted.contains("\"d\""))
             assertTrue(verifies(adv, m.active.signing))
             assertTrue(verifies(adv, retained.signing))
             assertFalse(verifies(ordinary, retained.signing))
@@ -206,6 +213,72 @@ class IdentityKeyringTest {
             }
             assertEquals(expected, IdentityKeyring.metadata(ring).generations)
         } finally { ring.fill(0) }
+    }
+
+    @Test fun promotionPreservesExactGenerationBytesAndRecovery() = withRing { _, initial ->
+        val two = IdentityKeyring.rotate(initial)
+        val three = IdentityKeyring.rotate(two)
+        try {
+            val before = IdentityKeyring.metadata(three).generations
+            val selected = before.last()
+            val request = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            val snapshot = three.copyOf()
+            try {
+                assertThrows(IllegalArgumentException::class.java) { IdentityKeyring.makeActive(three, before.first()) }
+                val promoted = IdentityKeyring.makeActive(three, selected)
+                try {
+                    val wanted = listOf(selected) + before.dropLast(1)
+                    assertEquals(wanted, IdentityKeyring.metadata(promoted).generations)
+                    for ((index, identity) in wanted.withIndex()) {
+                        val originalOffset = 5 + before.indexOf(identity) * IdentityMaterial.SIZE
+                        val newOffset = 5 + index * IdentityMaterial.SIZE
+                        for (i in 0 until IdentityMaterial.SIZE)
+                            assertEquals(three[originalOffset + i], promoted[newOffset + i])
+                        assertEquals(IdentityKeyring.recover(three, identity.exchangeKid, request),
+                            IdentityKeyring.recover(promoted, identity.exchangeKid, request))
+                    }
+                    val default = payloadOf(requireNotNull(IdentityKeyring.advertisement(promoted, null)))
+                    assertTrue(default.contains(selected.exchange.x))
+                    assertFalse(default.contains(before.first().exchange.x))
+                    val targeted = requireNotNull(IdentityKeyring.advertisement(promoted, before.first().signingKid))
+                    assertTrue(verifies(targeted, before.first().signing))
+                    assertTrue(verifies(targeted, selected.signing))
+                    assertTrue(payloadOf(targeted).contains(before.first().signing.x))
+                    assertFalse(payloadOf(targeted).contains(before.first().exchange.x))
+                    assertArrayEquals(snapshot, three)
+                } finally { promoted.fill(0) }
+            } finally { snapshot.fill(0) }
+        } finally { two.fill(0); three.fill(0) }
+    }
+
+    @Test fun activeDeletionRequiresExplicitReplacementAndNeverDropsOtherKeys() = withRing { _, initial ->
+        val two = IdentityKeyring.rotate(initial)
+        val three = IdentityKeyring.rotate(two)
+        try {
+            val before = IdentityKeyring.metadata(three).generations
+            val removed = before.first()
+            val replacement = before.last()
+            assertThrows(IllegalArgumentException::class.java) { IdentityKeyring.remove(three, removed, null) }
+            assertThrows(IllegalArgumentException::class.java) { IdentityKeyring.remove(three, removed, removed) }
+            assertThrows(IllegalArgumentException::class.java) { IdentityKeyring.remove(three, before[1], replacement) }
+            assertThrows(IllegalArgumentException::class.java) {
+                IdentityKeyring.remove(initial, IdentityKeyring.metadata(initial).active, null)
+            }
+            val result = IdentityKeyring.remove(three, removed, replacement)
+            try {
+                assertEquals(listOf(replacement, before[1]), IdentityKeyring.metadata(result).generations)
+                val request = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+                assertNull(IdentityKeyring.recover(result, removed.exchangeKid, request))
+                assertNull(IdentityKeyring.advertisement(result, removed.signingKid))
+                for (id in before.drop(1))
+                    assertEquals(IdentityKeyring.recover(three, id.exchangeKid, request),
+                        IdentityKeyring.recover(result, id.exchangeKid, request))
+                val retainedDeletion = IdentityKeyring.remove(result, before[1], null)
+                try { assertEquals(listOf(replacement), IdentityKeyring.metadata(retainedDeletion).generations) }
+                finally { retainedDeletion.fill(0) }
+                assertEquals(before, IdentityKeyring.metadata(three).generations)
+            } finally { result.fill(0) }
+        } finally { two.fill(0); three.fill(0) }
     }
 
     @Test fun duplicateGenerationRejected() = withRing { identity, ring ->

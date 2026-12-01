@@ -177,6 +177,55 @@ internal class AndroidIdentityStore(
             }
         } }
 
+    /** Confirmed promotion, no new keys or backup prerequisite. */
+    fun makeActive(confirmed: Boolean, expected: IdentityState.Ready, selected: PublicIdentity): IdentityState.Ready =
+        changeRing(confirmed, expected) { IdentityKeyring.makeActive(it, selected) }
+
+    /** Confirmed removal; active removal requires an explicit replacement. */
+    fun removeGeneration(confirmed: Boolean, expected: IdentityState.Ready, selected: PublicIdentity,
+                         replacement: PublicIdentity?): IdentityState.Ready =
+        changeRing(confirmed, expected) { IdentityKeyring.remove(it, selected, replacement) }
+
+    private fun changeRing(confirmed: Boolean, expected: IdentityState.Ready,
+                           change: (ByteArray) -> ByteArray): IdentityState.Ready =
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
+            check(confirmed)
+            safe {
+                withRecord { payload, ring, key ->
+                    check(ring && publicState(payload, true, key) == expected)
+                    val next = change(payload)
+                    try { persist(next, true, key, publicState(next, true, key)) }
+                    finally { next.fill(0) }
+                }
+            }
+        } }
+
+    /** Explicit whole-identity deletion, including an unavailable identity.
+     * Never delete settings or unknown files. A checked tombstone prevents
+     * protocol use before the irreversible Keystore deletion. An interruption
+     * leaves an unavailable namespace until explicitly retried, not auto-repair.
+     */
+    fun deleteIdentity(confirmed: Boolean, expected: IdentityState): IdentityState =
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
+            check(confirmed)
+            safe {
+                check(unlocked() && expected != IdentityState.Uninitialized && state() == expected)
+                val known = setOf("initialized", "initialized.bak", "initialized.new",
+                    "identity.enc", "identity.enc.bak", "identity.enc.new")
+                if (!directory.exists()) check(directory.mkdir())
+                check(directory.list()?.all { it in known } == true)
+                write(marker, DELETING)
+                check(read(marker, DELETING.size).contentEquals(DELETING))
+                keyStore().deleteEntry(alias)
+                check(!keyStore().containsAlias(alias))
+                record.delete()
+                check(directory.list()?.none { it.startsWith("identity.enc") } == true)
+                marker.delete()
+                check(directory.delete() && empty())
+                IdentityState.Uninitialized
+            }
+        } }
+
     /** Internal serialized mutation boundary, also used by debug-only reset.
      * Never exposes plaintext; the release source set has no reset implementation.
      */
@@ -208,6 +257,35 @@ internal class AndroidIdentityStore(
                 try {
                     reserve()
                     persistReserved(payload, ring)
+                } finally { payload.fill(0) }
+            }
+        } }
+
+    /** Authenticate all archive generations before touching the target. An
+     * existing readable identity is replaced using its existing wrapping key
+     * and a single authenticated AtomicFile record; no delete-before-import.
+     * An unavailable store requires a separate explicit deletion operation.
+     */
+    fun importBackup(confirmed: Boolean, expected: IdentityState, envelope: ByteArray,
+                     credential: ByteArray): IdentityState.Ready =
+        RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
+            check(confirmed)
+            safe {
+                check(unlocked() && expected != IdentityState.Unavailable && state() == expected)
+                val snapshot = envelope.copyOf()
+                val ring = IdentityBackup.isKeyringEnvelope(snapshot)
+                val payload = if (ring) IdentityBackup.openKeyring(snapshot, credential)
+                    else IdentityBackup.open(snapshot, credential)
+                try {
+                    if (expected == IdentityState.Uninitialized) {
+                        reserve()
+                        persistReserved(payload, ring)
+                    } else {
+                        withRecord { current, currentRing, key ->
+                            check(publicState(current, currentRing, key) == expected)
+                            persist(payload, ring, key, publicState(payload, ring, key))
+                        }
+                    }
                 } finally { payload.fill(0) }
             }
         } }
@@ -366,6 +444,7 @@ internal class AndroidIdentityStore(
         val lock = Any()
         val MAGIC_V1 = byteArrayOf(0x54, 0x4b, 0x49, 1)
         val MAGIC_V2 = byteArrayOf(0x54, 0x4b, 0x49, 2)
+        val DELETING = byteArrayOf(0x54, 0x4b, 0x44, 1)
         const val IV_SIZE = 12
         const val TAG_SIZE = 16
         const val OVERHEAD = 4 + IV_SIZE + TAG_SIZE

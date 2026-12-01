@@ -43,8 +43,9 @@ object Es512 {
     }
 }
 
-/** Active public keys form the payload. An optional retained signer signs
- * the same active payload for explicit legacy-signing-key requests only.
+/** Default payload contains only active public keys. A targeted legacy
+ * advertisement also includes the requested retained public verification key.
+ * Both signers authenticate the entire payload; only active exchange keys appear.
  */
 object Advertisement {
     fun create(signing: KeyPair, exchange: List<PublicJwk>): String =
@@ -56,7 +57,8 @@ object Advertisement {
         require(public !in exchange) { "Signing and exchange keys must differ" }
         val retainedPublic = retainedSigner?.let { PublicJwk.fromJava(it.public as ECPublicKey) }
         require(retainedPublic == null || (retainedPublic != public && retainedPublic !in exchange))
-        val keys = (listOf(public.signingJson()) + exchange.map { it.exchangeJson() }).joinToString(",")
+        val keys = (listOf(public.signingJson()) + listOfNotNull(retainedPublic?.signingJson()) +
+            exchange.map { it.exchangeJson() }).joinToString(",")
         val payload = P521.encode("""{"keys":[$keys]}""".toByteArray(Charsets.UTF_8))
         val protected = P521.encode("""{"alg":"ES512","cty":"jwk-set+json"}""".toByteArray(Charsets.UTF_8))
         val input = "$protected.$payload".toByteArray(Charsets.US_ASCII)

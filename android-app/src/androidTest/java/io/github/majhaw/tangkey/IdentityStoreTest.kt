@@ -196,6 +196,33 @@ class IdentityStoreTest {
         assertEquals(ready, store.state())
     }
 
+    @Test fun productDeletionRequiresConfirmationAndPreservesUnknownFiles() {
+        val ready = store.initialize()
+        val unknown = File(directory, "unexpected")
+        unknown.writeText("preserve")
+        assertThrows(IllegalStateException::class.java) { store.deleteIdentity(false, ready) }
+        assertThrows(IdentityUnavailableException::class.java) { store.deleteIdentity(true, ready) }
+        assertEquals(ready, store.state())
+        assertEquals("preserve", unknown.readText())
+        assertTrue(unknown.delete())
+        assertEquals(IdentityState.Uninitialized, store.deleteIdentity(true, ready))
+        assertFalse(directory.exists())
+        assertFalse(keyStore().containsAlias(alias))
+    }
+
+    @Test fun unavailableIdentityCanBeExplicitlyDeletedWithoutRegeneration() {
+        val ready = store.initialize()
+        val damaged = record.readBytes().also { it[it.lastIndex] = (it.last().toInt() xor 1).toByte() }
+        record.writeBytes(damaged)
+        assertEquals(IdentityState.Unavailable, store.state())
+        assertThrows(IdentityUnavailableException::class.java) { store.deleteIdentity(true, ready) }
+        assertArrayEquals(damaged, record.readBytes())
+        assertEquals(IdentityState.Uninitialized, store.deleteIdentity(true, IdentityState.Unavailable))
+        assertFalse(keyStore().containsAlias(alias))
+        assertFalse(directory.exists())
+        assertEquals(IdentityState.Uninitialized, store.state())
+    }
+
     @Test fun signingAndRecoveryUsePersistedIdentity() {
         val public = store.initialize().identity
         val adv = requireNotNull(store.advertisement(public.signingKid))
