@@ -237,11 +237,12 @@ internal class TangRecoveryService : Service() {
                 }
             }
             val budget = RecoveryBudget(concurrency = 1)
+            val advertisementBudget = RecoveryBudget(concurrency = 1)
             var listener: BoundWifiListener? = null
             val controller = ListenerLifecycle(policy) { binding, port ->
                 BoundWifiListener.open(policy, binding, port, keys, budget, { code ->
                     if (code != 0) nativeCode.set(code)
-                }, RecoveryActivity::requestFinished) {
+                }, RecoveryActivity::requestFinished, advertisementBudget = advertisementBudget) {
                     !stopRequested.get() && identityHealthy.get()
                 }.also { listener = it }
             }

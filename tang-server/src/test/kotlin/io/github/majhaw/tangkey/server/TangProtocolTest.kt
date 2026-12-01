@@ -14,11 +14,17 @@ class TangProtocolTest {
     private val kid = key.thumbprint()
     private val unknown = "A".repeat(43).let { if (it == kid) "B".repeat(43) else it }
     private var calls = 0
+    private var advertisementCalls = 0
+    private var duringAdvertisement: () -> Unit = {}
     private var generation = 1L
     private var allowed = true
     private var duringRecovery: () -> Unit = {}
     private val keys = object : TangKeyOperations {
-        override fun advertisement(signingKid: String?) = if (signingKid == null || signingKid == kid) "{}" else null
+        override fun advertisement(signingKid: String?): String? {
+            advertisementCalls++
+            duringAdvertisement()
+            return if (signingKid == null || signingKid == kid) "{}" else null
+        }
         override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? {
             calls++
             duringRecovery()
@@ -121,6 +127,43 @@ class TangProtocolTest {
         time += 1_000_000_000L
         assertEquals(200, run(rec(), protocol).status)
     }
+    @Test fun advertisementBudgetIsIndependentAndRefills() {
+        var time = 0L
+        val protocol = TangProtocol(keys, policy, RecoveryBudget(1, 1) { time },
+            RecoveryBudget(2, 1) { time })
+        // Rejected protocol input never enters the private operation.
+        assertEquals(400, run(get("/adv?x=1"), protocol).status)
+        assertEquals(0, advertisementCalls)
+        assertEquals(200, run(get("/adv"), protocol).status)
+        assertEquals(404, run(get("/adv/$unknown"), protocol).status)
+        val limited = run(get("/adv/$kid"), protocol)
+        assertEquals(429, limited.status)
+        assertEquals(0, limited.body.size)
+        assertEquals(2, advertisementCalls)
+        assertEquals(200, run(rec(), protocol).status)
+        assertEquals(429, run(rec(), protocol).status)
+        time += 1_000_000_000L
+        assertEquals(200, run(get("/adv"), protocol).status)
+        assertEquals(200, run(rec(), protocol).status)
+        assertEquals(3, advertisementCalls)
+        assertEquals(2, calls)
+    }
+
+    @Test fun advertisementConcurrencySlotReleasedAfterFailure() {
+        val protocol = TangProtocol(keys, policy, advertisementBudget = RecoveryBudget(8, 1) { 0L })
+        duringAdvertisement = {
+            assertEquals(429, run(get("/adv"), protocol).status)
+            error("private advertisement detail")
+        }
+        val failed = run(get("/adv"), protocol)
+        assertEquals(503, failed.status)
+        assertEquals(0, failed.body.size)
+        assertEquals(1, advertisementCalls)
+        duringAdvertisement = {}
+        assertEquals(200, run(get("/adv"), protocol).status)
+        assertEquals(2, advertisementCalls)
+    }
+
     @Test fun portRange() {
         assertEquals(9090, TangProtocol.DEFAULT_PORT)
         assertTrue(TangProtocol.validPort(1024))

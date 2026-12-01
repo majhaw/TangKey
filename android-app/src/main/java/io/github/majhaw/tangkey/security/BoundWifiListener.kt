@@ -31,10 +31,11 @@ internal class BoundWifiListener internal constructor(
     private val serviceCurrent: () -> Boolean,
     private val workExecutor: Executor,
     private val onNativeResult: (Int) -> Unit = {},
-    private val onRequestFinished: (Boolean) -> Unit = {}
+    private val onRequestFinished: (Boolean) -> Unit = {},
+    advertisementBudget: RecoveryBudget = RecoveryBudget(concurrency = 1)
 ) : ManagedRecoveryListener {
     override val localAddress: Inet4Address get() = binding.localAddress
-    private val dispatcher = BoundTangDispatcher(policy, binding, keys, budget)
+    private val dispatcher = BoundTangDispatcher(policy, binding, keys, budget, advertisementBudget)
     private val cancelled = AtomicBoolean()
     private val readySignal = CountDownLatch(1)
     private val listening = AtomicBoolean()
@@ -209,10 +210,12 @@ internal class BoundWifiListener internal constructor(
                  keys: TangKeyOperations, budget: RecoveryBudget,
                  onNativeResult: (Int) -> Unit = {},
                  onRequestFinished: (Boolean) -> Unit = {},
+                 advertisementBudget: RecoveryBudget = RecoveryBudget(concurrency = 1),
                  serviceCurrent: () -> Boolean): BoundWifiListener {
             require(port in 1024..65535 && binding.interfaceName != null)
             if (!policy.bindingCurrent(binding)) throw ListenerOpeningRevoked()
-            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers, onNativeResult, onRequestFinished)
+            val listener = BoundWifiListener(policy, binding, port, keys, budget, serviceCurrent, workers,
+                onNativeResult, onRequestFinished, advertisementBudget)
             check(owner.compareAndSet(null, listener)) { "Native listener already owned or closure uncertain" }
             try {
                 listener.io.start()

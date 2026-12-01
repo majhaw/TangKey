@@ -218,3 +218,6 @@ Maintainer reports all three requested Debug checks PASS: in-place update (versi
 
 ### Single-APK physical delivery policy (2026-12-01)
 Following maintainer feedback that managing two APKs per campaign is burdensome, the operating approach is one APK for each physical campaign by default: Debug while indispensable diagnostic tools are required, Release-test for final representative acceptance. Continue automatic qualification of both variants and preserve all applicable security and release gates; an exceptional additional physical variant requires a concrete delta/risk justification. Do not equate skipped physical Release-test checks with PASS, waive them, or require redundant installation. Keep nonproduction signing distinct from production. The maintainer's reported #44 Debug 3/3 PASS and Release-test 2 NOT RUN follow this approach.
+
+
+For subsequent final-candidate client runs use the current helper with mandatory exported TANGKEY_CLEVIS_COMMAND; do not use the historical prompt fallback or home-directory path conventions in prior records. Execute from current directory (python3 ./physical-smoke.py), confirm disposable image test explicitly when used. No new test request or real disk manipulation; retain all 1039 physical evidence.

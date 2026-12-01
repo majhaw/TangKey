@@ -76,16 +76,35 @@ object IdentityMaterial {
         return PublicIdentity(signing, exchange)
     }
 
-    fun advertisement(payload: ByteArray, signingKid: String?): String? {
-        val public = metadata(payload)
-        if (signingKid != null && signingKid != public.signingKid) return null
-        return Advertisement.create(signingKey(payload), listOf(public.exchange))
+    // Each operation owns one bounded snapshot. Validate and operate on the
+    // same bytes, never accept caller-supplied "already validated" metadata.
+    // The repository serializes access; this also prevents later caller
+    // mutations from changing the bytes used after validation.
+    private inline fun <T> withSnapshot(
+        payload: ByteArray, sizes: IntRange, use: (ByteArray) -> T
+    ): T {
+        require(payload.size in sizes) { "Invalid identity length" }
+        val snapshot = payload.copyOf()
+        try { return use(snapshot) } finally { snapshot.fill(0) }
     }
 
+    fun advertisement(payload: ByteArray, signingKid: String?): String? =
+        withSnapshot(payload, SIZE..SIZE) { snapshot ->
+            val public = metadata(snapshot)
+            if (signingKid != null && signingKid != public.signingKid) null
+            else Advertisement.create(signingKeyAt(snapshot, 0, public), listOf(public.exchange))
+        }
+
     /** Internal validated key handle; never expose through repository or UI. */
-    internal fun signingKey(payload: ByteArray): KeyPair {
-        val public = metadata(payload)
-        val scalar = payload.copyOfRange(0, FIELD)
+    internal fun signingKey(payload: ByteArray): KeyPair =
+        withSnapshot(payload, SIZE..SIZE) { snapshot ->
+            signingKeyAt(snapshot, 0, metadata(snapshot))
+        }
+
+    // Private helpers are reachable only after full validation of the owned
+    // snapshot within this object. No persistent validation or key cache.
+    private fun signingKeyAt(payload: ByteArray, offset: Int, public: PublicIdentity): KeyPair {
+        val scalar = payload.copyOfRange(offset, offset + FIELD)
         try {
             val privateKey = KeyFactory.getInstance("EC").generatePrivate(
                 ECPrivateKeySpec(P521.unsigned(scalar), P521.javaParams)
@@ -94,12 +113,38 @@ object IdentityMaterial {
         } finally { scalar.fill(0) }
     }
 
-    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? {
-        val public = metadata(payload)
-        if (exchangeKid != public.exchangeKid) return null
-        val scalar = payload.copyOfRange(PAIR, PAIR + FIELD)
-        try {
-            return OpenSslEcmrCandidate.recover(scalar, request)
-        } finally { scalar.fill(0) }
+    private fun recoverAt(payload: ByteArray, offset: Int, request: PublicJwk): PublicJwk {
+        val scalar = payload.copyOfRange(offset + PAIR, offset + PAIR + FIELD)
+        try { return OpenSslEcmrCandidate.recover(scalar, request) }
+        finally { scalar.fill(0) }
     }
+
+    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? =
+        withSnapshot(payload, SIZE..SIZE) { snapshot ->
+            val public = metadata(snapshot)
+            if (exchangeKid != public.exchangeKid) null else recoverAt(snapshot, 0, request)
+        }
+
+    // These entrypoints validate every generation and cross-generation key
+    // uniqueness before lookup, including unknown kids and retained keys.
+    // The private operation helpers cannot be invoked by the repository.
+    internal fun keyringAdvertisement(payload: ByteArray, signingKid: String?): String? =
+        withSnapshot(payload, IdentityKeyring.MIN_SIZE..IdentityKeyring.MAX_SIZE) { snapshot ->
+            val public = IdentityKeyring.metadata(snapshot)
+            val index = if (signingKid == null) 0 else
+                public.generations.indexOfFirst { it.signingKid == signingKid }
+            if (index < 0) return@withSnapshot null
+            val signer = signingKeyAt(snapshot, IdentityKeyring.HEADER, public.active)
+            if (index == 0) Advertisement.create(signer, listOf(public.active.exchange))
+            else Advertisement.create(signer, listOf(public.active.exchange),
+                signingKeyAt(snapshot, IdentityKeyring.HEADER + index * SIZE, public.generations[index]))
+        }
+
+    internal fun keyringRecover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? =
+        withSnapshot(payload, IdentityKeyring.MIN_SIZE..IdentityKeyring.MAX_SIZE) { snapshot ->
+            val public = IdentityKeyring.metadata(snapshot)
+            val index = public.generations.indexOfFirst { it.exchangeKid == exchangeKid }
+            if (index < 0) null
+            else recoverAt(snapshot, IdentityKeyring.HEADER + index * SIZE, request)
+        }
 }

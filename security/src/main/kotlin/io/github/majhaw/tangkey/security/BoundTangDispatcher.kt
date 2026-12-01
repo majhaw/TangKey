@@ -11,7 +11,7 @@ import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * One listener capability, shared budget, and socket-specific protocol sessions.
+ * One listener capability, shared route budgets, and socket-specific protocol sessions.
  * The caller must supply actual endpoints and a trusted live ingress verifier
  * from the transport. Address equality alone cannot prove the ingress interface.
  * No socket is opened here. Missing ingress evidence denies every request.
@@ -20,7 +20,8 @@ class BoundTangDispatcher(
     private val policy: ListenerAuthorization,
     private val binding: RecoveryBinding,
     private val keys: TangKeyOperations,
-    private val budget: RecoveryBudget
+    private val budget: RecoveryBudget,
+    private val advertisementBudget: RecoveryBudget = RecoveryBudget()
 ) {
     fun openSession(
         local: InetAddress,
@@ -43,7 +44,7 @@ class BoundTangDispatcher(
             override fun isCurrent(peerAddress: InetAddress, permit: Long): Boolean =
                 peerAddress == peer && current() && bound.isCurrent(peerAddress, permit)
         }
-        return Session(peer, current, TangProtocol(keys, guarded, budget))
+        return Session(peer, current, TangProtocol(keys, guarded, budget, advertisementBudget))
     }
 
     class Session internal constructor(

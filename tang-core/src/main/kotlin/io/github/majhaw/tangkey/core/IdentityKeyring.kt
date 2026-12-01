@@ -18,7 +18,7 @@ class KeyringMetadata internal constructor(generations: List<PublicIdentity>) {
  */
 object IdentityKeyring {
     private val MAGIC = byteArrayOf(0x54, 0x4b, 0x52, 1)
-    private const val HEADER = 5
+    internal const val HEADER = 5
     const val MAX_GENERATIONS = 4
     const val MIN_SIZE = HEADER + IdentityMaterial.SIZE
     const val MAX_SIZE = HEADER + MAX_GENERATIONS * IdentityMaterial.SIZE
@@ -102,24 +102,10 @@ object IdentityKeyring {
     /** SHA-256 kid subset consistent with the existing protocol route.
      * Hidden signing keys sign the current advertised keys, not old exchange keys.
      */
-    fun advertisement(payload: ByteArray, signingKid: String?): String? {
-        val public = metadata(payload)
-        val index = if (signingKid == null) 0 else public.generations.indexOfFirst { it.signingKid == signingKid }
-        if (index < 0) return null
-        return withGeneration(payload, 0) { active ->
-            val signer = IdentityMaterial.signingKey(active)
-            if (index == 0) Advertisement.create(signer, listOf(public.active.exchange))
-            else withGeneration(payload, index) { retained ->
-                Advertisement.create(signer, listOf(public.active.exchange), IdentityMaterial.signingKey(retained))
-            }
-        }
-    }
+    fun advertisement(payload: ByteArray, signingKid: String?): String? =
+        IdentityMaterial.keyringAdvertisement(payload, signingKid)
 
     /** Route only exact exchange-role thumbprints, including retained generations. */
-    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? {
-        val public = metadata(payload)
-        val index = public.generations.indexOfFirst { it.exchangeKid == exchangeKid }
-        if (index < 0) return null
-        return withGeneration(payload, index) { IdentityMaterial.recover(it, exchangeKid, request) }
-    }
+    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? =
+        IdentityMaterial.keyringRecover(payload, exchangeKid, request)
 }

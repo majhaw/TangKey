@@ -152,6 +152,29 @@ class IdentityKeyringTest {
         } finally { variants.forEach { it.fill(0) } }
     }
 
+    @Test fun protocolOperationsValidateEveryGenerationBeforeRouting() = withRing { _, ring ->
+        val two = IdentityKeyring.rotate(ring)
+        try {
+            val m = IdentityKeyring.metadata(two)
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            for (offset in listOf(5, 5 + 198, 5 + IdentityMaterial.SIZE, 5 + IdentityMaterial.SIZE + 198)) {
+                val damaged = two.copyOf().also { it.fill(0, offset, offset + 66) }
+                val before = damaged.copyOf()
+                try {
+                    for (kid in listOf(null, m.active.signingKid, m.retained.single().signingKid, "unknown"))
+                        assertThrows(IllegalArgumentException::class.java) {
+                            IdentityKeyring.advertisement(damaged, kid)
+                        }
+                    for (kid in listOf(m.active.exchangeKid, m.retained.single().exchangeKid, "unknown"))
+                        assertThrows(IllegalArgumentException::class.java) {
+                            IdentityKeyring.recover(damaged, kid, peer)
+                        }
+                    assertArrayEquals(before, damaged)
+                } finally { damaged.fill(0); before.fill(0) }
+            }
+        } finally { two.fill(0) }
+    }
+
     @Test fun duplicateGenerationRejected() = withRing { identity, ring ->
         val duplicate = ring + identity
         duplicate[4] = 2

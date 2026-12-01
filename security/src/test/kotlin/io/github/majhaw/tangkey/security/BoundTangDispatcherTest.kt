@@ -22,20 +22,25 @@ class BoundTangDispatcherTest {
     private val policy = RecoveryAuthorization({ 100L }, { network })
     private var ingress = true
     private var calls = 0
+    private var advertisementCalls = 0
     private var duringRecovery: () -> Unit = {}
     private val key = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
     private val keys = object : TangKeyOperations {
-        override fun advertisement(signingKid: String?) = "{}"
+        override fun advertisement(signingKid: String?): String {
+            advertisementCalls++
+            return "{}"
+        }
         override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk {
             calls++
             duringRecovery()
             return request
         }
     }
-    private fun dispatcher(budget: RecoveryBudget = RecoveryBudget()) : BoundTangDispatcher {
+    private fun dispatcher(budget: RecoveryBudget = RecoveryBudget(),
+                           advertisementBudget: RecoveryBudget = RecoveryBudget()) : BoundTangDispatcher {
         policy.configure(TrustConfiguration(setOf(profile), setOf(peer, other)))
         policy.selectMode(RecoveryMode.AUTOMATIC)
-        return BoundTangDispatcher(policy, requireNotNull(policy.openBinding()), keys, budget)
+        return BoundTangDispatcher(policy, requireNotNull(policy.openBinding()), keys, budget, advertisementBudget)
     }
     private fun session(dispatcher: BoundTangDispatcher, address: InetAddress = peer) =
         requireNotNull(dispatcher.openSession(local, address) { ingress })
@@ -114,6 +119,28 @@ class BoundTangDispatcherTest {
         assertTrue(requireNotNull(guard)())
         policy.stop()
         assertFalse(requireNotNull(guard)())
+    }
+
+    @Test fun advertisementBudgetSharedAcrossPeersSessionsAndNewBinding() {
+        var time = 0L
+        val advertisementBudget = RecoveryBudget(1, 1) { time }
+        val recoveryBudget = RecoveryBudget(1, 1) { time }
+        val d = dispatcher(recoveryBudget, advertisementBudget)
+        assertEquals(200, result(session(d), get()))
+        assertEquals(429, result(session(d, other), get(other)))
+        assertEquals(1, advertisementCalls)
+        assertEquals(200, result(session(d, other), rec(other)))
+        assertEquals(1, calls)
+        // The owning service can construct a new listener after rebind; the
+        // injected budgets, not the socket or dispatcher, own the window.
+        val rebound = dispatcher(recoveryBudget, advertisementBudget)
+        assertEquals(429, result(session(rebound), get()))
+        assertEquals(429, result(session(rebound), rec()))
+        time += 1_000_000_000L
+        assertEquals(200, result(session(rebound), get()))
+        assertEquals(200, result(session(rebound), rec()))
+        assertEquals(2, advertisementCalls)
+        assertEquals(2, calls)
     }
 
     @Test fun budgetIsSharedAcrossSocketSessions() {
