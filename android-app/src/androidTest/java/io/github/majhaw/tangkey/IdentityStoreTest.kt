@@ -29,6 +29,7 @@ class IdentityStoreTest {
     @After fun cleanup() {
         keyStore().deleteEntry(alias)
         directory.deleteRecursively()
+        android.util.AtomicFile(store.historyFile).delete()
     }
 
     @Test fun rejectDeviceProtectedContext() {
@@ -249,6 +250,64 @@ class IdentityStoreTest {
         assertEquals(IdentityState.Uninitialized, store.deleteIdentity(true, IdentityState.Unavailable))
         assertFalse(keyStore().containsAlias(alias))
         assertFalse(directory.exists())
+    }
+
+    @Test fun firstUseConcurrentCallsReuseIdentity() {
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.FRESH, store.startupState())
+        assertFalse(directory.exists())
+        assertFalse(store.historyFile.exists())
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val a = pool.submit<IdentityState> { store.initializeFirstUse() }
+            val b = pool.submit<IdentityState> { store.initializeFirstUse() }
+            val first = a.get(60, java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(first is IdentityState.Ready)
+            assertEquals(first, b.get(60, java.util.concurrent.TimeUnit.SECONDS))
+            val raw = record.readBytes()
+            assertEquals(first, store.initializeFirstUse())
+            assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.READY, store.startupState())
+            assertArrayEquals(raw, record.readBytes())
+        } finally { pool.shutdownNow() }
+    }
+
+    @Test fun explicitDeletionSurvivesReopenWithoutAutomaticRecreation() {
+        val ready = store.initialize()
+        assertEquals(IdentityState.Uninitialized, store.deleteIdentity(true, ready))
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.DELETED, store.startupState())
+        assertEquals(IdentityState.Uninitialized, store.initializeFirstUse())
+        assertFalse(keyStore().containsAlias(alias))
+        assertFalse(directory.exists())
+        assertTrue(store.historyFile.exists())
+        assertNotEquals(ready.identity, store.initialize().identity)
+    }
+
+    @Test fun missingRecordAndAliasAfterKnownInitializationFailClosed() {
+        store.initialize()
+        keyStore().deleteEntry(alias)
+        assertTrue(directory.deleteRecursively())
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.UNAVAILABLE, store.startupState())
+        assertEquals(IdentityState.Unavailable, store.initializeFirstUse())
+        assertThrows(IdentityUnavailableException::class.java) { store.initialize() }
+        assertFalse(directory.exists())
+    }
+
+    @Test fun legacyIdentityRegisteredWithoutChangingRecordOrKey() {
+        val ready = store.initialize()
+        val raw = record.readBytes()
+        android.util.AtomicFile(store.historyFile).delete()
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.READY, store.startupState())
+        assertEquals(ready, store.state())
+        assertArrayEquals(raw, record.readBytes())
+        assertTrue(store.historyFile.exists())
+        assertTrue(keyStore().containsAlias(alias))
+    }
+
+    @Test fun corruptLifecycleHistoryNeverTriggersAutomaticInitialization() {
+        store.historyFile.writeBytes(byteArrayOf(1, 2, 3))
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.UNAVAILABLE, store.startupState())
+        assertEquals(IdentityState.Unavailable, store.initializeFirstUse())
+        assertFalse(directory.exists())
+        assertFalse(keyStore().containsAlias(alias))
     }
 
     @Test fun signingAndRecoveryUsePersistedIdentity() {

@@ -31,6 +31,9 @@ sealed interface IdentityState {
     ) : IdentityState
 }
 
+/** Only FRESH permits automatic first-use provisioning. */
+internal enum class IdentityStartup { FRESH, DELETED, READY, UNAVAILABLE }
+
 enum class IdentityFailure { STORAGE, STALE, CAPACITY, UNAVAILABLE, ARCHIVE_FORMAT, ARCHIVE_AUTHENTICATION, CREDENTIAL_FORMAT, EXPIRED }
 
 class IdentityUnavailableException(val reason: IdentityFailure = IdentityFailure.STORAGE) :
@@ -53,6 +56,9 @@ internal class AndroidIdentityStore(
         }
     }
     internal val directory = File(app.noBackupFilesDir, "tangkey-identity-$namespace")
+    // Nonsecret lifecycle history survives intentional deletion. No backup status.
+    internal val historyFile = File(app.noBackupFilesDir, "tangkey-identity-$namespace.history")
+    private val history = AtomicFile(historyFile)
     private val marker = AtomicFile(File(directory, "initialized"))
     private val record = AtomicFile(File(directory, "identity.enc"))
     internal val alias = "io.github.majhaw.tangkey.identity.v1.$namespace"
@@ -64,6 +70,54 @@ internal class AndroidIdentityStore(
     private fun existingKey(): SecretKey = keyStore().getKey(alias, null) as? SecretKey
         ?: throw IdentityUnavailableException()
     private fun empty(): Boolean = !directory.exists() && !keyStore().containsAlias(alias)
+
+    private enum class History { NONE, USED, DELETED }
+
+    private fun historyState(): History {
+        if (!historyFile.exists() && !File(historyFile.path + ".bak").exists() &&
+            !File(historyFile.path + ".new").exists()) return History.NONE
+        val bytes = read(history, HISTORY_USED.size)
+        return when {
+            bytes.contentEquals(HISTORY_USED) -> History.USED
+            bytes.contentEquals(HISTORY_DELETED) -> History.DELETED
+            else -> throw IdentityUnavailableException()
+        }
+    }
+
+    private fun saveHistory(value: ByteArray) {
+        write(history, value)
+        check(read(history, value.size).contentEquals(value))
+    }
+
+    /** Foreground launch check. Register existing RC1 evidence without rewriting
+     * the authenticated key record or alias. Never generate from a read.
+     */
+    fun startupState(): IdentityStartup = synchronized(lock) {
+        try {
+            if (!unlocked()) return@synchronized IdentityStartup.UNAVAILABLE
+            val previous = historyState()
+            if (previous == History.NONE && !empty()) saveHistory(HISTORY_USED)
+            when (state()) {
+                is IdentityState.Ready -> IdentityStartup.READY
+                IdentityState.Unavailable -> IdentityStartup.UNAVAILABLE
+                IdentityState.Uninitialized -> if (historyState() == History.DELETED)
+                    IdentityStartup.DELETED else IdentityStartup.FRESH
+            }
+        } catch (_: Exception) { IdentityStartup.UNAVAILABLE }
+        catch (_: LinkageError) { IdentityStartup.UNAVAILABLE }
+    }
+
+    /** Initial setup chooses continue rather than import. Concurrent calls reuse
+     * the winner. Never generate for a deleted or damaged store.
+     */
+    fun initializeFirstUse(): IdentityState = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
+        when (startupState()) {
+            IdentityStartup.FRESH -> initialize()
+            IdentityStartup.READY -> state()
+            IdentityStartup.DELETED -> IdentityState.Uninitialized
+            IdentityStartup.UNAVAILABLE -> IdentityState.Unavailable
+        }
+    } }
 
     @Suppress("DEPRECATION")
     private fun hardwareBacked(key: SecretKey): Boolean {
@@ -82,7 +136,10 @@ internal class AndroidIdentityStore(
     fun state(): IdentityState = synchronized(lock) {
         try {
             if (!unlocked()) IdentityState.Unavailable
-            else if (empty()) IdentityState.Uninitialized
+            else if (empty()) {
+                if (historyState() == History.USED) IdentityState.Unavailable
+                else IdentityState.Uninitialized
+            }
             // publicState itself validates every pair and wrapping key.
             else withAuthenticatedRecord(::publicState)
         } catch (_: Exception) { IdentityState.Unavailable }
@@ -91,7 +148,7 @@ internal class AndroidIdentityStore(
     /** Explicit provisioning, always V1; interrupted attempts leave evidence. */
     fun initialize(): IdentityState.Ready = RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
         safe {
-            check(unlocked() && empty())
+            check(unlocked() && state() == IdentityState.Uninitialized)
             reserve()
             val payload = IdentityMaterial.generate()
             try { persistReserved(payload, false) } finally { payload.fill(0) }
@@ -228,6 +285,8 @@ internal class AndroidIdentityStore(
                     "identity.enc", "identity.enc.bak", "identity.enc.new")
                 if (!directory.exists()) check(directory.mkdir())
                 check(directory.list()?.all { it in known } == true)
+                // Interrupted deletion must not be mistaken for first use.
+                saveHistory(HISTORY_USED)
                 write(marker, DELETING)
                 check(read(marker, DELETING.size).contentEquals(DELETING))
                 keyStore().deleteEntry(alias)
@@ -236,6 +295,8 @@ internal class AndroidIdentityStore(
                 check(directory.list()?.none { it.startsWith("identity.enc") } == true)
                 marker.delete()
                 check(directory.delete() && empty())
+                saveHistory(HISTORY_DELETED)
+                check(state() == IdentityState.Uninitialized)
                 IdentityState.Uninitialized
             }
         } }
@@ -264,7 +325,7 @@ internal class AndroidIdentityStore(
         RecoveryServiceInterlock.mutate(namespace) { synchronized(lock) {
             check(confirmed)
             safe {
-                check(unlocked() && empty())
+                check(unlocked() && state() == IdentityState.Uninitialized)
                 val ring = IdentityBackup.isKeyringEnvelope(envelope)
                 val payload = if (ring) IdentityBackup.openKeyring(envelope, credential)
                     else IdentityBackup.open(envelope, credential)
@@ -308,6 +369,8 @@ internal class AndroidIdentityStore(
 
     private fun reserve() {
         check(unlocked() && empty())
+        check(historyState() != History.USED)
+        saveHistory(HISTORY_USED)
         check(directory.mkdir())
         write(marker, MAGIC_V1)
         check(read(marker, MAGIC_V1.size).contentEquals(MAGIC_V1))
@@ -403,6 +466,7 @@ internal class AndroidIdentityStore(
      * requests. An authenticated record alone is not a valid identity. */
     private fun <T> withAuthenticatedRecord(action: (ByteArray, Boolean, SecretKey) -> T): T {
         check(unlocked())
+        check(historyState() != History.DELETED)
         check(read(marker, MAGIC_V1.size).contentEquals(MAGIC_V1))
         val key = existingKey()
         val blob = readBoundedRecord()
@@ -462,6 +526,8 @@ internal class AndroidIdentityStore(
         val MAGIC_V1 = byteArrayOf(0x54, 0x4b, 0x49, 1)
         val MAGIC_V2 = byteArrayOf(0x54, 0x4b, 0x49, 2)
         val DELETING = byteArrayOf(0x54, 0x4b, 0x44, 1)
+        val HISTORY_USED = byteArrayOf(0x54, 0x4b, 0x48, 1)
+        val HISTORY_DELETED = byteArrayOf(0x54, 0x4b, 0x48, 2)
         const val IV_SIZE = 12
         const val TAG_SIZE = 16
         const val OVERHEAD = 4 + IV_SIZE + TAG_SIZE

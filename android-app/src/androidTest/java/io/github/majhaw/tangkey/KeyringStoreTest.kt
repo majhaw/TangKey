@@ -32,6 +32,7 @@ class KeyringStoreTest {
         for (name in listOf(sourceName, targetName)) {
             ks.deleteEntry("io.github.majhaw.tangkey.identity.v1.$name")
             File(app.noBackupFilesDir, "tangkey-identity-$name").deleteRecursively()
+            android.util.AtomicFile(AndroidIdentityStore(app, name).historyFile).delete()
         }
     }
 
@@ -362,6 +363,19 @@ class KeyringStoreTest {
                 assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
                 assertEquals(rotated, target.state())
             }
+        }
+    }
+
+    @Test fun firstUseImportPrecedesAutomaticGeneration() {
+        val initial = source.initialize()
+        val archived = source.rotateConfirmed(true, initial)
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.FRESH, target.startupState())
+        source.exportBackup(true, archived).use { backup ->
+            val restored = target.importBackup(true, IdentityState.Uninitialized, backup.envelope, backup.credential)
+            assertEquals(archived.identity, restored.identity)
+            assertEquals(archived.retained, restored.retained)
+            assertEquals(restored, target.initializeFirstUse())
+            assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.READY, target.startupState())
         }
     }
 

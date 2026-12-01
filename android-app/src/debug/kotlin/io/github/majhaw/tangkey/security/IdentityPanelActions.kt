@@ -5,7 +5,7 @@ import android.content.Context
 
 /**
  * Debug UI boundary: only public identity metadata, no recovery operations,
- * no automatic initialization, no destructive repair.
+ * no automatic initialization during reads, no destructive repair.
  * Execute off the main thread.
  */
 internal class IdentityPanelActions(
@@ -38,6 +38,13 @@ internal class IdentityPanelActions(
     }
 
     companion object {
+        fun startup(context: Context): IdentityStartup = AndroidIdentityStore(context.applicationContext).startupState()
+
+        fun continueFirstUse(context: Context): IdentityState = try {
+            AndroidIdentityStore(context.applicationContext).initializeFirstUse()
+        } catch (_: Exception) { IdentityState.Unavailable }
+        catch (_: LinkageError) { IdentityState.Unavailable }
+
         fun forContext(context: Context): IdentityPanelActions {
             val app = context.applicationContext
             return IdentityPanelActions(
