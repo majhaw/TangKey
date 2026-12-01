@@ -68,11 +68,18 @@ object IdentityMaterial {
 
     fun metadata(payload: ByteArray): PublicIdentity {
         require(payload.size == SIZE) { "Invalid identity length" }
-        val signing = publicAt(payload, 0)
-        val exchange = publicAt(payload, PAIR)
+        return metadataAt(payload, 0)
+    }
+
+    /** Validate both pairs at a bounded generation offset without copying the
+     * entire private generation. No validated handle or private bytes escape. */
+    internal fun metadataAt(payload: ByteArray, offset: Int): PublicIdentity {
+        require(offset >= 0 && offset <= payload.size - SIZE) { "Invalid generation offset" }
+        val signing = publicAt(payload, offset)
+        val exchange = publicAt(payload, offset + PAIR)
         require(signing != exchange) { "Key roles must differ" }
-        checkPair(payload, 0, signing)
-        checkPair(payload, PAIR, exchange)
+        checkPair(payload, offset, signing)
+        checkPair(payload, offset + PAIR, exchange)
         return PublicIdentity(signing, exchange)
     }
 
@@ -88,9 +95,13 @@ object IdentityMaterial {
         try { return use(snapshot) } finally { snapshot.fill(0) }
     }
 
-    fun advertisement(payload: ByteArray, signingKid: String?): String? =
+    /** If supplied, expected generations are compared with the freshly
+     * validated snapshot before any lookup or protocol signing. */
+    fun advertisement(payload: ByteArray, signingKid: String?,
+                      expectedGenerations: List<PublicIdentity>? = null): String? =
         withSnapshot(payload, SIZE..SIZE) { snapshot ->
             val public = metadata(snapshot)
+            checkExpected(listOf(public), expectedGenerations)
             if (signingKid != null && signingKid != public.signingKid) null
             else Advertisement.create(signingKeyAt(snapshot, 0, public), listOf(public.exchange))
         }
@@ -119,18 +130,26 @@ object IdentityMaterial {
         finally { scalar.fill(0) }
     }
 
-    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? =
+    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk,
+                expectedGenerations: List<PublicIdentity>? = null): PublicJwk? =
         withSnapshot(payload, SIZE..SIZE) { snapshot ->
             val public = metadata(snapshot)
+            checkExpected(listOf(public), expectedGenerations)
             if (exchangeKid != public.exchangeKid) null else recoverAt(snapshot, 0, request)
         }
 
     // These entrypoints validate every generation and cross-generation key
     // uniqueness before lookup, including unknown kids and retained keys.
     // The private operation helpers cannot be invoked by the repository.
-    internal fun keyringAdvertisement(payload: ByteArray, signingKid: String?): String? =
+    private fun checkExpected(actual: List<PublicIdentity>, expected: List<PublicIdentity>?) {
+        require(expected == null || actual == expected) { "Identity changed" }
+    }
+
+    internal fun keyringAdvertisement(payload: ByteArray, signingKid: String?,
+                                      expectedGenerations: List<PublicIdentity>?): String? =
         withSnapshot(payload, IdentityKeyring.MIN_SIZE..IdentityKeyring.MAX_SIZE) { snapshot ->
             val public = IdentityKeyring.metadata(snapshot)
+            checkExpected(public.generations, expectedGenerations)
             val index = if (signingKid == null) 0 else
                 public.generations.indexOfFirst { it.signingKid == signingKid }
             if (index < 0) return@withSnapshot null
@@ -140,9 +159,11 @@ object IdentityMaterial {
                 signingKeyAt(snapshot, IdentityKeyring.HEADER + index * SIZE, public.generations[index]))
         }
 
-    internal fun keyringRecover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? =
+    internal fun keyringRecover(payload: ByteArray, exchangeKid: String, request: PublicJwk,
+                               expectedGenerations: List<PublicIdentity>?): PublicJwk? =
         withSnapshot(payload, IdentityKeyring.MIN_SIZE..IdentityKeyring.MAX_SIZE) { snapshot ->
             val public = IdentityKeyring.metadata(snapshot)
+            checkExpected(public.generations, expectedGenerations)
             val index = public.generations.indexOfFirst { it.exchangeKid == exchangeKid }
             if (index < 0) null
             else recoverAt(snapshot, IdentityKeyring.HEADER + index * SIZE, request)

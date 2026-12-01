@@ -31,16 +31,10 @@ object IdentityKeyring {
         return count
     }
 
-    private inline fun <T> withGeneration(payload: ByteArray, index: Int, use: (ByteArray) -> T): T {
-        val start = HEADER + index * IdentityMaterial.SIZE
-        val generation = payload.copyOfRange(start, start + IdentityMaterial.SIZE)
-        try { return use(generation) } finally { generation.fill(0) }
-    }
-
     fun metadata(payload: ByteArray): KeyringMetadata {
         val count = count(payload)
         val identities = (0 until count).map { index ->
-            withGeneration(payload, index, IdentityMaterial::metadata)
+            IdentityMaterial.metadataAt(payload, HEADER + index * IdentityMaterial.SIZE)
         }
         val kids = identities.flatMap { listOf(it.signingKid, it.exchangeKid) }
         require(kids.distinct().size == kids.size) { "Duplicate key across generations" }
@@ -102,10 +96,12 @@ object IdentityKeyring {
     /** SHA-256 kid subset consistent with the existing protocol route.
      * Hidden signing keys sign the current advertised keys, not old exchange keys.
      */
-    fun advertisement(payload: ByteArray, signingKid: String?): String? =
-        IdentityMaterial.keyringAdvertisement(payload, signingKid)
+    fun advertisement(payload: ByteArray, signingKid: String?,
+                      expectedGenerations: List<PublicIdentity>? = null): String? =
+        IdentityMaterial.keyringAdvertisement(payload, signingKid, expectedGenerations)
 
     /** Route only exact exchange-role thumbprints, including retained generations. */
-    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? =
-        IdentityMaterial.keyringRecover(payload, exchangeKid, request)
+    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk,
+                expectedGenerations: List<PublicIdentity>? = null): PublicJwk? =
+        IdentityMaterial.keyringRecover(payload, exchangeKid, request, expectedGenerations)
 }

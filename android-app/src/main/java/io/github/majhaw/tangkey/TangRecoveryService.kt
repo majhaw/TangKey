@@ -219,22 +219,13 @@ internal class TangRecoveryService : Service() {
                 policy = wifiPolicy
             }
             val keys = object : TangKeyOperations {
-                private fun checkIdentity() {
-                    if (store.state() != initial) {
-                        identityHealthy.set(false)
-                        throw IdentityUnavailableException()
-                    }
-                }
-                override fun advertisement(signingKid: String?): String? {
-                    checkIdentity()
-                    return try { store.advertisement(signingKid) }
+                override fun advertisement(signingKid: String?): String? =
+                    try { store.advertisementFor(initial, signingKid) }
                     catch (e: Exception) { identityHealthy.set(false); throw e }
-                }
-                override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? {
-                    checkIdentity()
-                    return try { store.recover(exchangeKid, request) }
+
+                override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? =
+                    try { store.recoverFor(initial, exchangeKid, request) }
                     catch (e: Exception) { identityHealthy.set(false); throw e }
-                }
             }
             val budget = RecoveryBudget(concurrency = 1)
             val advertisementBudget = RecoveryBudget(concurrency = 1)

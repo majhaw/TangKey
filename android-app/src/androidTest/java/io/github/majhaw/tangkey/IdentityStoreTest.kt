@@ -172,6 +172,30 @@ class IdentityStoreTest {
         assertEquals(IdentityState.Unavailable, store.state())
     }
 
+    @Test fun serviceOperationsRequireExactStartupSnapshotAndWrappingBacking() {
+        val ready = store.initialize()
+        val before = record.readBytes()
+        val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+        assertNotNull(store.advertisementFor(ready, ready.identity.signingKid))
+        assertEquals(store.recover(ready.identity.exchangeKid, peer),
+            store.recoverFor(ready, ready.identity.exchangeKid, peer))
+        assertNull(store.advertisementFor(ready, "unknown"))
+        assertNull(store.recoverFor(ready, "unknown", peer))
+        val mismatches = listOf(ready.copy(hardwareBacked = !ready.hardwareBacked),
+            ready.copy(retained = listOf(ready.identity)),
+            ready.copy(identity = io.github.majhaw.tangkey.core.PublicIdentity(peer, ready.identity.exchange)))
+        for (mismatch in mismatches) {
+            assertThrows(IdentityUnavailableException::class.java) { store.advertisementFor(mismatch, null) }
+            assertThrows(IdentityUnavailableException::class.java) { store.advertisementFor(mismatch, "unknown") }
+            assertThrows(IdentityUnavailableException::class.java) {
+                store.recoverFor(mismatch, ready.identity.exchangeKid, peer)
+            }
+            assertThrows(IdentityUnavailableException::class.java) { store.recoverFor(mismatch, "unknown", peer) }
+        }
+        assertArrayEquals(before, record.readBytes())
+        assertEquals(ready, store.state())
+    }
+
     @Test fun signingAndRecoveryUsePersistedIdentity() {
         val public = store.initialize().identity
         val adv = requireNotNull(store.advertisement(public.signingKid))
