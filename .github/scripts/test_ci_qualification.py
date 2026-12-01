@@ -389,7 +389,8 @@ class NoDuplicateCompilationTests(unittest.TestCase):
         guard = "github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'"
         for name in FULL_STEPS:
             block = workflow.split("      - name: " + name + "\n", 1)[1].split("      - name:", 1)[0]
-            self.assertIn("if: " + guard, block, name)
+            self.assertTrue(any(line.strip() in ("if: " + guard, "if: always() && " + guard)
+                                for line in block.splitlines()), name)
         for line in workflow.splitlines():
             if line.strip().startswith("if:") and "mode == 'full'" in line:
                 self.assertIn(guard, line)
