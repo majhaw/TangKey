@@ -13,6 +13,7 @@
 #include <stdint.h>
 #include <time.h>
 #include "vpn_peers.h"
+#include "wipe_bytes.h"
 
 /* Disposable loopback-only capability probe. No privileged operations or
  * external packets, application keys, caller-provided interfaces or addresses.
@@ -413,46 +414,46 @@ static int lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
     (*env)->DeleteLocalRef(env, ip);
     if ((*env)->ExceptionCheck(env) || accepted != JNI_TRUE) return 0;
     unsigned char buffer[LAN_CHUNK];
+    jbyteArray response = NULL;
+    int complete = 0;
     for (;;) {
-        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) goto cleanup;
         int ready = lan_poll(fd, POLLIN);
-        if (ready < 0) return 0;
+        if (ready < 0) goto cleanup;
         if (!ready) continue;
-        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) goto cleanup;
         ssize_t n = recv(fd, buffer, sizeof(buffer), 0);
         if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
-        if (n <= 0) return 0;
+        if (n <= 0) goto cleanup;
         jbyteArray chunk = (*env)->NewByteArray(env, (jsize)n);
-        if (!chunk) return 0;
+        if (!chunk) goto cleanup;
         (*env)->SetByteArrayRegion(env, chunk, 0, (jsize)n, (const jbyte *)buffer);
         jint result = -1;
         if (!(*env)->ExceptionCheck(env))
             result = (*env)->CallIntMethod(env, cb, m->received, chunk);
         (*env)->DeleteLocalRef(env, chunk);
-        if ((*env)->ExceptionCheck(env) || result < 0) return 0;
+        tangkey_wipe_bytes(buffer, sizeof(buffer));
+        if ((*env)->ExceptionCheck(env) || result < 0) goto cleanup;
         if (result == 1) break;
-        if (result != 0) return 0;
+        if (result != 0) goto cleanup;
     }
     /* A crypto result is provisional until the final live delivery check.
      * Poll rather than blocking the I/O owner on the provider. */
     for (;;) {
-        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) return 0;
+        if (!lan_child_current(env, cb, m, fd, endpoint, device, device_size, deadline)) goto cleanup;
         jint status = (*env)->CallIntMethod(env, cb, m->status);
-        if ((*env)->ExceptionCheck(env) || status < 0) return 0;
+        if ((*env)->ExceptionCheck(env) || status < 0) goto cleanup;
         if (status == 1) break;
-        if (status != 0) return 0;
+        if (status != 0) goto cleanup;
         struct pollfd item = {.fd = fd, .events = 0, .revents = 0};
         int ready = poll(&item, 1, LAN_POLL_MS);
-        if (ready < 0 && errno != EINTR) return 0;
-        if (ready > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL))) return 0;
+        if (ready < 0 && errno != EINTR) goto cleanup;
+        if (ready > 0 && (item.revents & (POLLERR | POLLHUP | POLLNVAL))) goto cleanup;
     }
-    jbyteArray response = (jbyteArray)(*env)->CallObjectMethod(env, cb, m->response);
-    if ((*env)->ExceptionCheck(env) || !response) return 0;
+    response = (jbyteArray)(*env)->CallObjectMethod(env, cb, m->response);
+    if ((*env)->ExceptionCheck(env) || !response) goto cleanup;
     jsize length = (*env)->GetArrayLength(env, response);
-    if (length <= 0 || length > LAN_RESPONSE_MAX) {
-        (*env)->DeleteLocalRef(env, response);
-        return 0;
-    }
+    if (length <= 0 || length > LAN_RESPONSE_MAX) goto cleanup;
     /* Copy each bounded portion. Never hold a critical JVM array while
      * performing I/O or calling Java. Revocation is checked before every send.
      * Already accepted kernel bytes cannot be recalled. */
@@ -472,13 +473,17 @@ static int lan_exchange(JNIEnv *env, jobject cb, const struct lan_methods *m,
         int64_t before_send = boot_ms();
         if (before_send < 0 || before_send >= deadline) break;
         ssize_t n = send(fd, buffer, (size_t)amount, MSG_NOSIGNAL);
-        if (n < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) continue;
+        int send_error = n < 0 ? errno : 0;
+        tangkey_wipe_bytes(buffer, sizeof(buffer));
+        if (n < 0 && (send_error == EINTR || send_error == EAGAIN || send_error == EWOULDBLOCK)) continue;
         if (n <= 0) break;
         offset += (jsize)n;
     }
-    memset(buffer, 0, sizeof(buffer));
-    (*env)->DeleteLocalRef(env, response);
-    return offset == length;
+    complete = offset == length;
+cleanup:
+    tangkey_wipe_bytes(buffer, sizeof(buffer));
+    if (response) (*env)->DeleteLocalRef(env, response);
+    return complete;
 }
 
 JNIEXPORT jint JNICALL

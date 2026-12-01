@@ -138,8 +138,8 @@ jobs:
           print(f'Executed policy tests: {policy_count}')
           transport = [ET.parse(path).getroot() for path in glob.glob('transport-netty/build/test-results/test/TEST-*.xml')]
           transport_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in transport)
-          if transport_count < 3:
-              raise SystemExit(f'Expected at least three executed native HTTP codec tests, got {transport_count}')
+          if transport_count < 4:
+              raise SystemExit(f'Expected at least four executed native HTTP codec tests, got {transport_count}')
           qualification = [ET.parse(path).getroot() for path in glob.glob('transport-qualification/build/test-results/test/TEST-*.xml')]
           qualification_count = sum(int(root.attrib.get('tests', 0)) - int(root.attrib.get('skipped', 0)) for root in qualification)
           if qualification_count < 10:
@@ -189,6 +189,10 @@ jobs:
           python3 tang-core/native/test_rebind.py
           gcc -std=c17 -O2 -Wall -Wextra -Werror tang-core/native/test_vpn_peers.c -o "$RUNNER_TEMP/test-vpn-peers"
           "$RUNNER_TEMP/test-vpn-peers"
+          for opt in -O2 -O3; do
+            gcc -std=c17 "$opt" -Wall -Wextra -Werror tang-core/native/test_wipe_bytes.c -o "$RUNNER_TEMP/test-wipe-bytes"
+            "$RUNNER_TEMP/test-wipe-bytes"
+          done
           bash .github/scripts/audit-release-apk.sh
       - name: Upload release audit evidence
         if: always() && github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'
