@@ -10,6 +10,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// One version policy for both variants, manifest verification and test signing.
+val buildVersion = providers.exec {
+    workingDir(rootProject.projectDir)
+    commandLine("python3", rootProject.file(".github/scripts/build_version.py").absolutePath)
+}.standardOutput.asText.get().trim().split(":")
+check(buildVersion.size == 2) { "Invalid build version output" }
+
 android {
     namespace = "io.github.majhaw.tangkey"
     compileSdk {
@@ -24,8 +31,8 @@ android {
         minSdk = 29
         targetSdk = 37
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 900
-        versionName = "0.9.0-dev"
+        versionCode = buildVersion[0].toInt()
+        versionName = buildVersion[1]
     }
     buildTypes {
         debug {

@@ -18,6 +18,13 @@ internal enum class RecoveryNotificationState {
 internal object RecoveryNotifications {
     const val CHANNEL = "tangkey-recovery"
 
+    fun actionLabel(state: RecoveryNotificationState): String =
+        if (state == RecoveryNotificationState.AVAILABLE) "Manage recovery notifications"
+        else "Allow recovery notifications"
+
+    fun requestPermissionFirst(state: RecoveryNotificationState, api: Int, alreadyRequested: Boolean): Boolean =
+        api >= 33 && state == RecoveryNotificationState.PERMISSION_REQUIRED && !alreadyRequested
+
     fun ensureChannel(manager: NotificationManager) {
         if (manager.getNotificationChannel(CHANNEL) == null) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "TangKey recovery service",

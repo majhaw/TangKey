@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.or
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
@@ -101,6 +102,24 @@ class DashboardNavigationTest {
         } finally {
             assertTrue(AppearancePreferences.save(context, original))
         }
+    }
+
+    @Test fun recoveryNotificationActionIsUniqueAndRoutesDeniedPermissionToSettings() {
+        compose.onNodeWithText("Settings").performClick()
+        val allow = "Allow recovery notifications"
+        val manage = "Manage recovery notifications"
+        val matcher = hasText(allow) or hasText(manage)
+        compose.waitUntil(5_000) { compose.onAllNodes(matcher).fetchSemanticsNodes().size == 1 }
+        assertEquals(1, compose.onAllNodes(matcher).fetchSemanticsNodes().size)
+        for (state in RecoveryNotificationState.entries) {
+            assertEquals(if (state == RecoveryNotificationState.AVAILABLE) manage else allow,
+                RecoveryNotifications.actionLabel(state))
+            assertEquals(state == RecoveryNotificationState.PERMISSION_REQUIRED,
+                RecoveryNotifications.requestPermissionFirst(state, 36, false))
+            assertFalse(RecoveryNotifications.requestPermissionFirst(state, 36, true))
+            assertFalse(RecoveryNotifications.requestPermissionFirst(state, 29, false))
+        }
+        assertRecoveryInactive()
     }
 
     @Test fun aboutShowsInstalledVersionAndBuildProvenance() {
