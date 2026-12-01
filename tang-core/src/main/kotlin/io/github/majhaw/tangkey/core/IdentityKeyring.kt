@@ -18,7 +18,7 @@ class KeyringMetadata internal constructor(generations: List<PublicIdentity>) {
  */
 object IdentityKeyring {
     private val MAGIC = byteArrayOf(0x54, 0x4b, 0x52, 1)
-    private const val HEADER = 5
+    internal const val HEADER = 5
     const val MAX_GENERATIONS = 4
     const val MIN_SIZE = HEADER + IdentityMaterial.SIZE
     const val MAX_SIZE = HEADER + MAX_GENERATIONS * IdentityMaterial.SIZE
@@ -31,16 +31,10 @@ object IdentityKeyring {
         return count
     }
 
-    private inline fun <T> withGeneration(payload: ByteArray, index: Int, use: (ByteArray) -> T): T {
-        val start = HEADER + index * IdentityMaterial.SIZE
-        val generation = payload.copyOfRange(start, start + IdentityMaterial.SIZE)
-        try { return use(generation) } finally { generation.fill(0) }
-    }
-
     fun metadata(payload: ByteArray): KeyringMetadata {
         val count = count(payload)
         val identities = (0 until count).map { index ->
-            withGeneration(payload, index, IdentityMaterial::metadata)
+            IdentityMaterial.metadataAt(payload, HEADER + index * IdentityMaterial.SIZE)
         }
         val kids = identities.flatMap { listOf(it.signingKid, it.exchangeKid) }
         require(kids.distinct().size == kids.size) { "Duplicate key across generations" }
@@ -102,24 +96,12 @@ object IdentityKeyring {
     /** SHA-256 kid subset consistent with the existing protocol route.
      * Hidden signing keys sign the current advertised keys, not old exchange keys.
      */
-    fun advertisement(payload: ByteArray, signingKid: String?): String? {
-        val public = metadata(payload)
-        val index = if (signingKid == null) 0 else public.generations.indexOfFirst { it.signingKid == signingKid }
-        if (index < 0) return null
-        return withGeneration(payload, 0) { active ->
-            val signer = IdentityMaterial.signingKey(active)
-            if (index == 0) Advertisement.create(signer, listOf(public.active.exchange))
-            else withGeneration(payload, index) { retained ->
-                Advertisement.create(signer, listOf(public.active.exchange), IdentityMaterial.signingKey(retained))
-            }
-        }
-    }
+    fun advertisement(payload: ByteArray, signingKid: String?,
+                      expectedGenerations: List<PublicIdentity>? = null): String? =
+        IdentityMaterial.keyringAdvertisement(payload, signingKid, expectedGenerations)
 
     /** Route only exact exchange-role thumbprints, including retained generations. */
-    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk): PublicJwk? {
-        val public = metadata(payload)
-        val index = public.generations.indexOfFirst { it.exchangeKid == exchangeKid }
-        if (index < 0) return null
-        return withGeneration(payload, index) { IdentityMaterial.recover(it, exchangeKid, request) }
-    }
+    fun recover(payload: ByteArray, exchangeKid: String, request: PublicJwk,
+                expectedGenerations: List<PublicIdentity>? = null): PublicJwk? =
+        IdentityMaterial.keyringRecover(payload, exchangeKid, request, expectedGenerations)
 }

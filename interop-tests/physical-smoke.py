@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Run bounded disposable Clevis exchanges on a real, approved private LAN.
 
-Paste only the exact Copy Clevis command from TangKey. Parse it as data,
-never execute it as shell code. Default: no disks or file writes. Optional
+Export TANGKEY_CLEVIS_COMMAND with the exact Copy Clevis command from TangKey.
+Parse it as data, never execute it as shell code. Default: no disks or file writes. Optional
 --luks-image creates only a new temporary regular file, never a device. No root
 or automatic phone control.
 """
@@ -38,14 +38,12 @@ def missing_tools(image, *, which=shutil.which):
     return [tool for tool in (IMAGE_TOOLS if image else SMOKE_TOOLS) if which(tool) is None]
 
 
-def read_configuration(environ=None, *, prompt=input):
+def read_configuration(environ=None):
     environ = os.environ if environ is None else environ
-    if CLEVIS_COMMAND_ENV in environ:
-        try:
-            return configuration(environ[CLEVIS_COMMAND_ENV])
-        except ValueError:
-            raise ValueError("Invalid TANGKEY_CLEVIS_COMMAND") from None
-    return configuration(prompt("Paste TangKey Copy Clevis command: "))
+    try:
+        return configuration(environ.get(CLEVIS_COMMAND_ENV, ""))
+    except ValueError:
+        raise ValueError("Invalid or missing TANGKEY_CLEVIS_COMMAND") from None
 
 
 PAYLOAD = b"TangKey disposable physical smoke test"
@@ -288,8 +286,7 @@ def main():
     try:
         config = read_configuration()
     except (ValueError, EOFError):
-        source = CLEVIS_COMMAND_ENV if CLEVIS_COMMAND_ENV in os.environ else "copied Clevis command"
-        progress(f"Invalid or missing {source}; expected an exact Copy Clevis command. No valid result.")
+        progress(f"Invalid or missing {CLEVIS_COMMAND_ENV}; export the exact Copy Clevis command. No valid result.")
         return 2
     except KeyboardInterrupt:
         progress("Observation interrupted. No PASS result.")

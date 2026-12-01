@@ -16,7 +16,7 @@ REPO = "majhaw/TangKey"
 MAX_CODE = 2_100_000_000
 # Last independently verified and delivered CI candidate. Review the floor
 # with each new grouped candidate. Never reset this namespace at 1.0.
-FLOOR = 1037
+FLOOR = 1039
 LOCAL_CODE = 900
 
 def positive(value):

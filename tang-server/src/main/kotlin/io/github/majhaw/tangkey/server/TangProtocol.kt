@@ -37,7 +37,7 @@ class TangResponse internal constructor(
     val allow: String? = null
 )
 
-/** Global fixed-window budget and bounded concurrent private-key operations. */
+/** Fixed-window budget and bounded concurrent private-key operations per route class. */
 class RecoveryBudget(
     private val maxPerSecond: Int = 8,
     concurrency: Int = 2,
@@ -71,14 +71,18 @@ class RecoveryBudget(
 class TangProtocol(
     private val keys: TangKeyOperations,
     private val policy: RecoveryPolicy = DenyRecovery,
-    private val budget: RecoveryBudget = RecoveryBudget()
+    private val budget: RecoveryBudget = RecoveryBudget(),
+    private val advertisementBudget: RecoveryBudget = RecoveryBudget()
 ) {
     private val kidPattern = Regex("[A-Za-z0-9_-]{43}")
     private val recoveryType = Regex("application/jwk\\+json(?:\\s*;\\s*charset\\s*=\\s*utf-8)?", RegexOption.IGNORE_CASE)
 
     fun dispatch(request: TangRequest, emit: (TangResponse) -> Unit) =
         dispatchGuarded(request) { response, current ->
-            if (current()) emit(response) else emit(TangResponse(403))
+            if (current()) emit(response) else {
+                response.body.fill(0)
+                emit(TangResponse(403))
+            }
         }
 
     /**
@@ -104,15 +108,21 @@ class TangProtocol(
         if (adv) {
             if (request.body.isNotEmpty()) { emit(TangResponse(400)); return }
             val kid = if (path == "/adv" || path == "/adv/") null else path.removePrefix("/adv/")
-            val advertisement = try {
-                keys.advertisement(kid)
-            } catch (_: Exception) { emit(TangResponse(503)); return }
-            if (advertisement == null) emit(TangResponse(404))
-            else {
-                val body = advertisement.toByteArray(Charsets.UTF_8)
-                if (body.size > 65536) emit(TangResponse(503))
-                else emit(TangResponse(200, "application/jose+json", body))
-            }
+            // Advertisements also validate private pairs and create signatures.
+            // Independent quotas prevent advertisement traffic consuming the
+            // recovery budget. The repository still serializes key access.
+            if (!advertisementBudget.tryAcquire()) { emit(TangResponse(429)); return }
+            try {
+                val advertisement = try {
+                    keys.advertisement(kid)
+                } catch (_: Exception) { emit(TangResponse(503)); return }
+                if (advertisement == null) emit(TangResponse(404))
+                else {
+                    val body = advertisement.toByteArray(Charsets.UTF_8)
+                    if (body.size > 65536) emit(TangResponse(503))
+                    else emit(TangResponse(200, "application/jose+json", body))
+                }
+            } finally { advertisementBudget.release() }
             return
         }
 
@@ -135,7 +145,11 @@ class TangProtocol(
             if (recovered == null) { emit(TangResponse(404)); return }
             val body = recovered.exchangeJson().toByteArray(Charsets.UTF_8)
             // Revocation after crypto must discard the result, never disclose it.
-            if (!current(request.peer, permit)) { emit(TangResponse(403)); return }
+            if (!current(request.peer, permit)) {
+                body.fill(0)
+                emit(TangResponse(403))
+                return
+            }
             deliver(TangResponse(200, "application/jwk+json", body)) { current(request.peer, permit) }
         } finally {
             budget.release()

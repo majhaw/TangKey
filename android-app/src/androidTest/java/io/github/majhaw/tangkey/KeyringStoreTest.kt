@@ -55,6 +55,33 @@ class KeyringStoreTest {
         assertNull(source.advertisement(before.identity.exchangeKid))
     }
 
+    @Test fun serviceSnapshotRejectsChangedRetainedSetAndAuthenticatedRollback() {
+        val first = source.initialize()
+        val original = file.readBytes()
+        val second = source.rotate(true, first)
+        val rotated = file.readBytes()
+        val peer = peer()
+        val old = first.identity
+        assertNotNull(source.advertisementFor(second, old.signingKid))
+        assertEquals(source.recover(old.exchangeKid, peer), source.recoverFor(second, old.exchangeKid, peer))
+        for (stale in listOf(first, second.copy(retained = emptyList()))) {
+            assertThrows(IdentityUnavailableException::class.java) { source.advertisementFor(stale, null) }
+            assertThrows(IdentityUnavailableException::class.java) { source.advertisementFor(stale, "unknown") }
+            assertThrows(IdentityUnavailableException::class.java) { source.recoverFor(stale, old.exchangeKid, peer) }
+            assertThrows(IdentityUnavailableException::class.java) { source.recoverFor(stale, "unknown", peer) }
+        }
+        assertArrayEquals(rotated, file.readBytes())
+        // The old record is authentic with the retained wrapping key, but it
+        // does not match the service's complete startup identity.
+        file.writeBytes(original)
+        assertEquals(first, source.state())
+        assertThrows(IdentityUnavailableException::class.java) { source.advertisementFor(second, null) }
+        assertThrows(IdentityUnavailableException::class.java) { source.recoverFor(second, old.exchangeKid, peer) }
+        assertArrayEquals(original, file.readBytes())
+        file.writeBytes(rotated)
+        assertEquals(second, source.state())
+    }
+
     @Test fun noConfirmationAndStaleSnapshotDoNotWrite() {
         val before = source.initialize()
         val raw = file.readBytes()

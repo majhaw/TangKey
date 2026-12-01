@@ -19,15 +19,15 @@ def copied(cfg):
 
 
 class PhysicalSmokeTest(unittest.TestCase):
-    def test_environment_command_and_prompt_fallback(self):
-        def forbidden(_):
-            self.fail("A supplied environment variable must not prompt")
-        self.assertEqual(json.loads(smoke.read_configuration(
-            {smoke.CLEVIS_COMMAND_ENV: copied(CFG)}, prompt=forbidden)), CFG)
-        for value in ("", "not a command", copied(CFG) + "; echo unwanted"):
-            with self.assertRaisesRegex(ValueError, "Invalid TANGKEY_CLEVIS_COMMAND"):
-                smoke.read_configuration({smoke.CLEVIS_COMMAND_ENV: value}, prompt=forbidden)
-        self.assertEqual(json.loads(smoke.read_configuration({}, prompt=lambda _: copied(CFG))), CFG)
+    def test_environment_command_required_without_prompt(self):
+        with patch("builtins.input", side_effect=AssertionError("Must not prompt for Clevis command")):
+            self.assertEqual(json.loads(smoke.read_configuration(
+                {smoke.CLEVIS_COMMAND_ENV: copied(CFG)})), CFG)
+            for env in ({}, {smoke.CLEVIS_COMMAND_ENV: ""},
+                        {smoke.CLEVIS_COMMAND_ENV: "not a command"},
+                        {smoke.CLEVIS_COMMAND_ENV: copied(CFG) + "; echo unwanted"}):
+                with self.assertRaisesRegex(ValueError, "Invalid or missing TANGKEY_CLEVIS_COMMAND"):
+                    smoke.read_configuration(env)
 
     def test_preflight_distinguishes_luks_subcommands(self):
         present = set(smoke.SMOKE_TOOLS + ("cryptsetup", "curl", "timeout"))

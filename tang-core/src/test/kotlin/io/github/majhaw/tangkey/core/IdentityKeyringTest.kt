@@ -152,6 +152,62 @@ class IdentityKeyringTest {
         } finally { variants.forEach { it.fill(0) } }
     }
 
+    @Test fun protocolOperationsValidateEveryGenerationBeforeRouting() = withRing { _, ring ->
+        val two = IdentityKeyring.rotate(ring)
+        try {
+            val m = IdentityKeyring.metadata(two)
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            for (offset in listOf(5, 5 + 198, 5 + IdentityMaterial.SIZE, 5 + IdentityMaterial.SIZE + 198)) {
+                val damaged = two.copyOf().also { it.fill(0, offset, offset + 66) }
+                val before = damaged.copyOf()
+                try {
+                    for (kid in listOf(null, m.active.signingKid, m.retained.single().signingKid, "unknown"))
+                        assertThrows(IllegalArgumentException::class.java) {
+                            IdentityKeyring.advertisement(damaged, kid)
+                        }
+                    for (kid in listOf(m.active.exchangeKid, m.retained.single().exchangeKid, "unknown"))
+                        assertThrows(IllegalArgumentException::class.java) {
+                            IdentityKeyring.recover(damaged, kid, peer)
+                        }
+                    assertArrayEquals(before, damaged)
+                } finally { damaged.fill(0); before.fill(0) }
+            }
+        } finally { two.fill(0) }
+    }
+
+    @Test fun expectedOrderedGenerationsAndBoundsAreEnforced() = withRing { _, initial ->
+        var ring = initial.copyOf()
+        try {
+            repeat(3) {
+                val next = IdentityKeyring.rotate(ring)
+                ring.fill(0)
+                ring = next
+            }
+            val expected = IdentityKeyring.metadata(ring).generations
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            for ((index, identity) in expected.withIndex()) {
+                assertEquals(identity, IdentityMaterial.metadataAt(ring, 5 + index * IdentityMaterial.SIZE))
+                assertTrue(verifies(requireNotNull(IdentityKeyring.advertisement(ring, identity.signingKid, expected)), identity.signing))
+                assertEquals(IdentityKeyring.recover(ring, identity.exchangeKid, peer),
+                    IdentityKeyring.recover(ring, identity.exchangeKid, peer, expected))
+            }
+            for (offset in listOf(-1, Int.MAX_VALUE, ring.size - IdentityMaterial.SIZE + 1))
+                assertThrows(IllegalArgumentException::class.java) { IdentityMaterial.metadataAt(ring, offset) }
+            for (wrong in listOf(emptyList(), expected.dropLast(1), expected.reversed(),
+                listOf(expected.first()) + expected.drop(1).reversed())) {
+                for (kid in listOf(null, expected.last().signingKid, "unknown"))
+                    assertThrows(IllegalArgumentException::class.java) {
+                        IdentityKeyring.advertisement(ring, kid, wrong)
+                    }
+                for (kid in listOf(expected.last().exchangeKid, "unknown"))
+                    assertThrows(IllegalArgumentException::class.java) {
+                        IdentityKeyring.recover(ring, kid, peer, wrong)
+                    }
+            }
+            assertEquals(expected, IdentityKeyring.metadata(ring).generations)
+        } finally { ring.fill(0) }
+    }
+
     @Test fun duplicateGenerationRejected() = withRing { identity, ring ->
         val duplicate = ring + identity
         duplicate[4] = 2

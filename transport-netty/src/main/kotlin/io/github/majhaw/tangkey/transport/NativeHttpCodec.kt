@@ -9,7 +9,6 @@ import io.netty.buffer.Unpooled
 import io.netty.channel.embedded.EmbeddedChannel
 import io.netty.handler.codec.http.*
 import io.netty.util.ReferenceCountUtil
-import java.io.ByteArrayOutputStream
 import java.net.InetAddress
 
 /**
@@ -86,6 +85,7 @@ class NativeHttpCodec(private val peer: InetAddress) : AutoCloseable {
         private fun encode(status: Int, type: String?, body: ByteArray, allow: String?): ByteArray {
             require(body.size <= 65536)
             val encoder = EmbeddedChannel(HttpResponseEncoder())
+            var ownedWire: ByteArray? = null
             try {
                 val response = DefaultFullHttpResponse(HttpVersion.HTTP_1_1,
                     HttpResponseStatus.valueOf(status), Unpooled.wrappedBuffer(body))
@@ -95,19 +95,41 @@ class NativeHttpCodec(private val peer: InetAddress) : AutoCloseable {
                 type?.let { response.headers().set(HttpHeaderNames.CONTENT_TYPE, it) }
                 allow?.let { response.headers().set(HttpHeaderNames.ALLOW, it) }
                 encoder.writeOutbound(response)
-                val out = ByteArrayOutputStream()
-                while (true) {
-                    val chunk = encoder.readOutbound<ByteBuf>() ?: break
-                    try {
-                        val count = chunk.readableBytes()
-                        check(count <= MAX_RESPONSE - out.size())
-                        val bytes = ByteArray(count)
-                        chunk.readBytes(bytes)
-                        out.write(bytes)
-                    } finally { chunk.release() }
+                // The encoder is local to this call; outbound messages cannot
+                // change concurrently. Bound the total before allocating one
+                // independent wire array. No intermediate body/chunk copies.
+                val chunks = encoder.outboundMessages()
+                var size = 0
+                for (message in chunks) {
+                    check(message is ByteBuf)
+                    val count = message.readableBytes()
+                    check(count <= MAX_RESPONSE - size)
+                    size += count
                 }
-                return out.toByteArray().also { check(it.isNotEmpty()) }
-            } finally { encoder.finishAndReleaseAll() }
+                check(size > 0)
+                val wire = ByteArray(size)
+                ownedWire = wire
+                var offset = 0
+                for (message in chunks) {
+                    val chunk = message as ByteBuf
+                    val count = chunk.readableBytes()
+                    chunk.getBytes(chunk.readerIndex(), wire, offset, count)
+                    offset += count
+                }
+                check(offset == size)
+                return wire
+            } catch (failure: Throwable) {
+                ownedWire?.fill(0)
+                throw failure
+            } finally {
+                // Outbound buffers remain owned by the channel until here.
+                // Some wrap the caller's body; do not mutate borrowed storage.
+                try { encoder.finishAndReleaseAll() }
+                catch (failure: Throwable) {
+                    ownedWire?.fill(0)
+                    throw failure
+                }
+            }
         }
     }
 }

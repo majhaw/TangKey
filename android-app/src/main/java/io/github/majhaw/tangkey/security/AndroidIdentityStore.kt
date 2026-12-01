@@ -80,7 +80,8 @@ internal class AndroidIdentityStore(
         try {
             if (!unlocked()) IdentityState.Unavailable
             else if (empty()) IdentityState.Uninitialized
-            else withRecord(::publicState)
+            // publicState itself validates every pair and wrapping key.
+            else withAuthenticatedRecord(::publicState)
         } catch (_: Exception) { IdentityState.Unavailable }
     }
 
@@ -256,17 +257,40 @@ internal class AndroidIdentityStore(
         return ready
     }
 
-    override fun advertisement(signingKid: String?): String? = synchronized(lock) {
-        safe { withAuthenticatedRecord { payload, ring, _ ->
-            if (ring) IdentityKeyring.advertisement(payload, signingKid)
-            else IdentityMaterial.advertisement(payload, signingKid)
-        } }
-    }
+    override fun advertisement(signingKid: String?): String? = advertisementChecked(signingKid, null)
 
-    override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? = synchronized(lock) {
-        safe { withAuthenticatedRecord { payload, ring, _ ->
-            if (ring) IdentityKeyring.recover(payload, exchangeKid, request)
-            else IdentityMaterial.recover(payload, exchangeKid, request)
+    override fun recover(exchangeKid: String, request: PublicJwk): PublicJwk? =
+        recoverChecked(exchangeKid, request, null)
+
+    /** Service entrypoints: compare the full startup identity and actual
+     * wrapping-key backing on the same authenticated read used for the operation. */
+    fun advertisementFor(expected: IdentityState.Ready, signingKid: String?): String? =
+        advertisementChecked(signingKid, expected)
+
+    fun recoverFor(expected: IdentityState.Ready, exchangeKid: String, request: PublicJwk): PublicJwk? =
+        recoverChecked(exchangeKid, request, expected)
+
+    private fun expectedGenerations(expected: IdentityState.Ready?, key: SecretKey): List<PublicIdentity>? =
+        expected?.let {
+            check(hardwareBacked(key) == it.hardwareBacked)
+            listOf(it.identity) + it.retained
+        }
+
+    private fun advertisementChecked(signingKid: String?, expected: IdentityState.Ready?): String? =
+        synchronized(lock) {
+            safe { withAuthenticatedRecord { payload, ring, key ->
+                val generations = expectedGenerations(expected, key)
+                if (ring) IdentityKeyring.advertisement(payload, signingKid, generations)
+                else IdentityMaterial.advertisement(payload, signingKid, generations)
+            } }
+        }
+
+    private fun recoverChecked(exchangeKid: String, request: PublicJwk,
+                               expected: IdentityState.Ready?): PublicJwk? = synchronized(lock) {
+        safe { withAuthenticatedRecord { payload, ring, key ->
+            val generations = expectedGenerations(expected, key)
+            if (ring) IdentityKeyring.recover(payload, exchangeKid, request, generations)
+            else IdentityMaterial.recover(payload, exchangeKid, request, generations)
         } }
     }
 
@@ -279,9 +303,9 @@ internal class AndroidIdentityStore(
             action(payload, ring, key)
         }
 
-    /** Only the two protocol operations call this directly: both core entry
-     * points fully validate every pair before routing/signing/recovery.
-     * Other callers use withRecord. No plaintext retained between requests. */
+    /** Direct consumers (publicState and protocol entrypoints) fully validate
+     * every pair. Other callers use withRecord. No plaintext retained between
+     * requests. An authenticated record alone is not a valid identity. */
     private fun <T> withAuthenticatedRecord(action: (ByteArray, Boolean, SecretKey) -> T): T {
         check(unlocked())
         check(read(marker, MAGIC_V1.size).contentEquals(MAGIC_V1))

@@ -44,6 +44,56 @@ class IdentityMaterialTest {
         } finally { payload.fill(0) }
     }
 
+    @Test fun protocolOperationsRefuseAnyCorruptedPairBeforeLookup() {
+        val payload = IdentityMaterial.generate()
+        try {
+            val public = IdentityMaterial.metadata(payload)
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            for (offset in listOf(0, 198)) {
+                val damaged = payload.copyOf().also { it.fill(0, offset, offset + 66) }
+                val before = damaged.copyOf()
+                try {
+                    for (kid in listOf(null, public.signingKid, "unknown"))
+                        assertThrows(IllegalArgumentException::class.java) {
+                            IdentityMaterial.advertisement(damaged, kid)
+                        }
+                    for (kid in listOf(public.exchangeKid, "unknown"))
+                        assertThrows(IllegalArgumentException::class.java) {
+                            IdentityMaterial.recover(damaged, kid, peer)
+                        }
+                    assertArrayEquals(before, damaged)
+                } finally { damaged.fill(0); before.fill(0) }
+            }
+        } finally { payload.fill(0) }
+    }
+
+    @Test fun expectedIdentityIsComparedBeforeLookup() {
+        val payload = IdentityMaterial.generate()
+        val before = payload.copyOf()
+        try {
+            val public = IdentityMaterial.metadata(payload)
+            val peer = PublicJwk.fromJava(Es512.generateSigningKey().public as ECPublicKey)
+            val expected = listOf(public)
+            assertNotNull(IdentityMaterial.advertisement(payload, null, expected))
+            assertEquals(IdentityMaterial.recover(payload, public.exchangeKid, peer),
+                IdentityMaterial.recover(payload, public.exchangeKid, peer, expected))
+            assertNull(IdentityMaterial.advertisement(payload, "unknown", expected))
+            assertNull(IdentityMaterial.recover(payload, "unknown", peer, expected))
+            for (wrong in listOf(emptyList(), listOf(public, public),
+                listOf(PublicIdentity(peer, public.exchange)))) {
+                for (kid in listOf(null, public.signingKid, "unknown"))
+                    assertThrows(IllegalArgumentException::class.java) {
+                        IdentityMaterial.advertisement(payload, kid, wrong)
+                    }
+                for (kid in listOf(public.exchangeKid, "unknown"))
+                    assertThrows(IllegalArgumentException::class.java) {
+                        IdentityMaterial.recover(payload, kid, peer, wrong)
+                    }
+            }
+            assertArrayEquals(before, payload)
+        } finally { payload.fill(0); before.fill(0) }
+    }
+
     @Test fun storedExchangeKeyMatchesNativeOperation() {
         val payload = IdentityMaterial.generate()
         val scalar = payload.copyOfRange(198, 264)
