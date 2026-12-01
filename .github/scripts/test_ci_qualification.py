@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 import unittest
 from unittest.mock import patch
-from ci_qualification import docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, automatic_signing_source, qualification_ci_changed, reusable_artifacts, predecessor_accepts, plan, WORKFLOW_ID, COMMON_STEPS, FULL_STEPS
+from ci_qualification import main, docs_only, marker, succeeded_job, reuse_proof, signing_source_proof, automatic_signing_source, qualification_ci_changed, reusable_artifacts, predecessor_accepts, plan, WORKFLOW_ID, COMMON_STEPS, FULL_STEPS
 
 TREE, HEAD, BASE, MERGE = ("a" * 40, "b" * 40, "c" * 40, "d" * 40)
 REPO = "owner/project"
@@ -304,28 +304,28 @@ class TargetedPostMergeTests(unittest.TestCase):
                   entry(path, "A", "000000")):
             self.assertTrue(qualification_ci_changed([e]))
             result, _, _, _, predecessor = self.push_plan([e], previous=False)
-            self.assertEqual("full", result[0])
+            self.assertEqual("blocked", result[0])
             self.assertIn("Previous protected", result[1])
             predecessor.assert_called_once()
 
     def test_reuse_requires_proof_and_single_parent(self):
         delta = [entry(".github/workflows/sign-test-apk.yml")]
         result, _, signed, available, predecessor = self.push_plan(delta, proof_id=None)
-        self.assertEqual("full", result[0])
+        self.assertEqual("blocked", result[0])
         signed.assert_not_called()
         available.assert_not_called()
         predecessor.assert_not_called()
         result, proof, _, _, _ = self.push_plan(delta, ancestry=MERGE+" "+BASE+" "+HEAD)
-        self.assertEqual("full", result[0])
+        self.assertEqual("blocked", result[0])
         proof.assert_not_called()
 
-    def test_bad_source_or_missing_artifact_forces_full(self):
+    def test_bad_source_or_missing_artifact_blocks_without_build(self):
         delta = [entry(".github/scripts/audit-release-apk.sh")]
         for kw, reason in (({"source": False}, "signing-proof"),
                            ({"artifacts": False}, "artifacts"),
                            ({"previous": False}, "Previous protected")):
             result, _, _, _, _ = self.push_plan(delta, **kw)
-            self.assertEqual("full", result[0])
+            self.assertEqual("blocked", result[0])
             self.assertIn(reason, result[1])
 
     def test_docs_reuses_without_artifacts_or_predecessor(self):
@@ -336,15 +336,63 @@ class TargetedPostMergeTests(unittest.TestCase):
         available.assert_not_called()
         predecessor.assert_not_called()
 
-    def test_manual_schedule_and_pr_never_use_push_reuse(self):
+    def test_manual_schedule_blocked_and_pr_never_uses_push_reuse(self):
         for event in ("workflow_dispatch", "schedule"):
-            self.assertEqual("full", plan(event, {}, MERGE, TREE, REPO, lambda: None)[0])
+            self.assertEqual("blocked", plan(event, {}, MERGE, TREE, REPO, lambda: None)[0])
         event = {"pull_request": {"base": {"sha": BASE}, "head": {"sha": HEAD}}}
         with patch("ci_qualification.oid", side_effect=[BASE, HEAD]), \
              patch("ci_qualification.changes", return_value=[entry(".github/scripts/ci_qualification.py")]), \
              patch("ci_qualification.reuse_proof") as proof:
             self.assertEqual("full", plan("pull_request", event, MERGE, TREE, REPO, lambda: None)[0])
             proof.assert_not_called()
+
+
+class NoDuplicateCompilationTests(unittest.TestCase):
+    def test_pr_reruns_and_invalid_ancestry_block(self):
+        event = {"pull_request": {"base": {"sha": BASE}, "head": {"sha": HEAD}}}
+        with patch("ci_qualification.oid") as git_oid:
+            for attempt in (0, 2, 3, "1", True):
+                self.assertEqual("blocked", plan("pull_request", event, MERGE, TREE, REPO,
+                                                lambda: None, attempt=attempt)[0])
+            git_oid.assert_not_called()
+        with patch("ci_qualification.oid", side_effect=[HEAD, BASE]):
+            self.assertEqual("blocked", plan("pull_request", event, MERGE, TREE, REPO, lambda: None)[0])
+
+    def test_non_main_push_and_bad_main_range_block(self):
+        for event in ({"ref": "refs/heads/develop"}, {"ref": "refs/heads/ci/android-bootstrap"},
+                      {"ref": "refs/heads/main", "before": BASE, "after": HEAD},
+                      {"ref": "refs/heads/main", "before": "0", "after": MERGE}):
+            self.assertEqual("blocked", plan("push", event, MERGE, TREE, REPO, lambda: None)[0])
+
+    def test_planner_exception_records_block_and_fails(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "event").write_text("{}")
+            env = {"GITHUB_EVENT_NAME": "push", "GITHUB_EVENT_PATH": str(root / "event"),
+                   "GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ATTEMPT": "1",
+                   "GITHUB_OUTPUT": str(root / "out"), "GITHUB_STEP_SUMMARY": str(root / "summary")}
+            with patch.dict(os.environ, env), patch("ci_qualification.oid", side_effect=[MERGE, TREE]), \
+                 patch("ci_qualification.plan", side_effect=RuntimeError("secret details")):
+                with self.assertRaisesRegex(SystemExit, "Qualification blocked"):
+                    main()
+            self.assertIn("mode=blocked", (root / "out").read_text())
+            self.assertIn("RuntimeError", (root / "summary").read_text())
+            self.assertNotIn("secret details", (root / "summary").read_text())
+
+    def test_workflow_expensive_steps_require_first_attempt_pr(self):
+        workflow = (Path(__file__).resolve().parents[1] / "workflows" / "android-bootstrap.yml").read_text()
+        header = workflow.split("permissions:", 1)[0]
+        self.assertNotIn("schedule:", header)
+        self.assertNotIn("workflow_dispatch:", header)
+        self.assertIn("branches: [main]", header)
+        self.assertIn("types: [opened, synchronize]", header)
+        guard = "github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'"
+        for name in FULL_STEPS:
+            block = workflow.split("      - name: " + name + "\n", 1)[1].split("      - name:", 1)[0]
+            self.assertIn("if: " + guard, block, name)
+        for line in workflow.splitlines():
+            if line.strip().startswith("if:") and "mode == 'full'" in line:
+                self.assertIn(guard, line)
 
 
 class ArtifactAndPredecessorTests(unittest.TestCase):

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Conservative CI selection. Missing evidence always requires the full suite."""
+"""PR-only compilation. Missing post-merge evidence blocks qualification and signing."""
 import datetime as dt
 import json
 import os
@@ -351,35 +351,37 @@ def predecessor_accepts(before, current, tree, run_id):
         return result.returncode == 0
 
 
-def plan(event_name, event, current, tree, repo, api_factory):
+def plan(event_name, event, current, tree, repo, api_factory, *, attempt=1):
     if event_name == "pull_request":
+        if type(attempt) is not int or attempt != 1:
+            return "blocked", "PR re-run compilation prohibited; correct the source in a new commit", None
         pr = event["pull_request"]
         base, head = pr["base"]["sha"], pr["head"]["sha"]
         if oid("HEAD^1") != base or oid("HEAD^2") != head:
-            return "full", "Unexpected synthetic merge ancestry", None
+            return "blocked", "Unexpected synthetic merge ancestry", None
         delta = changes(base, current)
         return ("docs" if docs_only(delta) else "full", "PR diff", base)
     if event_name != "push" or event.get("ref") != "refs/heads/main":
-        return "full", "Scheduled, manual or non-main qualification", None
+        return "blocked", "Only first-attempt PR qualification or main verification is permitted", None
     before = event.get("before", "")
     if not SHA.fullmatch(before) or event.get("after") != current:
-        return "full", "Unexpected push range", None
+        return "blocked", "Unexpected push range", None
     if git("rev-list", "--parents", "-n", "1", current).decode().split() != [current, before]:
-        return "full", "Not a single-parent push", None
+        return "blocked", "Not a single-parent push", None
     delta = changes(before, current)
     expected = "docs" if docs_only(delta) else "full"
     api = api_factory()
     run = reuse_proof(api, repo, current, before, tree, expected,
                       available=expected == "full")
     if not run:
-        return "full", "No trusted exact-tree PR evidence with required available artifacts", before
+        return "blocked", "No trusted exact-tree PR evidence with required available artifacts", before
     if expected == "full":
         if not signing_source_proof(api, repo, current, tree, run):
-            return "full", "Original full source failed independent signing-proof checks", before
+            return "blocked", "Original full source failed independent signing-proof checks", before
         if not reusable_artifacts(api, run):
-            return "full", "Qualified source artifacts unavailable or ambiguous", before
+            return "blocked", "Qualified source artifacts unavailable or ambiguous", before
         if qualification_ci_changed(delta) and not predecessor_accepts(before, current, tree, run):
-            return "full", "Previous protected qualification policy did not accept original proof", before
+            return "blocked", "Previous protected qualification policy did not accept original proof", before
     return "reuse", f"Identical tree qualified by PR run {run} ({expected}); original evidence verified", before
 
 
@@ -393,11 +395,15 @@ def main():
     try:
         mode, reason, base = plan(event_name, event, current, tree,
                                   os.environ["GITHUB_REPOSITORY"],
-                                  lambda: make_api(os.environ["GITHUB_REPOSITORY"], os.environ.get("GH_TOKEN", "")))
+                                  lambda: make_api(os.environ["GITHUB_REPOSITORY"], os.environ.get("GH_TOKEN", "")),
+                                  attempt=int(os.environ["GITHUB_RUN_ATTEMPT"]))
     except Exception as error:
         # Fail closed on uncertainty. Do not print exception contents or tokens.
-        mode, reason, base = "full", f"Qualification planning fallback ({type(error).__name__})", None
-    if base:
+        mode, reason, base = "blocked", f"Qualification planning denied ({type(error).__name__})", None
+    if mode == "blocked":
+        # Do not let a secondary documentation error obscure the denial reason.
+        pass
+    elif base:
         validate_docs(changes(base, current), current)
     # All PRs validate changed documentation, including when full fallback was selected.
     elif event_name == "pull_request":
@@ -407,6 +413,8 @@ def main():
         out.write(f"mode={mode}\ntree={tree}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         out.write(f"### CI qualification\n- Mode: {mode}\n- Tree: {tree}\n- Reason: {reason}\n")
+    if mode == "blocked":
+        raise SystemExit("Qualification blocked; no compilation or signing permitted.")
 
 
 if __name__ == "__main__":
