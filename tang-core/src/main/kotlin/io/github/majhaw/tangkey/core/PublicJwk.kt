@@ -13,7 +13,11 @@ import java.security.interfaces.ECPublicKey
 /** Validated, immutable P-521 public coordinates; no private fields. */
 class PublicJwk private constructor(val x: String, val y: String) {
     init {
-        P521.validate(P521.decodeCoordinate(x), P521.decodeCoordinate(y))
+        val xBytes = P521.decodeCoordinate(x)
+        try {
+            val yBytes = P521.decodeCoordinate(y)
+            try { P521.validate(xBytes, yBytes) } finally { yBytes.fill(0) }
+        } finally { xBytes.fill(0) }
     }
 
     fun canonicalJson(): String = """{"crv":"P-521","kty":"EC","x":"$x","y":"$y"}"""
@@ -44,7 +48,12 @@ class PublicJwk private constructor(val x: String, val y: String) {
 
         internal fun fromUncompressed(bytes: ByteArray): PublicJwk {
             require(bytes.size == 133 && bytes[0] == 4.toByte())
-            return PublicJwk(P521.encode(bytes.copyOfRange(1, 67)), P521.encode(bytes.copyOfRange(67, 133)))
+            val xBytes = bytes.copyOfRange(1, 67)
+            try {
+                val yBytes = bytes.copyOfRange(67, 133)
+                try { return PublicJwk(P521.encode(xBytes), P521.encode(yBytes)) }
+                finally { yBytes.fill(0) }
+            } finally { xBytes.fill(0) }
         }
 
         /** Strict recovery profile; intentionally rejects unknown fields and private material. */

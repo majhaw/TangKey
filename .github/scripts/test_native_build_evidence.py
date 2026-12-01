@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from native_build_evidence import ABIS, FLAGS, config, digest, verify
+from native_build_evidence import ABIS, FLAGS, REVIEWED_FLAGS, config, digest, verify
 
 class NativeEvidenceTests(unittest.TestCase):
     def setUp(self):
@@ -24,7 +24,7 @@ class NativeEvidenceTests(unittest.TestCase):
                     z.writestr(f"lib/{abi}/libtangkey_ecmr.so", abi.encode())
         for abi, (target, width) in ABIS.items():
             data = {"abi": abi, "target": target, "pointerBytes": width,
-                    "configurationFlags": {key: False for key in FLAGS},
+                    "configurationFlags": dict(REVIEWED_FLAGS),
                     "configurationSha256": "1"*64, "libcryptoArchiveSha256": "2"*64,
                     "jniSourceSha256": digest(self.jni),
                     "cryptoElfSha256": hashlib.sha256(abi.encode()).hexdigest()}
@@ -34,13 +34,32 @@ class NativeEvidenceTests(unittest.TestCase):
         return verify(self.records, self.debug, self.release, self.jni)
 
     def test_selected_macros_and_pointer_width(self):
-        flags = config("#define __SIZEOF_POINTER__ 8\n#define OPENSSL_NO_EC_NISTP_64_GCC_128\n#define OTHER /private/path", "arm64-v8a")
+        flags = config("#define __SIZEOF_POINTER__ 8\n#define OPENSSL_NO_EC_NISTP_64_GCC_128\n#define OPENSSL_THREADS\n#define OTHER /private/path", "arm64-v8a")
         self.assertTrue(flags["OPENSSL_NO_EC_NISTP_64_GCC_128"])
         self.assertEqual(set(FLAGS), set(flags))
         for bad in ("", "#define __SIZEOF_POINTER__ 4", "#define __SIZEOF_POINTER__ 8\n#define OPENSSL_NO_EC",
                     "#define __SIZEOF_POINTER__ 8\n#define __SIZEOF_POINTER__ 8"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 config(bad, "arm64-v8a")
+
+    def test_reviewed_configuration_drift_rejected(self):
+        for key in FLAGS:
+            with self.subTest(key=key):
+                flags = dict(REVIEWED_FLAGS)
+                flags[key] = not flags[key]
+                macros = "#define __SIZEOF_POINTER__ 8\n" + "\n".join(
+                    "#define " + flag for flag, enabled in flags.items() if enabled)
+                with self.assertRaises(ValueError):
+                    config(macros, "arm64-v8a")
+                path = self.records / "arm64-v8a.json"
+                record = json.loads(path.read_text())
+                record["configurationFlags"] = flags
+                path.write_text(json.dumps(record))
+                with self.assertRaises(ValueError):
+                    self.verify()
+        record["configurationFlags"] = dict(REVIEWED_FLAGS)
+        path.write_text(json.dumps(record))
+        self.verify()
 
     def test_all_abi_records_and_both_apks(self):
         result = self.verify()

@@ -13,6 +13,9 @@ ABIS = {"arm64-v8a": ("android-arm64", 8), "armeabi-v7a": ("android-arm", 4),
         "x86_64": ("android-x86_64", 8), "x86": ("android-x86", 4)}
 FLAGS = ("OPENSSL_NO_EC_NISTP_64_GCC_128", "OPENSSL_NO_ASM", "OPENSSL_NO_SECURE_MEMORY",
          "OPENSSL_NO_EC", "OPENSSL_NO_ECDSA", "OPENSSL_NO_ECDH", "OPENSSL_THREADS")
+# Observed on all four qualified 1037 ABIs. Refuse unreviewed drift, not
+# a claim of runtime dispatch, constant time or initialized secure heap.
+REVIEWED_FLAGS = {key: key in ("OPENSSL_NO_EC_NISTP_64_GCC_128", "OPENSSL_THREADS") for key in FLAGS}
 HASH = re.compile(r"[0-9a-f]{64}")
 FIELDS = {"abi", "target", "pointerBytes", "configurationFlags", "configurationSha256",
           "libcryptoArchiveSha256", "jniSourceSha256", "cryptoElfSha256"}
@@ -20,6 +23,12 @@ FIELDS = {"abi", "target", "pointerBytes", "configurationFlags", "configurationS
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
+
+def require_reviewed_flags(flags):
+    if (not isinstance(flags, dict) or set(flags) != set(FLAGS)
+            or any(type(value) is not bool for value in flags.values())
+            or flags != REVIEWED_FLAGS):
+        raise ValueError("Unreviewed OpenSSL configuration flags")
 
 def config(macros, abi):
     definitions = {}
@@ -33,8 +42,7 @@ def config(macros, abi):
     if definitions.get("__SIZEOF_POINTER__") != str(ABIS[abi][1]):
         raise ValueError("Unexpected target pointer width")
     flags = {key: key in definitions for key in FLAGS}
-    if any(flags[x] for x in ("OPENSSL_NO_EC", "OPENSSL_NO_ECDSA", "OPENSSL_NO_ECDH")):
-        raise ValueError("Required EC feature disabled")
+    require_reviewed_flags(flags)
     return flags
 
 def capture(abi, compiler, source, jni, elf):
@@ -66,9 +74,7 @@ def verify(directory, debug, release, jni):
                     or type(record["pointerBytes"]) is not int or record["pointerBytes"] != width):
                 raise ValueError("Invalid ABI evidence identity")
             flags = record["configurationFlags"]
-            if (set(flags) != set(FLAGS) or any(type(x) is not bool for x in flags.values())
-                    or any(flags[x] for x in ("OPENSSL_NO_EC", "OPENSSL_NO_ECDSA", "OPENSSL_NO_ECDH"))):
-                raise ValueError("Invalid selected configuration flags")
+            require_reviewed_flags(flags)
             if any(not isinstance(record[key], str) or not HASH.fullmatch(record[key])
                    for key in ("configurationSha256", "libcryptoArchiveSha256", "jniSourceSha256", "cryptoElfSha256")):
                 raise ValueError("Invalid build digest")

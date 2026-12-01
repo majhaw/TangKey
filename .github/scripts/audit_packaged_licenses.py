@@ -7,6 +7,7 @@ This checks byte provenance, not completeness of upstream legal obligations.
 import argparse
 import hashlib
 import json
+import re
 import zipfile
 from pathlib import Path, PurePosixPath
 
@@ -77,6 +78,35 @@ def collect(apk, expected):
                      "notices; no complete license or legal clearance"}
 
 
+def verify_openssl_attribution(source, expected, debug):
+    require(isinstance(source, dict) and source.get("name") == "OpenSSL"
+            and source.get("license") == "Apache-2.0", "Invalid OpenSSL source identity")
+    version = source.get("version")
+    sha = source.get("sourceSha256")
+    require(isinstance(version, str) and re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)
+            and isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{64}", sha),
+            "Invalid OpenSSL source pin")
+    url = f"https://github.com/openssl/openssl/releases/download/openssl-{version}/openssl-{version}.tar.gz"
+    require(source.get("source") == url, "OpenSSL source URL mismatch")
+    notice = "assets/licenses/OpenSSL-SOURCE.txt"
+    license_path = "assets/licenses/OpenSSL-LICENSE.txt"
+    canonical = (f"OpenSSL {version} (Apache-2.0)\nSource: {url}\nSHA-256: {sha}\n"
+                 "TangKey source and build instructions: https://github.com/majhaw/TangKey\n").encode()
+    require(expected.get(notice) == canonical, "OpenSSL source attribution inconsistent with resolved inventory")
+    records = []
+    with zipfile.ZipFile(debug) as z:
+        names = z.namelist()
+        require(len(names) == len(set(names)), "Duplicate Debug APK entry")
+        for name in (notice, license_path):
+            require(name in expected and name in names and 0 < z.getinfo(name).file_size <= MAX_NOTICE,
+                    "Missing or invalid Debug OpenSSL notice")
+            raw = z.read(name)
+            require(raw == expected[name], "Altered Debug OpenSSL notice: " + name)
+            records.append({"path": name, "sha256": hashlib.sha256(raw).hexdigest()})
+    return {"name": "OpenSSL", "version": version, "license": source["license"], "source": url,
+            "sourceSha256": sha, "debugNotices": records}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("apk", type=Path)
@@ -84,6 +114,7 @@ def main():
     parser.add_argument("--native-assets", type=Path, required=True)
     parser.add_argument("--netty-assets", type=Path, required=True)
     parser.add_argument("--inventory", type=Path, required=True)
+    parser.add_argument("--debug-apk", type=Path, required=True)
     args = parser.parse_args()
     expected = expected_assets([args.native_assets, args.netty_assets])
     require(expected["assets/licenses/TangKey-LICENSE.txt"] == Path("LICENSE").read_bytes(),
@@ -94,12 +125,10 @@ def main():
                 Path("transport-netty/licenses/upstream")).as_posix()
             require(expected.get(name) == path.read_bytes(), "Netty upstream notice mismatch: " + name)
     source = json.loads(args.inventory.read_text())["nativeSourceCandidate"]
-    lines = expected["assets/licenses/OpenSSL-SOURCE.txt"].decode("utf-8").splitlines()
-    require(f"OpenSSL {source['version']} ({source['license']})" in lines and
-            f"Source: {source['source']}" in lines and
-            f"SHA-256: {source['sourceSha256']}" in lines,
-            "OpenSSL source attribution inconsistent with resolved inventory")
+    attribution = verify_openssl_attribution(source, expected, args.debug_apk)
     result = collect(args.apk, expected)
+    result["debugApkSha256"] = hashlib.sha256(args.debug_apk.read_bytes()).hexdigest()
+    result["opensslSource"] = attribution
     args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
     print(f"Verified {len(expected)} generated license assets; "
           f"inventoried {len(result['notices'])} packaged notice files")

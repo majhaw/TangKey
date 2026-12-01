@@ -12,13 +12,13 @@ out="$repo/android-app/build/generated/tangkey-native"
 mkdir -p "$repo/tang-core/build"
 work="$(mktemp -d "$repo/tang-core/build/android-native.XXXXXXXX")"
 trap 'rm -rf "$work"' EXIT
-archive="$work/openssl-4.1.0.tar.gz"
-base="https://github.com/openssl/openssl/releases/download/openssl-4.1.0"
-curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' "$base/openssl-4.1.0.tar.gz" -o "$archive"
-printf '%s  %s\n' '50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd' "$archive" | sha256sum --check
+archive="$work/openssl-4.1.1.tar.gz"
+base="https://github.com/openssl/openssl/releases/download/openssl-4.1.1"
+curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' "$base/openssl-4.1.1.tar.gz" -o "$archive"
+printf '%s  %s\n' 'cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62' "$archive" | sha256sum --check
 # A checksum pinned from the official release API is mandatory. Verify the
 # detached upstream signature against the published primary signing key too.
-curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' "$base/openssl-4.1.0.tar.gz.asc" -o "$archive.asc"
+curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' "$base/openssl-4.1.1.tar.gz.asc" -o "$archive.asc"
 curl --fail --show-error --silent --location --retry 3 --proto '=https' --proto-redir '=https' https://openssl-library.org/source/pubkeys.asc -o "$work/pubkeys.asc"
 mkdir -m 700 "$work/gnupg"
 fingerprint=B146647E45A7B33947AB226B2A2C87D161692D40
@@ -44,7 +44,7 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   (
     cd "$src"
     perl Configure "$target" -D__ANDROID_API__=29 -fPIC \
-      no-shared no-module no-dso no-pinshared no-autoload-config no-tests no-apps
+      no-shared no-module no-dso no-pinshared no-autoload-config no-tests no-apps no-ec_nistp_64_gcc_128
     make -j "$(nproc)" build_libs > "$work/make-$abi.log" 2>&1 || { tail -n 100 "$work/make-$abi.log"; exit 1; }
   )
   lib="$stage/jniLibs/$abi/libtangkey_ecmr.so"
@@ -102,7 +102,7 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   echo "Verified native ABI: $abi"
   rm -rf "$src"
 done
-printf '%s\n' 'OpenSSL 4.1.0 (Apache-2.0)' "Source: $base/openssl-4.1.0.tar.gz" 'SHA-256: 50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd' 'TangKey source and build instructions: https://github.com/majhaw/TangKey' > "$stage/assets/licenses/OpenSSL-SOURCE.txt"
+printf '%s\n' 'OpenSSL 4.1.1 (Apache-2.0)' "Source: $base/openssl-4.1.1.tar.gz" 'SHA-256: cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62' 'TangKey source and build instructions: https://github.com/majhaw/TangKey' > "$stage/assets/licenses/OpenSSL-SOURCE.txt"
 cp "$repo/LICENSE" "$stage/assets/licenses/TangKey-LICENSE.txt"
 rm -rf "$out"
 mkdir -p "$(dirname "$out")"

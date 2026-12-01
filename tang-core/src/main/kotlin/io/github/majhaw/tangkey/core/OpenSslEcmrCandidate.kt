@@ -12,11 +12,17 @@ object OpenSslEcmrCandidate {
 
     fun recover(privateScalar: ByteArray, request: PublicJwk): PublicJwk {
         require(privateScalar.size == P521.SIZE) { "Invalid scalar length" }
-        return PublicJwk.fromUncompressed(multiplyNative(privateScalar, request.uncompressed()))
+        return consumeRecoveredPoint(multiplyNative(privateScalar, request.uncompressed()))
     }
 
     fun providerVersion(): String = versionNative()
 
     private external fun versionNative(): String
     private external fun multiplyNative(scalar: ByteArray, point: ByteArray): ByteArray
+}
+
+/** Takes ownership of the raw JNI result, not the caller's private scalar. */
+internal fun consumeRecoveredPoint(bytes: ByteArray): PublicJwk {
+    try { return PublicJwk.fromUncompressed(bytes) }
+    finally { bytes.fill(0) }
 }

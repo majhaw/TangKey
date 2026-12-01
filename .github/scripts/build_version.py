@@ -14,9 +14,10 @@ WORKFLOW_ID = 434146545
 WORKFLOW_PATH = ".github/workflows/android-bootstrap.yml"
 REPO = "majhaw/TangKey"
 MAX_CODE = 2_100_000_000
-# Historical floor; any later workflow replacement requires an explicit reviewed
-# offset/floor migration. Never reset this namespace at 1.0.
-FLOOR = 900
+# Last independently verified and delivered CI candidate. Review the floor
+# with each new grouped candidate. Never reset this namespace at 1.0.
+FLOOR = 1037
+LOCAL_CODE = 900
 
 def positive(value):
     if not isinstance(value, str) or not re.fullmatch(r"[1-9][0-9]{0,9}", value):
@@ -31,7 +32,7 @@ def version(number):
 
 def from_env(env):
     if env.get("GITHUB_ACTIONS") != "true":
-        return FLOOR, BASE + ".local"
+        return LOCAL_CODE, BASE + ".local"
     if (env.get("GITHUB_REPOSITORY") != REPO
         or not env.get("GITHUB_WORKFLOW_REF", "").startswith(f"{REPO}/{WORKFLOW_PATH}@")
         or env.get("GITHUB_RUN_ATTEMPT") != "1"

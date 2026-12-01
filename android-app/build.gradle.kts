@@ -175,9 +175,9 @@ androidComponents.onVariants(androidComponents.selector().withName("release")) {
             "resolvedArtifactOccurrences" to occurrences.size,
             "identicalArtifactDuplicates" to duplicates,
             "nativeSourceCandidate" to mapOf(
-                "name" to "OpenSSL", "version" to "4.1.0", "license" to "Apache-2.0",
-                "source" to "https://github.com/openssl/openssl/releases/download/openssl-4.1.0/openssl-4.1.0.tar.gz",
-                "sourceSha256" to "50c17baf54cb008f6ce42d50deb4b28050a1aad711636cabd4b241c7e90cc2fd",
+                "name" to "OpenSSL", "version" to "4.1.1", "license" to "Apache-2.0",
+                "source" to "https://github.com/openssl/openssl/releases/download/openssl-4.1.1/openssl-4.1.1.tar.gz",
+                "sourceSha256" to "cb6a1080edd2f71fd0cf785d57df479fe67998aa166151f407cb50e50db8fc62",
                 "note" to "Pinned source candidate; verify actual compiled and packaged native code separately"))
         val output = releaseInventory.get().asFile
         output.parentFile.mkdirs()
