@@ -127,16 +127,22 @@ done
 # diagnostic listener startup. No automatic retry or skip on failure.
 if [[ "$api" == 29 ]]; then
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.IngressCapabilityTest,io.github.majhaw.tangkey.ProbeReportTest,io.github.majhaw.tangkey.LoopbackServiceTest,io.github.majhaw.tangkey.WifiBindDiagnosticTest,io.github.majhaw.tangkey.WifiListenerDiagnosticTest,io.github.majhaw.tangkey.IdentityPanelActionsTest,io.github.majhaw.tangkey.SettingsPanelActionsTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.LocalActivityJournalTest,io.github.majhaw.tangkey.IdentityBackupTest,io.github.majhaw.tangkey.KeyringStoreTest,io.github.majhaw.tangkey.EncryptedArchiveIoTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.RecoveryServiceInterlockTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.StartTicketSlotTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest'
-  expected=177
+  # RC2: 21 additional methods in the full API29 selection.
+  expected=198
 else
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.SettingsPanelActionsTest'
-  expected=109
+  # RC2: 123 @Test methods across these 13 targeted classes.
+  expected=123
 fi
 report="$RUNNER_TEMP/tangkey-instrumentation-$api.txt"
 "$adb" logcat -c
 timeout 240 "$adb" shell am instrument -w -r -e class "$classes" \
   io.github.majhaw.tangkey.debug.test/androidx.test.runner.AndroidJUnitRunner | tr -d '\r' | tee "$report"
-grep -Fx "OK ($expected tests)" "$report"
+if ! grep -Fx "OK ($expected tests)" "$report"; then
+  echo "Android API $api qualification requires exactly $expected successful tests; observed summary:" >&2
+  grep -E '^OK \([0-9]+ tests?\)$|^Tests run:|^FAILURES!!!' "$report" >&2 || true
+  exit 1
+fi
 [[ "$(system_pid)" == "$system_before" ]]
 IFS=, read -r -a class_array <<< "$classes"
 for class in "${class_array[@]}"; do
