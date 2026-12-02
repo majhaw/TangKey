@@ -195,6 +195,12 @@ class DashboardNavigationTest {
         compose.activityRule.scenario.onActivity {
             assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         }
+        // Each advanced child returns to its parent, not the dashboard.
+        for (action in listOf(KeyManagementAction.PROMOTE, KeyManagementAction.RETIRE, KeyManagementAction.DELETE_IDENTITY)) {
+            visitNative(action.label, SecureIdentityActivity::class.java)
+            compose.onNodeWithText("Advanced key management").assertIsDisplayed()
+            compose.onNodeWithText("Settings").assertDoesNotExist()
+        }
         compose.onNodeWithText("Close").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
         assertRecoveryInactive()

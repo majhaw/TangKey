@@ -94,7 +94,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var guideOpen by remember { mutableStateOf(false) }
     var keyMenuOpen by rememberSaveable { mutableStateOf(false) }
     var backupOnly by rememberSaveable { mutableStateOf(true) }
-    var returnToBackupMenu by rememberSaveable { mutableStateOf(false) }
+    var menuChildInFlight by rememberSaveable { mutableStateOf(false) }
     var pendingAnchor by rememberSaveable { mutableStateOf<String?>(null) }
     val homeScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
@@ -153,13 +153,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         identityRevision++
-        if (returnToBackupMenu) {
-            returnToBackupMenu = false
-            backupOnly = true
-            keyMenuOpen = true
-        } else if (selected == Destination.SETTINGS) {
-            pendingAnchor = SettingsAnchor.IDENTITY.name
-        }
+        // The parent menu remains composed behind the child activity.
+        // First-use import has no parent menu and returns to Home.
+        menuChildInFlight = false
     }
     fun continueSetup() {
         if (!resumed || initializing || keyMenuOpen || recoveryActive || startup != IdentityStartup.FRESH) return
@@ -178,17 +174,18 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         }
     }
     fun closeKeyMenu() {
+        if (menuChildInFlight) return
+        // Keep the existing tab ScrollState rather than forcing an anchor jump.
+        pendingAnchor = null
         keyMenuOpen = false
-        if (selected == Destination.SETTINGS) pendingAnchor =
-            (if (backupOnly) SettingsAnchor.BACKUP else SettingsAnchor.IDENTITY).name
     }
     BackHandler(enabled = keyMenuOpen || (returnToGuide && selected != Destination.HOME)) {
         if (keyMenuOpen) closeKeyMenu() else reopenGuide()
     }
     var menuGenerations by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(app, keyMenuOpen, backupOnly, resumed, identityRevision) {
+    LaunchedEffect(app, keyMenuOpen, backupOnly, resumed, identityRevision, menuChildInFlight) {
         menuGenerations = null
-        if (keyMenuOpen && !backupOnly && resumed) {
+        if (keyMenuOpen && !backupOnly && resumed && !menuChildInFlight) {
             menuGenerations = withContext(Dispatchers.IO) {
                 (IdentityPanelActions.forContext(app).refresh() as? IdentityState.Ready)?.let { it.retained.size + 1 }
             }
@@ -198,10 +195,12 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         PublicKeyManagementMenu(close = { closeKeyMenu() },
             backupOnly = backupOnly,
             generations = menuGenerations,
+            childInFlight = menuChildInFlight,
             recoveryActive = recoveryActive,
             stop = { requestRecoveryStop(context) }, open = { action ->
-            keyMenuOpen = false
-            returnToBackupMenu = backupOnly
+            if (!menuChildInFlight && resumed) {
+            menuChildInFlight = true
+            menuGenerations = null
             val intent = when (action) {
                 KeyManagementAction.EXPORT -> Intent(context, SecureBackupActivity::class.java)
                     .putExtra(SecureBackupActivity.EXPORT_REVIEW, true)
@@ -215,9 +214,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             }
             try { backupLauncher.launch(intent) }
             catch (_: Exception) {
-                returnToBackupMenu = false
-                keyMenuOpen = true
+                menuChildInFlight = false
                 android.widget.Toast.makeText(context, "Secure key management unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+            }
             }
         })
         return
@@ -267,7 +266,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                                 Text("Create new identity")
                                             }
                                             OutlinedButton(enabled = !initializing && !recoveryActive, onClick = {
-                                                returnToBackupMenu = false
+                                                menuChildInFlight = false
                                                 try { backupLauncher.launch(Intent(context, SecureRestoreActivity::class.java)) }
                                                 catch (_: Exception) {
                                                     android.widget.Toast.makeText(context, "Identity import unavailable.", android.widget.Toast.LENGTH_SHORT).show()
@@ -371,7 +370,7 @@ private fun SettingsTarget(anchor: SettingsAnchor, pending: String?, arrived: ()
 }
 
 internal enum class KeyManagementAction(val label: String, val mutation: Boolean = true) {
-    EXPORT("Review identity for export", false),
+    EXPORT("Export identity", false),
     VERIFY("Verify current identity backup", false),
     RESTORE("Import encrypted identity"),
     ROTATE("Rotate identity"),
@@ -386,7 +385,8 @@ internal enum class KeyManagementAction(val label: String, val mutation: Boolean
  */
 @Composable
 internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
-                                     backupOnly: Boolean, generations: Int? = null, stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
+                                     backupOnly: Boolean, generations: Int? = null, childInFlight: Boolean = false,
+                                     stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -403,10 +403,10 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
             if (full) Text(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
             val backupActions = setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
             KeyManagementAction.entries.filter { (it in backupActions) == backupOnly }.forEach { action ->
-                Button(enabled = (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },
+                Button(enabled = !childInFlight && (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },
                     modifier = Modifier.fillMaxWidth()) { Text(action.label) }
             }
-            OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+            OutlinedButton(enabled = !childInFlight, onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         }
     }
 }

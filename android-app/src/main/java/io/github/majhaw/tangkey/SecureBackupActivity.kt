@@ -188,7 +188,7 @@ class SecureBackupActivity : Activity() {
         body.removeAllViews()
         line("Encrypted identity backup")
         line("Do not use this test identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
-        button("Review identity for export") { review() }
+        button("Export identity") { review() }
         line("For identity changes, return to Settings > Advanced key management.")
         button("Close") { finish() }
     }
