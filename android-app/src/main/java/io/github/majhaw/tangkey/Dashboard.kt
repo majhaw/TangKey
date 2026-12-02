@@ -83,7 +83,7 @@ private fun TabIcon(destination: Destination) {
     }
 }
 
-private enum class SettingsAnchor { IDENTITY, BACKUP, PERMISSIONS, NETWORK }
+private enum class SettingsAnchor { IDENTITY, KEY_ACTIONS, BACKUP, PERMISSIONS, NETWORK }
 
 /** Retain each tab's scroll state outside the conditional menu composition. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -158,7 +158,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             backupOnly = true
             keyMenuOpen = true
         } else if (selected == Destination.SETTINGS) {
-            pendingAnchor = SettingsAnchor.IDENTITY.name
+            pendingAnchor = SettingsAnchor.KEY_ACTIONS.name
         }
     }
     fun continueSetup() {
@@ -180,14 +180,24 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     fun closeKeyMenu() {
         keyMenuOpen = false
         if (selected == Destination.SETTINGS) pendingAnchor =
-            (if (backupOnly) SettingsAnchor.BACKUP else SettingsAnchor.IDENTITY).name
+            (if (backupOnly) SettingsAnchor.BACKUP else SettingsAnchor.KEY_ACTIONS).name
     }
     BackHandler(enabled = keyMenuOpen || (returnToGuide && selected != Destination.HOME)) {
         if (keyMenuOpen) closeKeyMenu() else reopenGuide()
     }
+    var menuGenerations by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(app, keyMenuOpen, backupOnly, resumed, identityRevision) {
+        menuGenerations = null
+        if (keyMenuOpen && !backupOnly && resumed) {
+            menuGenerations = withContext(Dispatchers.IO) {
+                (IdentityPanelActions.forContext(app).refresh() as? IdentityState.Ready)?.let { it.retained.size + 1 }
+            }
+        }
+    }
     if (keyMenuOpen) {
         PublicKeyManagementMenu(close = { closeKeyMenu() },
             backupOnly = backupOnly,
+            generations = menuGenerations,
             recoveryActive = recoveryActive,
             stop = { requestRecoveryStop(context) }, open = { action ->
             keyMenuOpen = false
@@ -288,6 +298,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                         Destination.SETTINGS -> {
                             SettingsTarget(SettingsAnchor.PERMISSIONS, pendingAnchor, { pendingAnchor = null }) { NetworkReadinessPanel() }
                             DashboardCard { AppearancePanel(appearance, onAppearanceChanged) }
+                            DashboardCard { ScreenshotPrivacyPanel() }
                             SettingsTarget(SettingsAnchor.NETWORK, pendingAnchor, { pendingAnchor = null }) { SettingsPanel() }
                             DashboardCard { RecoveryOptionsPanel() }
                             SettingsTarget(SettingsAnchor.BACKUP, pendingAnchor, { pendingAnchor = null }) {
@@ -308,7 +319,15 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                 if (advancedOpen) {
                                     IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
                                         onIdentityChanged = { identityRevision++ })
-                                    Button(enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
+                                    val actionsRequester = remember { BringIntoViewRequester() }
+                                    var actionsPlaced by remember { mutableStateOf(false) }
+                                    LaunchedEffect(pendingAnchor, actionsPlaced) {
+                                        if (actionsPlaced && pendingAnchor == SettingsAnchor.KEY_ACTIONS.name) {
+                                            actionsRequester.bringIntoView()
+                                            pendingAnchor = null
+                                        }
+                                    }
+                                    Button(modifier = Modifier.bringIntoViewRequester(actionsRequester).onGloballyPositioned { actionsPlaced = true }, enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
                                         Text("Open secure key management")
                                     }
                                 }
@@ -347,7 +366,7 @@ private fun SettingsTarget(anchor: SettingsAnchor, pending: String?, arrived: ()
     var placed by remember { mutableStateOf(false) }
     LaunchedEffect(pending, placed) {
         if (placed && pending == anchor.name) {
-            requester.bringIntoView()
+            requester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f))
             arrived()
         }
     }
@@ -372,7 +391,7 @@ internal enum class KeyManagementAction(val label: String, val mutation: Boolean
  */
 @Composable
 internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
-                                     backupOnly: Boolean, stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
+                                     backupOnly: Boolean, generations: Int? = null, stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -384,9 +403,12 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
             Text("Identity details and credentials open in dedicated windows. Screenshot permission is controlled in Settings.")
             if (recoveryActive) Text("Stop Recovery before modifying the identity.",
                 color = MaterialTheme.colorScheme.error)
+            val full = !backupOnly && generations != null && generations >= io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS
+            if (!backupOnly && generations != null) Text("Key generations: $generations/${io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS}")
+            if (full) Text("Maximum number of key generations reached. Delete an existing generation before creating a new one.", color = MaterialTheme.colorScheme.error)
             val backupActions = setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
             KeyManagementAction.entries.filter { (it in backupActions) == backupOnly }.forEach { action ->
-                Button(enabled = !recoveryActive || !action.mutation, onClick = { open(action) },
+                Button(enabled = (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },
                     modifier = Modifier.fillMaxWidth()) { Text(action.label) }
             }
             OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }

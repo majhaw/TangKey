@@ -55,6 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
+        ScreenshotPolicy.attach(this, newSession = true)
         setContent {
             var appearance by remember { mutableStateOf(AppearancePreferences.read(applicationContext)) }
             var saving by remember { mutableStateOf(false) }
@@ -83,5 +84,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        ScreenshotPolicy.detach(this)
+        super.onDestroy()
     }
 }

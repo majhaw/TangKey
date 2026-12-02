@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
-import android.view.WindowManager
 import android.view.contentcapture.ContentCaptureManager
 import android.widget.Button
 import android.widget.CheckBox
@@ -49,6 +48,7 @@ class SecureIdentityActivity : Activity() {
     private var warning: TextView? = null
     private var eligible = false
     private var completion: String? = null
+    private var applying = false
     private var blockedReason: TextView? = null
     private var ineligibleReason = "Review the operation before continuing."
     private val action by lazy {
@@ -65,7 +65,7 @@ class SecureIdentityActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenshotPolicy.attach(this)
         if (Build.VERSION.SDK_INT < 30)
             getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
         body = LinearLayout(this).apply {
@@ -83,7 +83,8 @@ class SecureIdentityActivity : Activity() {
     override fun onPostResume() {
         super.onPostResume()
         resumed = true
-        completion?.let { showCompletion(it) } ?: refresh()
+        if (applying) { body.removeAllViews(); line("Applying confirmed identity change...") }
+        else completion?.let { showCompletion(it) } ?: refresh()
         main.removeCallbacks(tick)
         main.post(tick)
     }
@@ -103,6 +104,7 @@ class SecureIdentityActivity : Activity() {
     override fun onDestroy() {
         main.removeCallbacks(tick)
         worker.shutdownNow()
+        ScreenshotPolicy.detach(this)
         super.onDestroy()
     }
 
@@ -149,6 +151,7 @@ class SecureIdentityActivity : Activity() {
     }
 
     private fun refresh(message: String? = null) {
+        if (applying || completion != null) return
         val token = ++epoch
         clearControls()
         selected = null; replacement = null; observed = null
@@ -282,8 +285,9 @@ class SecureIdentityActivity : Activity() {
         val ready = expected as? IdentityState.Ready
         val generation = selected
         val successor = replacement
-        if (!eligible || acknowledgement?.isChecked != true || identityMutationBlocked()) return
-        val token = ++epoch
+        if (applying || !eligible || acknowledgement?.isChecked != true || identityMutationBlocked()) return
+        applying = true
+        ++epoch
         clearControls()
         body.removeAllViews()
         line("Applying confirmed identity change...")
@@ -312,13 +316,14 @@ class SecureIdentityActivity : Activity() {
                 } catch (e: Exception) { identityFailureMessage(e) }
                 catch (_: LinkageError) { "Cryptographic provider unavailable. Refresh identity status." }
                 main.post {
+                    applying = false
                     if (success) {
                         completion = message
                         if (resumed && !isFinishing && !isDestroyed) showCompletion(message)
-                    } else if (resumed && epoch == token) refresh(message)
+                    } else if (resumed && !isFinishing && !isDestroyed) refresh(message)
                 }
             }
-        } catch (_: RejectedExecutionException) { refresh("Identity worker unavailable.") }
+        } catch (_: RejectedExecutionException) { applying = false; refresh("Identity worker unavailable.") }
     }
 
     companion object { internal const val ACTION = "io.github.majhaw.tangkey.IDENTITY_ACTION" }

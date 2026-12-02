@@ -102,7 +102,7 @@ class SecureRestoreActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenshotPolicy.attach(this)
         if (Build.VERSION.SDK_INT < 30)
             getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -162,6 +162,7 @@ class SecureRestoreActivity : Activity() {
         clearInput()
         main.removeCallbacks(tick)
         worker.shutdownNow()
+        ScreenshotPolicy.detach(this)
         super.onDestroy()
     }
 

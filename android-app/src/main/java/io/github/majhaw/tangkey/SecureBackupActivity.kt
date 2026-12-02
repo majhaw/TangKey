@@ -72,7 +72,7 @@ class SecureBackupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenshotPolicy.attach(this)
         firstExportReview = savedInstanceState == null && intent.getBooleanExtra(EXPORT_REVIEW, false)
         // API 29 has activity-level capture control but no public View setter.
         if (Build.VERSION.SDK_INT < 30) {
@@ -135,6 +135,7 @@ class SecureBackupActivity : Activity() {
         expected = null
         selected = null
         executor.shutdownNow()
+        ScreenshotPolicy.detach(this)
         super.onDestroy()
     }
 
