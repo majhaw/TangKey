@@ -7,6 +7,9 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -59,6 +62,11 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Setup guide").performClick()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        compose.onNodeWithText("Advanced key management").assertIsDisplayed()
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.onNodeWithText("Review Android permissions").performScrollTo().performClick()
+        compose.onNodeWithText("Network readiness").assertIsDisplayed()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Configure network").performScrollTo().performClick()
@@ -182,10 +190,10 @@ class DashboardNavigationTest {
             compose.onNodeWithText(action.label).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("Cryptographic identity").assertDoesNotExist()
-        compose.onNodeWithText("Copy recovery credential").assertDoesNotExist()
+        compose.onNodeWithText("Export to Clipboard").assertDoesNotExist()
         compose.onNodeWithText("Recovery credential").assertDoesNotExist()
         compose.activityRule.scenario.onActivity {
-            assertEquals(0, it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE)
+            assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         }
         compose.onNodeWithText("Close").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
@@ -194,6 +202,8 @@ class DashboardNavigationTest {
 
     @Test fun keyMenuDisablesOnlyMutationsWhileRecoveryLeaseIsHeld() {
         compose.onNodeWithText("Home").performClick()
+        compose.onNodeWithText("Backup & restore").assertDoesNotExist()
+        compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Backup & restore").performScrollTo().performClick()
         val actions = listOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
         val lease = requireNotNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
@@ -234,11 +244,11 @@ class DashboardNavigationTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText("First-time setup").fetchSemanticsNodes().size == 1
             }
-            compose.onNodeWithText("Continue setup").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Import or restore an identity").performScrollTo().performClick()
-            compose.onNodeWithText(KeyManagementAction.RESTORE.label).performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("Close").performScrollTo().performClick()
+            compose.onNodeWithText("Create new identity").performScrollTo().assertIsDisplayed()
+            visitNative("Import or restore an identity", SecureRestoreActivity::class.java)
         }
+        compose.onNodeWithText("Backup & restore").assertDoesNotExist()
+        compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Backup & restore").performScrollTo().assertIsDisplayed()
         for (status in listOf("Backup verified", "Backup not verified", "Backup exported", "Backup outdated"))
             compose.onNodeWithText(status).assertDoesNotExist()
@@ -294,6 +304,82 @@ class DashboardNavigationTest {
             }
         } else vpn.assertIsNotEnabled()
         compose.onNodeWithText("Confirm current VPN session").assertDoesNotExist()
+        assertRecoveryInactive()
+    }
+
+    /** Actual activity-result route, not a mock navigation state. No secrets
+     * are entered and no identity changes are authorized by this helper.
+     */
+    private fun visitNative(label: String, type: Class<out android.app.Activity>) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val monitor = instrumentation.addMonitor(type.name, null, false)
+        try {
+            compose.onNodeWithText(label).performScrollTo().performClick()
+            val activity = requireNotNull(instrumentation.waitForMonitorWithTimeout(monitor, 10_000))
+            instrumentation.runOnMainSync {
+                @Suppress("DEPRECATION")
+                activity.onBackPressed()
+            }
+            instrumentation.waitForIdleSync()
+        } finally { instrumentation.removeMonitor(monitor) }
+    }
+
+    @Test fun backupChildrenReturnToParentAndSettingsKeepsBackupAnchor() {
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Backup & restore").performScrollTo().performClick()
+        visitNative(KeyManagementAction.EXPORT.label, SecureBackupActivity::class.java)
+        compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        visitNative(KeyManagementAction.VERIFY.label, SecureRestoreActivity::class.java)
+        compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        visitNative(KeyManagementAction.RESTORE.label, SecureRestoreActivity::class.java)
+        compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        compose.onNodeWithText("Close").performScrollTo().performClick()
+        compose.onNodeWithText("Settings").assertIsSelected()
+        compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        assertRecoveryInactive()
+    }
+
+    @Test fun screenshotSessionGateAndActualWindowsAreFailClosedByDefault() {
+        compose.onNodeWithText("Settings").performClick()
+        compose.onNodeWithText("Allow screenshots").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Allow screenshots").performScrollTo().assertIsOff()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        try {
+            compose.activityRule.scenario.onActivity { main ->
+                val flag = WindowManager.LayoutParams.FLAG_SECURE
+                assertTrue(main.window.attributes.flags and flag != 0)
+                val stale = ScreenshotPolicy.begin()
+                ScreenshotPolicy.disable()
+                assertFalse(ScreenshotPolicy.approve(stale, true))
+                val background = ScreenshotPolicy.begin()
+                assertFalse(ScreenshotPolicy.approve(background, false))
+                val refused = ScreenshotPolicy.begin()
+                ScreenshotPolicy.reject(refused)
+                assertFalse(ScreenshotPolicy.approve(refused, true))
+                assertFalse(ScreenshotPolicy.allowed.value)
+                assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
+                assertEquals(0, main.window.attributes.flags and flag)
+            }
+            compose.onNodeWithContentDescription("Allow screenshots").assertIsOn()
+            for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java, SecureIdentityActivity::class.java)) {
+                val child = instrumentation.startActivitySync(Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                try {
+                    instrumentation.runOnMainSync {
+                        val flag = WindowManager.LayoutParams.FLAG_SECURE
+                        assertEquals(0, child.window.attributes.flags and flag)
+                        ScreenshotPolicy.disable()
+                        assertTrue(child.window.attributes.flags and flag != 0)
+                        assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
+                    }
+                } finally { instrumentation.runOnMainSync { child.finish() } }
+            }
+            compose.activityRule.scenario.onActivity { main ->
+                ScreenshotPolicy.attach(main, newSession = true)
+                assertFalse(ScreenshotPolicy.allowed.value)
+                assertTrue(main.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            }
+        } finally { instrumentation.runOnMainSync { ScreenshotPolicy.disable() } }
         assertRecoveryInactive()
     }
 }

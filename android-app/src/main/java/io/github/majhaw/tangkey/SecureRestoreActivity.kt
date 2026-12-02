@@ -262,14 +262,14 @@ class SecureRestoreActivity : Activity() {
             if (current != null) {
                 line("Current identity to be replaced:")
                 (listOf(current.identity) + current.retained).forEachIndexed { index, id ->
-                    line((if (index == 0) "Active generation" else "Retained generation $index") +
+                    line(generationLabel(index) +
                         "\nSigning: " + id.signingKid + "\nExchange: " + id.exchangeKid)
                 }
                 line("All current local generations will be replaced by the authenticated archive. Disks relying on removed keys may become inaccessible.")
             }
             line("Authenticated archive to import:")
             prepared.generations.forEachIndexed { index, id ->
-                line((if (index == 0) "Active generation" else "Retained generation $index") +
+                line(generationLabel(index) +
                     "\nSigning: " + id.signingKid + "\nExchange: " + id.exchangeKid)
             }
             acknowledgement = CheckBox(this).apply {

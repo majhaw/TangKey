@@ -118,19 +118,21 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
             Text(if (observed.hardwareBacked) "AES wrapping key: hardware-backed"
                 else "AES wrapping key: hardware backing not reported")
             Text("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
+            Text(generationLabel(0))
             SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
             SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
             Text("Key generations: ${observed.retained.size + 1}/${IdentityKeyring.MAX_GENERATIONS}")
-            if (observed.retained.size + 1 >= IdentityKeyring.MAX_GENERATIONS)
-                Text("Maximum number of key generations reached. Delete an existing generation before creating a new one.", color = MaterialTheme.colorScheme.error)
+            if (rotationAtCapacity(observed.retained.size + 1))
+                Text(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
             observed.retained.forEachIndexed { index, retained ->
-                Text("Retained generation ${index + 1} (not advertised by default)")
+                Text(generationLabel(index + 1) + " (not advertised by default)")
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
                 SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
             }
             Text("Export, import, rotation, active-generation selection and deletion are available in secure key management. Keep a verified independent backup; destructive changes require explicit confirmation.")
         }
     }
+    if (busy || refreshPending) Text("Wait for the identity check to complete.")
     Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
     if (allowExplicitInitialization) {
         Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,

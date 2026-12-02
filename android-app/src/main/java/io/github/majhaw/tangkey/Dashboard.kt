@@ -403,9 +403,9 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
             Text("Identity details and credentials open in dedicated windows. Screenshot permission is controlled in Settings.")
             if (recoveryActive) Text("Stop Recovery before modifying the identity.",
                 color = MaterialTheme.colorScheme.error)
-            val full = !backupOnly && generations != null && generations >= io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS
+            val full = !backupOnly && rotationAtCapacity(generations)
             if (!backupOnly && generations != null) Text("Key generations: $generations/${io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS}")
-            if (full) Text("Maximum number of key generations reached. Delete an existing generation before creating a new one.", color = MaterialTheme.colorScheme.error)
+            if (full) Text(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
             val backupActions = setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
             KeyManagementAction.entries.filter { (it in backupActions) == backupOnly }.forEach { action ->
                 Button(enabled = (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },

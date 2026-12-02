@@ -189,10 +189,6 @@ class SecureBackupActivity : Activity() {
         line("Encrypted identity backup")
         line("Do not use this test identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
         button("Review identity for export") { review() }
-        button("Verify current identity backup") {
-            startActivity(Intent(this, SecureRestoreActivity::class.java)
-                .putExtra(SecureRestoreActivity.VERIFY_ONLY, true))
-        }
         line("For identity changes, return to Settings > Advanced key management.")
         button("Close") { finish() }
     }
@@ -213,7 +209,7 @@ class SecureBackupActivity : Activity() {
                     } else {
                         line("Confirm every generation to export:")
                         (listOf(state.identity) + state.retained).forEachIndexed { index, identity ->
-                            line(if (index == 0) "Active generation" else "Retained generation ${index}")
+                            line(generationLabel(index))
                             line("Signing: ${identity.signingKid}\nExchange: ${identity.exchangeKid}")
                         }
                         button("Confirm identity and choose archive") { choose(state) }

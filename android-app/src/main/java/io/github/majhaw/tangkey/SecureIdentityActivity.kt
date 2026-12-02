@@ -183,7 +183,7 @@ class SecureIdentityActivity : Activity() {
             values.forEach { identity ->
                 val item = RadioButton(this@SecureIdentityActivity).apply {
                     id = View.generateViewId()
-                    text = (if (identity == ready.identity) "Active generation" else "Retained generation ${ready.retained.indexOf(identity) + 1}") +
+                    text = generationLabel(ready, identity) +
                         "\nSigning: " + identity.signingKid + "\nExchange: " + identity.exchangeKid
                     isSaveEnabled = false
                     filterTouchesWhenObscured = true
@@ -212,7 +212,7 @@ class SecureIdentityActivity : Activity() {
         if (ready != null) {
             line("Key generations: ${all.size}/${IdentityKeyring.MAX_GENERATIONS}")
             all.forEachIndexed { index, id ->
-                line(if (index == 0) "Active generation" else "Retained generation $index")
+                line(generationLabel(index))
                 line("Signing: " + id.signingKid + "\nExchange: " + id.exchangeKid)
             }
         } else line(if (state == IdentityState.Unavailable) "Identity unavailable; no automatic repair."
@@ -220,8 +220,8 @@ class SecureIdentityActivity : Activity() {
         var label = "Confirm"
         val warningText = when (action) {
             KeyManagementAction.ROTATE -> {
-                eligible = ready != null && all.size < IdentityKeyring.MAX_GENERATIONS
-                ineligibleReason = if (ready != null) "Maximum number of key generations reached. Delete an existing generation before creating a new one." else "A readable identity is required before rotation."
+                eligible = ready != null && !rotationAtCapacity(all.size)
+                ineligibleReason = if (ready != null) FULL_KEYRING_MESSAGE else "A readable identity is required before rotation."
                 label = "Rotate and retain all keys"
                 "A new active generation will be generated. All existing keys will be retained. Create a verified independent backup."
             }
@@ -239,14 +239,9 @@ class SecureIdentityActivity : Activity() {
                     line("Choose the replacement active generation:")
                     choices(ready.retained, replacement, ready) { replacement = it; show() }
                 }
-                eligible = selected != null && all.any { it == selected } &&
-                    (selected != ready?.identity || all.size == 1 || all.drop(1).any { it == replacement })
-                ineligibleReason = when {
-                    ready == null -> "A readable identity is required."
-                    selected == null -> "Select a generation to delete."
-                    selected == ready.identity && all.size > 1 -> "Select the replacement active generation."
-                    else -> "Review the selected generation."
-                }
+                val reason = deletionSelectionReason(ready, selected, replacement)
+                eligible = reason == null
+                ineligibleReason = reason ?: ""
                 label = "Delete selected generation permanently"
                 "The selected private keys will be permanently removed. Dependent disks may become inaccessible. Deleting the last generation removes the entire identity. Keep a verified backup and independent fallback."
             }

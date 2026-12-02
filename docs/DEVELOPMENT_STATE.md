@@ -825,3 +825,6 @@ Credential file and archive destinations selected before generating a credential
 
 ### RC3 source review refinement and version namespace
 Preserve screenshot session across configuration recreation; reset on new MainActivity launch/finished session and new process. A mere resume of a live task is not a new session. Refine credential readback buffer ownership and suppress duplicate import forms during dispatched mutation. Advance version namespace to 1.0.0-rc.3 and floor 1050; update independent signing regex and version tests. No qualification initiated. Pending instrumentation regression updates and full pre-compilation review.
+
+### RC3 regression source increment
+Six new instrumented test methods (+2 DashboardNavigationTest, +4 SecureBackupScreenTest); update existing first-use, backup access, guide and default capture assertions. Both API29 and API36 select both classes, predicted 204/129, plus unchanged 179 JVM and 1 independent VPN = 513 application methods. Not execution evidence. Shared generation labels, capacity and deletion selection reasons used in the actual screens; file readback tests cover canonical transfer, alias rejection and authentication. All RC3 code/test changes pending exact-tree review and CI. No intermediate APK.
