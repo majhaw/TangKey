@@ -68,7 +68,7 @@ internal fun PrivacyText(
     val gated = remember(clipboard) {
         object : Clipboard by clipboard {
             override suspend fun setClipEntry(clipEntry: ClipEntry?) {
-                if (ScreenshotPolicy.allowed.value) clipboard.setClipEntry(clipEntry)
+                if (ScreenshotPolicy.allowed.value && clipEntry != null) clipboard.setClipEntry(clipEntry)
             }
         }
     }
@@ -78,7 +78,7 @@ internal fun PrivacyText(
                 if (ScreenshotPolicy.allowed.value) legacy.setText(annotatedString)
             }
             override fun setClip(clipEntry: ClipEntry?) {
-                if (ScreenshotPolicy.allowed.value) legacy.setClip(clipEntry)
+                if (ScreenshotPolicy.allowed.value && clipEntry != null) legacy.setClip(clipEntry)
             }
         }
     }

@@ -159,7 +159,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         settingsAnchors.clear()
     }
     fun anchorModifier(anchor: SettingsAnchor): Modifier =
-        Modifier.onGloballyPositioned { coordinates ->
+        Modifier.testTag("settings-anchor-${anchor.name}").onGloballyPositioned { coordinates ->
             // Root position plus the current scroll value is independent of
             // scroll movement and captures real layout rather than a guessed height.
             settingsAnchors[anchor.name] = coordinates.positionInRoot().y.roundToInt() + settingsScroll.value
@@ -231,7 +231,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         menuChildInFlight = false
     }
     fun continueSetup() {
-        if (!resumed || initializing || keyMenuOpen || recoveryActive || startup != IdentityStartup.FRESH) return
+        if (!resumed || initializing || keyMenuOpen || menuChildInFlight || recoveryActive || startup != IdentityStartup.FRESH) return
         initializing = true
         initializationMessage = null
         scope.launch {
@@ -277,9 +277,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             recoveryActive = recoveryActive,
             stop = { requestRecoveryStop(context) }, open = { action ->
             if (!menuChildInFlight && resumed) {
-            menuChildInFlight = true
-            menuGenerations = null
-            val intent = when (action) {
+                menuChildInFlight = true
+                menuGenerations = null
+                val intent = when (action) {
                 KeyManagementAction.EXPORT -> Intent(context, SecureBackupActivity::class.java)
                     .putExtra(SecureBackupActivity.EXPORT_REVIEW, true)
                 KeyManagementAction.VERIFY -> Intent(context, SecureRestoreActivity::class.java)
@@ -357,14 +357,17 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                         IdentityStartup.FRESH -> {
                                             PrivacyText("First-time setup", style = MaterialTheme.typography.titleMedium)
                                             PrivacyText("Create a new identity, or import an existing encrypted identity first.")
-                                            Button(enabled = resumed && !initializing && !recoveryActive, onClick = { continueSetup() }) {
+                                            Button(enabled = resumed && !initializing && !recoveryActive && !menuChildInFlight, onClick = { continueSetup() }) {
                                                 PrivacyText("Create new identity")
                                             }
-                                            OutlinedButton(enabled = !initializing && !recoveryActive, onClick = {
-                                                menuChildInFlight = false
-                                                try { backupLauncher.launch(Intent(context, SecureRestoreActivity::class.java)) }
-                                                catch (_: Exception) {
-                                                    android.widget.Toast.makeText(context, "Identity import unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+                                            OutlinedButton(enabled = resumed && !initializing && !recoveryActive && !menuChildInFlight, onClick = {
+                                                if (resumed && !menuChildInFlight) {
+                                                    menuChildInFlight = true
+                                                    try { backupLauncher.launch(Intent(context, SecureRestoreActivity::class.java)) }
+                                                    catch (_: Exception) {
+                                                        menuChildInFlight = false
+                                                        android.widget.Toast.makeText(context, "Identity import unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
                                             }) { PrivacyText("Import or restore an identity") }
                                         }

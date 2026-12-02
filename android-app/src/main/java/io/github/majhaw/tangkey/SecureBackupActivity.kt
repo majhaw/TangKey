@@ -416,7 +416,19 @@ class SecureBackupActivity : Activity() {
         }
     }
 
+    private fun canReadAndWrite(uri: Uri): Boolean = try {
+        checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    } catch (_: Exception) { false }
+
     private fun beginWrite(uri: Uri, snapshot: IdentityState.Ready, credentialFile: Uri?) {
+        // Fail before generating a credential or truncating either destination if
+        // either actual transient grant is missing. A provider can still fail later.
+        if (!canReadAndWrite(uri) || (credentialFile != null && !canReadAndWrite(credentialFile))) {
+            abort("Read and write access is required for every selected document. No export data was written.")
+            return
+        }
         // Both pickers are finished before any credential can be generated.
         expected = null
         archiveDestination = null
