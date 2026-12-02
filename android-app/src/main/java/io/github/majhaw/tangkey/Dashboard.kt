@@ -13,7 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import kotlinx.coroutines.flow.collect
@@ -109,10 +109,13 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var menuOriginAnchor by rememberSaveable { mutableStateOf<String?>(null) }
     var menuOriginOffset by rememberSaveable { mutableStateOf<Int?>(null) }
     var settingsTail by rememberSaveable { mutableStateOf(0) }
-    var settingsViewportTop by remember { mutableStateOf<Int?>(null) }
     var settingsViewportHeight by remember { mutableStateOf(0) }
     var settingsContentHeight by remember { mutableStateOf(0) }
     var settingsLoaded by remember { mutableStateOf(false) }
+    var recoveryOptionsLoaded by remember { mutableStateOf(false) }
+    var identityPanelLoaded by remember { mutableStateOf(false) }
+    var settingsContentCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val anchorCoordinates = remember { mutableMapOf<String, LayoutCoordinates>() }
     val settingsAnchors = remember { mutableStateMapOf<String, Int>() }
     val density = LocalDensity.current
     val settingsBottomPadding = with(density) { 20.dp.roundToPx() }
@@ -152,24 +155,37 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         }
     }
     fun resetSettingsGeometry() {
-        settingsViewportTop = null
         settingsViewportHeight = 0
         settingsContentHeight = 0
         settingsLoaded = false
+        recoveryOptionsLoaded = false
+        identityPanelLoaded = false
+        settingsContentCoordinates = null
+        anchorCoordinates.clear()
         settingsAnchors.clear()
+    }
+    fun measureSettingsAnchors() {
+        val content = settingsContentCoordinates ?: return
+        if (!content.isAttached) return
+        for ((name, coordinates) in anchorCoordinates) {
+            if (coordinates.isAttached) {
+                // Both nodes share the scrolling ancestor: relative coordinates
+                // do not depend on the requested versus actually placed scroll.
+                val y = content.localPositionOf(coordinates, Offset.Zero).y
+                if (y.isFinite()) settingsAnchors[name] = y.roundToInt()
+            } else settingsAnchors.remove(name)
+        }
     }
     fun anchorModifier(anchor: SettingsAnchor): Modifier =
         Modifier.testTag("settings-anchor-${anchor.name}").onGloballyPositioned { coordinates ->
-            // Root position plus the current scroll value is independent of
-            // scroll movement and captures real layout rather than a guessed height.
-            settingsAnchors[anchor.name] = coordinates.positionInRoot().y.roundToInt() + settingsScroll.value
+            anchorCoordinates[anchor.name] = coordinates
+            measureSettingsAnchors()
         }
     fun openKeyMenu(backup: Boolean) {
         val anchor = if (backup) SettingsAnchor.BACKUP else SettingsAnchor.ADVANCED_MENU
-        val top = settingsViewportTop
         val target = settingsAnchors[anchor.name]
         menuOriginAnchor = anchor.name
-        menuOriginOffset = if (top != null && target != null) target - top - settingsScroll.value else null
+        menuOriginOffset = target?.minus(settingsScroll.value)
         pendingAnchor = null
         resetSettingsGeometry()
         backupOnly = backup
@@ -191,17 +207,18 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     val requestedAnchorY = pendingAnchor?.let { settingsAnchors[it] }
     LaunchedEffect(selected, keyMenuOpen, pendingAnchor, pendingOffset, requestedAnchorY,
-        settingsViewportTop, settingsViewportHeight, settingsContentHeight, settingsLoaded,
-        settingsScroll.maxValue, settingsTail) {
+        settingsViewportHeight, settingsContentHeight, settingsLoaded, recoveryOptionsLoaded,
+        identityPanelLoaded, settingsScroll.maxValue, settingsTail) {
         val request = pendingAnchor ?: return@LaunchedEffect
-        if (selected != Destination.SETTINGS || keyMenuOpen || !settingsLoaded) return@LaunchedEffect
+        if (selected != Destination.SETTINGS || keyMenuOpen || !settingsLoaded ||
+            !recoveryOptionsLoaded || (request == SettingsAnchor.ADVANCED_MENU.name && !identityPanelLoaded))
+            return@LaunchedEffect
         // Wait for the loaded settings composition to be measured; recomposition
         // or a changed anchor restarts this effect, never a fixed delay.
         withFrameNanos { }
         val anchor = settingsAnchors[request] ?: return@LaunchedEffect
-        val viewportTop = settingsViewportTop ?: return@LaunchedEffect
         if (settingsViewportHeight <= 0 || settingsContentHeight <= 0) return@LaunchedEffect
-        val target = settingsScrollTarget(anchor, viewportTop, pendingOffset)
+        val target = settingsScrollTarget(anchor, 0, pendingOffset)
         val tail = settingsScrollTail(target, settingsViewportHeight, settingsContentHeight + settingsBottomPadding)
         if (settingsTail != tail) {
             settingsTail = tail
@@ -332,16 +349,21 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 }
                 val viewportModifier = Modifier.weight(1f).fillMaxWidth().then(
                     if (selected == Destination.SETTINGS)
-                        Modifier.testTag("settings-scroll-viewport").onGloballyPositioned { coordinates ->
-                            settingsViewportTop = coordinates.positionInRoot().y.roundToInt()
-                            settingsViewportHeight = coordinates.size.height
+                        Modifier.testTag("settings-scroll-viewport").onSizeChanged {
+                            settingsViewportHeight = it.height
                         }
                     else Modifier)
                 Box(viewportModifier) {
                 val trailing = if (selected == Destination.SETTINGS) with(density) { settingsTail.toDp() } else 0.dp
-                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 20.dp + trailing)
-                    .then(if (selected == Destination.SETTINGS)
-                        Modifier.onSizeChanged { settingsContentHeight = it.height } else Modifier),
+                Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 20.dp + trailing)) {
+                Column(Modifier.fillMaxWidth().then(if (selected == Destination.SETTINGS)
+                    Modifier.onGloballyPositioned { coordinates ->
+                        // An inner unpadded content node measures the actual
+                        // scrollable content, not the clipped viewport.
+                        settingsContentCoordinates = coordinates
+                        settingsContentHeight = coordinates.size.height
+                        measureSettingsAnchors()
+                    } else Modifier),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (selected) {
                         Destination.HOME -> {
@@ -401,21 +423,30 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                 SettingsPanel(headingModifier = anchorModifier(SettingsAnchor.NETWORK),
                                     onInitialReadComplete = { settingsLoaded = it })
                             }
-                            DashboardCard { RecoveryOptionsPanel() }
+                            DashboardCard { RecoveryOptionsPanel(onInitialReadComplete = { recoveryOptionsLoaded = it }) }
                             DashboardCard {
-                                Button(modifier = anchorModifier(SettingsAnchor.BACKUP), enabled = !initializing,
-                                    onClick = { openKeyMenu(true) }) { PrivacyText("Backup & restore") }
+                                // The tagged anchor has no Material minimum-touch-size
+                                // modifier between its measured and semantic bounds.
+                                Box(anchorModifier(SettingsAnchor.BACKUP)) {
+                                    Button(enabled = !initializing,
+                                        onClick = { openKeyMenu(true) }) { PrivacyText("Backup & restore") }
+                                }
                             }
                             DashboardCard {
-                                OutlinedButton(modifier = anchorModifier(SettingsAnchor.IDENTITY), enabled = !initializing, onClick = { advancedOpen = !advancedOpen }) {
-                                    PrivacyText("Advanced key management")
+                                Box(anchorModifier(SettingsAnchor.IDENTITY)) {
+                                    OutlinedButton(enabled = !initializing, onClick = {
+                                        advancedOpen = !advancedOpen
+                                        if (!advancedOpen) identityPanelLoaded = false
+                                    }) { PrivacyText("Advanced key management") }
                                 }
                                 if (advancedOpen) {
                                     IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
-                                        onIdentityChanged = { identityRevision++ })
-                                    Button(modifier = anchorModifier(SettingsAnchor.ADVANCED_MENU), enabled = !initializing,
-                                        onClick = { openKeyMenu(false) }) {
-                                        PrivacyText("Open secure key management")
+                                        onIdentityChanged = { identityRevision++ },
+                                        onInitialReadComplete = { identityPanelLoaded = it })
+                                    Box(anchorModifier(SettingsAnchor.ADVANCED_MENU)) {
+                                        Button(enabled = !initializing, onClick = { openKeyMenu(false) }) {
+                                            PrivacyText("Open secure key management")
+                                        }
                                     }
                                 }
                             }
@@ -428,6 +459,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             VariantQualificationTools()
                         }
                     }
+                }
                 }
                 }
             }

@@ -10,6 +10,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -91,7 +92,7 @@ internal fun NetworkReadinessPanel(headingModifier: Modifier = Modifier) {
         catch (_: Exception) { message = "Android settings could not be opened." }
     }
     val enabled = resumed && !busy
-    PrivacyText("Network readiness", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
+    Box(headingModifier) { PrivacyText("Network readiness", style = MaterialTheme.typography.titleLarge) }
     PrivacyText("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
     PrivacyText("Foreground checks only. Precise location is required to identify the Wi-Fi access point; no location is stored or transmitted.")
     PrivacyText("Network state: ${if (prerequisites.networkState && prerequisites.wifiState) "Available" else "Unavailable"}")

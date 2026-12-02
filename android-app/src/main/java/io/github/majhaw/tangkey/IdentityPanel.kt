@@ -12,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -36,7 +37,8 @@ import kotlinx.coroutines.withContext
 
 /** Advanced identity metadata and explicit re-creation after intentional deletion. */
 @Composable
-internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChanged: () -> Unit) {
+internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChanged: () -> Unit,
+                           onInitialReadComplete: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
@@ -97,6 +99,7 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
         }
     }
 
+    SideEffect { onInitialReadComplete(state != null && !refreshPending && !busy) }
     PrivacyText("Cryptographic identity", style = MaterialTheme.typography.titleLarge)
     PrivacyText("Candidate build: use disposable test data only.")
     if (!mutationAllowed) {

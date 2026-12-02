@@ -71,7 +71,7 @@ internal fun RecoveryNotificationButton(state: RecoveryNotificationState, onClic
 }
 
 @Composable
-internal fun RecoveryOptionsPanel() {
+internal fun RecoveryOptionsPanel(onInitialReadComplete: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by TangRecoveryService.state.collectAsState()
@@ -125,6 +125,7 @@ internal fun RecoveryOptionsPanel() {
         boot = values.second
         busy = false
     }
+    SideEffect { onInitialReadComplete(!busy) }
     PrivacyText("Recovery options", style = MaterialTheme.typography.titleLarge)
     PrivacyText("Recovery requires trusted Wi-Fi or a confirmed VPN session. Android may limit locked-screen operation; boot recovery applies only to Wi-Fi.")
     OutlinedTextField(duration, { if (it.length <= 3 && it.all(Char::isDigit)) duration = it },

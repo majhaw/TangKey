@@ -9,6 +9,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
@@ -92,7 +93,7 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     }
 
     SideEffect { onInitialReadComplete(observed != null || !busy) }
-    PrivacyText("Experimental server settings", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
+    Box(headingModifier) { PrivacyText("Experimental server settings", style = MaterialTheme.typography.titleLarge) }
     PrivacyText("Preferences only. Saving does not start a server or enable recovery.")
     PrivacyText(when (observed) {
         null -> "Checking settings..."

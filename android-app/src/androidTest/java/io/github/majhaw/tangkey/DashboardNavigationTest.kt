@@ -65,12 +65,21 @@ class DashboardNavigationTest {
     private fun assertSettingsTargetTop(anchor: String, label: String) {
         // Unclipped bounds prevent a partially hidden control from falsely
         // passing the top-alignment assertion.
-        compose.waitUntil(5_000) {
-            runCatching {
-                val top = compose.onNodeWithTag("settings-scroll-viewport").getUnclippedBoundsInRoot().top
-                val target = compose.onNodeWithTag("settings-anchor-$anchor").getUnclippedBoundsInRoot().top
-                kotlin.math.abs(top.value - target.value) <= 2f
-            }.getOrDefault(false)
+        var lastGeometry = "Not measured"
+        try {
+            compose.waitUntil(5_000) {
+                try {
+                    val top = compose.onNodeWithTag("settings-scroll-viewport").getUnclippedBoundsInRoot().top.value
+                    val target = compose.onNodeWithTag("settings-anchor-$anchor").getUnclippedBoundsInRoot().top.value
+                    lastGeometry = "viewport=$top anchor=$target delta=${target - top}dp"
+                    kotlin.math.abs(top - target) <= 2f
+                } catch (e: AssertionError) {
+                    lastGeometry = "Missing anchor or viewport"
+                    false
+                }
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Settings anchor $anchor did not align: $lastGeometry", e)
         }
         compose.onNodeWithText(label).assertIsDisplayed()
     }
@@ -80,6 +89,10 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
         assertSettingsTargetTop("IDENTITY", "Advanced key management")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.onNodeWithText("Open backup settings").performScrollTo().performClick()
+        assertSettingsTargetTop("BACKUP", "Backup & restore")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Review Android permissions").performScrollTo().performClick()
@@ -202,7 +215,12 @@ class DashboardNavigationTest {
     @Test fun publicKeyManagementMenuIsSeparateAndContainsOnlyStaticActions() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
-        compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Checking identity...").fetchSemanticsNodes().isEmpty()
+        }
+        val opening = compose.onNodeWithText("Open secure key management").performScrollTo()
+        val previousTop = compose.onNodeWithTag("settings-anchor-ADVANCED_MENU").getUnclippedBoundsInRoot().top.value
+        opening.performClick()
         compose.onNodeWithText("Advanced key management").assertIsDisplayed()
         for (action in KeyManagementAction.entries.filter { it !in setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE) }) {
             compose.onNodeWithText(action.label).performScrollTo().assertIsDisplayed()
@@ -221,6 +239,13 @@ class DashboardNavigationTest {
         }
         compose.onNodeWithText("Close").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        compose.waitUntil(5_000) {
+            runCatching {
+                val restored = compose.onNodeWithTag("settings-anchor-ADVANCED_MENU").getUnclippedBoundsInRoot().top.value
+                kotlin.math.abs(restored - previousTop) <= 2f
+            }.getOrDefault(false)
+        }
+        compose.onNodeWithText("Open secure key management").assertIsDisplayed()
         assertRecoveryInactive()
     }
 
