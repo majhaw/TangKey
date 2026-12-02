@@ -10,10 +10,14 @@ import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.collect
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -83,10 +87,15 @@ private fun TabIcon(destination: Destination) {
     }
 }
 
-private enum class SettingsAnchor { IDENTITY, BACKUP, PERMISSIONS, NETWORK }
+private enum class SettingsAnchor { IDENTITY, BACKUP, PERMISSIONS, NETWORK, ADVANCED_MENU }
+
+internal fun settingsScrollTarget(anchorAtZero: Int, viewportTop: Int, desiredOffset: Int): Int =
+    (anchorAtZero - viewportTop - desiredOffset).coerceAtLeast(0)
+
+internal fun settingsScrollTail(target: Int, viewportHeight: Int, baseHeight: Int): Int =
+    (target + viewportHeight - baseHeight).coerceAtLeast(0)
 
 /** Retain each tab's scroll state outside the conditional menu composition. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged: (AppearanceMode) -> Unit) {
     var destination by rememberSaveable { mutableStateOf(Destination.HOME.name) }
@@ -94,8 +103,22 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var guideOpen by remember { mutableStateOf(false) }
     var keyMenuOpen by rememberSaveable { mutableStateOf(false) }
     var backupOnly by rememberSaveable { mutableStateOf(true) }
-    var returnToBackupMenu by rememberSaveable { mutableStateOf(false) }
+    var menuChildInFlight by rememberSaveable { mutableStateOf(false) }
     var pendingAnchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingOffset by rememberSaveable { mutableStateOf(0) }
+    var menuOriginAnchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuOriginOffset by rememberSaveable { mutableStateOf<Int?>(null) }
+    var settingsTail by rememberSaveable { mutableStateOf(0) }
+    var settingsViewportHeight by remember { mutableStateOf(0) }
+    var settingsContentHeight by remember { mutableStateOf(0) }
+    var settingsLoaded by remember { mutableStateOf(false) }
+    var recoveryOptionsLoaded by remember { mutableStateOf(false) }
+    var identityPanelLoaded by remember { mutableStateOf(false) }
+    var settingsContentCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    val anchorCoordinates = remember { mutableMapOf<String, LayoutCoordinates>() }
+    val settingsAnchors = remember { mutableStateMapOf<String, Int>() }
+    val density = LocalDensity.current
+    val settingsBottomPadding = with(density) { 20.dp.roundToPx() }
     val homeScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
     val activityScroll = rememberScrollState()
@@ -131,21 +154,88 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             if (startup == IdentityStartup.READY) initializationMessage = null
         }
     }
-    fun openBackupMenu() {
-        backupOnly = true
+    fun resetSettingsGeometry() {
+        settingsViewportHeight = 0
+        settingsContentHeight = 0
+        settingsLoaded = false
+        recoveryOptionsLoaded = false
+        identityPanelLoaded = false
+        settingsContentCoordinates = null
+        anchorCoordinates.clear()
+        settingsAnchors.clear()
+    }
+    fun measureSettingsAnchors() {
+        val content = settingsContentCoordinates ?: return
+        if (!content.isAttached) return
+        for ((name, coordinates) in anchorCoordinates) {
+            if (coordinates.isAttached) {
+                // Both nodes share the scrolling ancestor: relative coordinates
+                // do not depend on the requested versus actually placed scroll.
+                val y = content.localPositionOf(coordinates, Offset.Zero).y
+                if (y.isFinite()) settingsAnchors[name] = y.roundToInt()
+            } else settingsAnchors.remove(name)
+        }
+    }
+    fun anchorModifier(anchor: SettingsAnchor): Modifier =
+        Modifier.testTag("settings-anchor-${anchor.name}").onGloballyPositioned { coordinates ->
+            anchorCoordinates[anchor.name] = coordinates
+            measureSettingsAnchors()
+        }
+    fun openKeyMenu(backup: Boolean) {
+        val anchor = if (backup) SettingsAnchor.BACKUP else SettingsAnchor.ADVANCED_MENU
+        val target = settingsAnchors[anchor.name]
+        menuOriginAnchor = anchor.name
+        menuOriginOffset = target?.minus(settingsScroll.value)
+        pendingAnchor = null
+        resetSettingsGeometry()
+        backupOnly = backup
         keyMenuOpen = true
     }
     fun showSettings(anchor: SettingsAnchor, fromGuide: Boolean = false) {
         if (anchor == SettingsAnchor.IDENTITY) advancedOpen = true
         guideOpen = false
         returnToGuide = fromGuide
+        if (selected != Destination.SETTINGS) resetSettingsGeometry()
+        pendingOffset = 0
         pendingAnchor = anchor.name
         destination = Destination.SETTINGS.name
+    }
+    LaunchedEffect(settingsScroll) {
+        settingsScroll.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) pendingAnchor = null
+        }
+    }
+    val requestedAnchorY = pendingAnchor?.let { settingsAnchors[it] }
+    LaunchedEffect(selected, keyMenuOpen, pendingAnchor, pendingOffset, requestedAnchorY,
+        settingsViewportHeight, settingsContentHeight, settingsLoaded, recoveryOptionsLoaded,
+        identityPanelLoaded, settingsScroll.maxValue, settingsTail) {
+        val request = pendingAnchor ?: return@LaunchedEffect
+        if (selected != Destination.SETTINGS || keyMenuOpen || !settingsLoaded ||
+            !recoveryOptionsLoaded || (request == SettingsAnchor.ADVANCED_MENU.name && !identityPanelLoaded))
+            return@LaunchedEffect
+        // Wait for the loaded settings composition to be measured; recomposition
+        // or a changed anchor restarts this effect, never a fixed delay.
+        withFrameNanos { }
+        val anchor = settingsAnchors[request] ?: return@LaunchedEffect
+        if (settingsViewportHeight <= 0 || settingsContentHeight <= 0) return@LaunchedEffect
+        val target = settingsScrollTarget(anchor, 0, pendingOffset)
+        val tail = settingsScrollTail(target, settingsViewportHeight, settingsContentHeight + settingsBottomPadding)
+        if (settingsTail != tail) {
+            settingsTail = tail
+            return@LaunchedEffect
+        }
+        if (settingsScroll.maxValue == Int.MAX_VALUE || settingsScroll.maxValue < target) return@LaunchedEffect
+        settingsScroll.scrollTo(target)
+        withFrameNanos { }
+        if (pendingAnchor == request && settingsAnchors[request] == anchor && settingsScroll.value == target)
+            pendingAnchor = null
     }
     val state by TangRecoveryService.state.collectAsState()
     val reserved by RecoveryServiceInterlock.reserved.collectAsState()
     val recoveryActive = reserved || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED)
     fun reopenGuide() {
+        pendingAnchor = null
+        resetSettingsGeometry()
         destination = Destination.HOME.name
         returnToGuide = false
         keyMenuOpen = false
@@ -153,16 +243,12 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         identityRevision++
-        if (returnToBackupMenu) {
-            returnToBackupMenu = false
-            backupOnly = true
-            keyMenuOpen = true
-        } else if (selected == Destination.SETTINGS) {
-            pendingAnchor = SettingsAnchor.IDENTITY.name
-        }
+        // The parent menu remains composed behind the child activity.
+        // First-use import has no parent menu and returns to Home.
+        menuChildInFlight = false
     }
     fun continueSetup() {
-        if (!resumed || initializing || keyMenuOpen || recoveryActive || startup != IdentityStartup.FRESH) return
+        if (!resumed || initializing || keyMenuOpen || menuChildInFlight || recoveryActive || startup != IdentityStartup.FRESH) return
         initializing = true
         initializationMessage = null
         scope.launch {
@@ -178,17 +264,23 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         }
     }
     fun closeKeyMenu() {
+        if (menuChildInFlight) return
+        // Restore the exact previous screen position of the opening control,
+        // even if refreshed content above it changed height while the menu was open.
+        val offset = menuOriginOffset
+        pendingOffset = offset ?: 0
+        pendingAnchor = if (selected == Destination.SETTINGS && offset != null) menuOriginAnchor else null
+        menuOriginAnchor = null
+        menuOriginOffset = null
         keyMenuOpen = false
-        if (selected == Destination.SETTINGS) pendingAnchor =
-            (if (backupOnly) SettingsAnchor.BACKUP else SettingsAnchor.IDENTITY).name
     }
     BackHandler(enabled = keyMenuOpen || (returnToGuide && selected != Destination.HOME)) {
         if (keyMenuOpen) closeKeyMenu() else reopenGuide()
     }
     var menuGenerations by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(app, keyMenuOpen, backupOnly, resumed, identityRevision) {
+    LaunchedEffect(app, keyMenuOpen, backupOnly, resumed, identityRevision, menuChildInFlight) {
         menuGenerations = null
-        if (keyMenuOpen && !backupOnly && resumed) {
+        if (keyMenuOpen && !backupOnly && resumed && !menuChildInFlight) {
             menuGenerations = withContext(Dispatchers.IO) {
                 (IdentityPanelActions.forContext(app).refresh() as? IdentityState.Ready)?.let { it.retained.size + 1 }
             }
@@ -198,11 +290,13 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         PublicKeyManagementMenu(close = { closeKeyMenu() },
             backupOnly = backupOnly,
             generations = menuGenerations,
+            childInFlight = menuChildInFlight,
             recoveryActive = recoveryActive,
             stop = { requestRecoveryStop(context) }, open = { action ->
-            keyMenuOpen = false
-            returnToBackupMenu = backupOnly
-            val intent = when (action) {
+            if (!menuChildInFlight && resumed) {
+                menuChildInFlight = true
+                menuGenerations = null
+                val intent = when (action) {
                 KeyManagementAction.EXPORT -> Intent(context, SecureBackupActivity::class.java)
                     .putExtra(SecureBackupActivity.EXPORT_REVIEW, true)
                 KeyManagementAction.VERIFY -> Intent(context, SecureRestoreActivity::class.java)
@@ -215,9 +309,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             }
             try { backupLauncher.launch(intent) }
             catch (_: Exception) {
-                returnToBackupMenu = false
-                keyMenuOpen = true
+                menuChildInFlight = false
                 android.widget.Toast.makeText(context, "Secure key management unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+            }
             }
         })
         return
@@ -227,7 +321,13 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         bottomBar = {
             NavigationBar {
                 Destination.entries.forEach { tab ->
-                    NavigationBarItem(selected = selected == tab, onClick = { returnToGuide = false; guideOpen = false; pendingAnchor = null; destination = tab.name },
+                    NavigationBarItem(selected = selected == tab, onClick = {
+                        returnToGuide = false
+                        guideOpen = false
+                        pendingAnchor = null
+                        if (selected != tab) resetSettingsGeometry()
+                        destination = tab.name
+                    },
                         icon = { TabIcon(tab) }, label = { Text(tab.label) })
                 }
             }
@@ -237,9 +337,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { TabIcon(Destination.HOME) }
                 Spacer(Modifier.width(10.dp))
-                Text("TangKey", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                PrivacyText("TangKey", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 if (recoveryActive)
-                    TextButton(onClick = { requestRecoveryStop(context) }) { Text("Stop") }
+                    TextButton(onClick = { requestRecoveryStop(context) }) { PrivacyText("Stop") }
             }
             key(selected) {
                 val scroll = when (selected) {
@@ -247,81 +347,107 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                     Destination.SETTINGS -> settingsScroll
                     Destination.ACTIVITY -> activityScroll
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 20.dp),
+                val viewportModifier = Modifier.weight(1f).fillMaxWidth().then(
+                    if (selected == Destination.SETTINGS)
+                        Modifier.testTag("settings-scroll-viewport").onSizeChanged {
+                            settingsViewportHeight = it.height
+                        }
+                    else Modifier)
+                Box(viewportModifier) {
+                val bottomPadding = if (selected == Destination.SETTINGS)
+                    with(density) { (settingsBottomPadding + settingsTail).toDp() } else 20.dp
+                Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = bottomPadding)) {
+                Column(Modifier.fillMaxWidth().then(if (selected == Destination.SETTINGS)
+                    Modifier.onGloballyPositioned { coordinates ->
+                        // An inner unpadded content node measures the actual
+                        // scrollable content, not the clipped viewport.
+                        settingsContentCoordinates = coordinates
+                        settingsContentHeight = coordinates.size.height
+                        measureSettingsAnchors()
+                    } else Modifier),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (selected) {
                         Destination.HOME -> {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Recovery overview", style = MaterialTheme.typography.titleMedium,
+                                PrivacyText("Recovery overview", style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f))
-                                TextButton(onClick = { guideOpen = true }) { Text("Setup guide") }
+                                TextButton(onClick = { guideOpen = true }) { PrivacyText("Setup guide") }
                             }
                             if (startup == IdentityStartup.FRESH || initializing || initializationMessage != null ||
                                 startup == IdentityStartup.DELETED || startup == IdentityStartup.UNAVAILABLE) {
                                 DashboardCard {
                                     when (startup) {
                                         IdentityStartup.FRESH -> {
-                                            Text("First-time setup", style = MaterialTheme.typography.titleMedium)
-                                            Text("Create a new identity, or import an existing encrypted identity first.")
-                                            Button(enabled = resumed && !initializing && !recoveryActive, onClick = { continueSetup() }) {
-                                                Text("Create new identity")
+                                            PrivacyText("First-time setup", style = MaterialTheme.typography.titleMedium)
+                                            PrivacyText("Create a new identity, or import an existing encrypted identity first.")
+                                            Button(enabled = resumed && !initializing && !recoveryActive && !menuChildInFlight, onClick = { continueSetup() }) {
+                                                PrivacyText("Create new identity")
                                             }
-                                            OutlinedButton(enabled = !initializing && !recoveryActive, onClick = {
-                                                returnToBackupMenu = false
-                                                try { backupLauncher.launch(Intent(context, SecureRestoreActivity::class.java)) }
-                                                catch (_: Exception) {
-                                                    android.widget.Toast.makeText(context, "Identity import unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+                                            OutlinedButton(enabled = resumed && !initializing && !recoveryActive && !menuChildInFlight, onClick = {
+                                                if (resumed && !menuChildInFlight) {
+                                                    menuChildInFlight = true
+                                                    try { backupLauncher.launch(Intent(context, SecureRestoreActivity::class.java)) }
+                                                    catch (_: Exception) {
+                                                        menuChildInFlight = false
+                                                        android.widget.Toast.makeText(context, "Identity import unavailable.", android.widget.Toast.LENGTH_SHORT).show()
+                                                    }
                                                 }
-                                            }) { Text("Import or restore an identity") }
+                                            }) { PrivacyText("Import or restore an identity") }
                                         }
                                         IdentityStartup.DELETED -> {
-                                            Text("Identity intentionally deleted. No keys will be generated automatically.")
+                                            PrivacyText("Identity intentionally deleted. No keys will be generated automatically.")
                                             OutlinedButton(onClick = {
                                                 showSettings(SettingsAnchor.IDENTITY)
-                                            }) { Text("Advanced key management") }
+                                            }) { PrivacyText("Advanced key management") }
                                         }
                                         IdentityStartup.UNAVAILABLE -> {
-                                            Text("Identity unavailable. Recovery is blocked; no automatic replacement.",
+                                            PrivacyText("Identity unavailable. Recovery is blocked; no automatic replacement.",
                                                 color = MaterialTheme.colorScheme.error)
                                             OutlinedButton(onClick = {
                                                 showSettings(SettingsAnchor.IDENTITY)
-                                            }) { Text("Advanced key management") }
+                                            }) { PrivacyText("Advanced key management") }
                                         }
                                         else -> Unit
                                     }
-                                    if (initializing) Text("Preparing identity...")
-                                    if (recoveryActive) Text("Stop Recovery before creating or importing an identity.")
-                                    initializationMessage?.let { Text(it) }
+                                    if (initializing) PrivacyText("Preparing identity...")
+                                    if (recoveryActive) PrivacyText("Stop Recovery before creating or importing an identity.")
+                                    initializationMessage?.let { PrivacyText(it) }
                                 }
                             }
                             RecoveryServicePanel(identityRevision = identityRevision, identityReady = startup == IdentityStartup.READY)
                         }
                         Destination.SETTINGS -> {
-                            SettingsTarget(SettingsAnchor.PERMISSIONS, pendingAnchor, { pendingAnchor = null }) { NetworkReadinessPanel() }
+                            DashboardCard { NetworkReadinessPanel(headingModifier = anchorModifier(SettingsAnchor.PERMISSIONS)) }
                             DashboardCard { AppearancePanel(appearance, onAppearanceChanged) }
                             DashboardCard { ScreenshotPrivacyPanel() }
-                            SettingsTarget(SettingsAnchor.NETWORK, pendingAnchor, { pendingAnchor = null }) { SettingsPanel() }
-                            DashboardCard { RecoveryOptionsPanel() }
-                            SettingsTarget(SettingsAnchor.BACKUP, pendingAnchor, { pendingAnchor = null }) {
-                                Button(enabled = !initializing, onClick = { openBackupMenu() }) { Text("Backup & restore") }
+                            DashboardCard {
+                                SettingsPanel(headingModifier = anchorModifier(SettingsAnchor.NETWORK),
+                                    onInitialReadComplete = { settingsLoaded = it })
+                            }
+                            DashboardCard { RecoveryOptionsPanel(onInitialReadComplete = { recoveryOptionsLoaded = it }) }
+                            DashboardCard {
+                                // The tagged anchor has no Material minimum-touch-size
+                                // modifier between its measured and semantic bounds.
+                                Box(anchorModifier(SettingsAnchor.BACKUP)) {
+                                    Button(enabled = !initializing,
+                                        onClick = { openKeyMenu(true) }) { PrivacyText("Backup & restore") }
+                                }
                             }
                             DashboardCard {
-                                val requester = remember { BringIntoViewRequester() }
-                                var placed by remember { mutableStateOf(false) }
-                                LaunchedEffect(pendingAnchor, placed) {
-                                    if (placed && pendingAnchor == SettingsAnchor.IDENTITY.name) {
-                                        requester.bringIntoView()
-                                        pendingAnchor = null
-                                    }
-                                }
-                                OutlinedButton(modifier = Modifier.bringIntoViewRequester(requester).onGloballyPositioned { placed = true }, enabled = !initializing, onClick = { advancedOpen = !advancedOpen }) {
-                                    Text("Advanced key management")
+                                Box(anchorModifier(SettingsAnchor.IDENTITY)) {
+                                    OutlinedButton(enabled = !initializing, onClick = {
+                                        advancedOpen = !advancedOpen
+                                        if (!advancedOpen) identityPanelLoaded = false
+                                    }) { PrivacyText("Advanced key management") }
                                 }
                                 if (advancedOpen) {
                                     IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
-                                        onIdentityChanged = { identityRevision++ })
-                                    Button(enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
-                                        Text("Open secure key management")
+                                        onIdentityChanged = { identityRevision++ },
+                                        onInitialReadComplete = { identityPanelLoaded = it })
+                                    Box(anchorModifier(SettingsAnchor.ADVANCED_MENU)) {
+                                        Button(enabled = !initializing, onClick = { openKeyMenu(false) }) {
+                                            PrivacyText("Open secure key management")
+                                        }
                                     }
                                 }
                             }
@@ -334,6 +460,8 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             VariantQualificationTools()
                         }
                     }
+                }
+                }
                 }
             }
         }
@@ -351,27 +479,8 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SettingsTarget(anchor: SettingsAnchor, pending: String?, arrived: () -> Unit,
-                           content: @Composable ColumnScope.() -> Unit) {
-    val requester = remember { BringIntoViewRequester() }
-    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val headerHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
-    LaunchedEffect(pending, size) {
-        if (size.height > 0 && pending == anchor.name) {
-            val height = if (anchor == SettingsAnchor.BACKUP) size.height.toFloat() else minOf(size.height.toFloat(), headerHeight)
-            requester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, size.width.toFloat(), height))
-            arrived()
-        }
-    }
-    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { size = it.size }) {
-        DashboardCard(content = content)
-    }
-}
-
 internal enum class KeyManagementAction(val label: String, val mutation: Boolean = true) {
-    EXPORT("Review identity for export", false),
+    EXPORT("Export identity", false),
     VERIFY("Verify current identity backup", false),
     RESTORE("Import encrypted identity"),
     ROTATE("Rotate identity"),
@@ -386,27 +495,28 @@ internal enum class KeyManagementAction(val label: String, val mutation: Boolean
  */
 @Composable
 internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
-                                     backupOnly: Boolean, generations: Int? = null, stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
+                                     backupOnly: Boolean, generations: Int? = null, childInFlight: Boolean = false,
+                                     stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (backupOnly) "Backup & restore" else "Advanced key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (recoveryActive) TextButton(onClick = stop) { Text("Stop Recovery") }
+                PrivacyText(if (backupOnly) "Backup & restore" else "Advanced key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (recoveryActive) TextButton(onClick = stop) { PrivacyText("Stop Recovery") }
             }
-            Text("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
-            Text("Identity details and credentials open in dedicated windows. Screenshot permission is controlled in Settings.")
-            if (recoveryActive) Text("Stop Recovery before modifying the identity.",
+            PrivacyText("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
+            PrivacyText("Identity details and credentials open in dedicated windows. Screenshot and text-copy permission is controlled in Settings.")
+            if (recoveryActive) PrivacyText("Stop Recovery before modifying the identity.",
                 color = MaterialTheme.colorScheme.error)
             val full = !backupOnly && rotationAtCapacity(generations)
-            if (!backupOnly && generations != null) Text("Key generations: $generations/${io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS}")
-            if (full) Text(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
+            if (!backupOnly && generations != null) PrivacyText("Key generations: $generations/${io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS}")
+            if (full) PrivacyText(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
             val backupActions = setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
             KeyManagementAction.entries.filter { (it in backupActions) == backupOnly }.forEach { action ->
-                Button(enabled = (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },
-                    modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+                Button(enabled = !childInFlight && (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },
+                    modifier = Modifier.fillMaxWidth()) { PrivacyText(action.label) }
             }
-            OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+            OutlinedButton(enabled = !childInFlight, onClick = close, modifier = Modifier.fillMaxWidth()) { PrivacyText("Close") }
         }
     }
 }
@@ -452,38 +562,38 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
     }
     if (resumed) AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Set up TangKey") },
+        title = { PrivacyText("Set up TangKey") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Setup does not start or authorize recovery. Use Home to explicitly control the service.")
-                Text("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
-                Text(when (identity) {
+                PrivacyText("Setup does not start or authorize recovery. Use Home to explicitly control the service.")
+                PrivacyText("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
+                PrivacyText(when (identity) {
                     is IdentityState.Ready -> "Available at last check."
                     IdentityState.Uninitialized -> if (startup == IdentityStartup.DELETED) "Identity intentionally deleted. Create explicitly or import." else "Create a new identity, or import first."
                     IdentityState.Unavailable -> "Unavailable. No automatic repair. Review advanced key management."
                     null -> "Checking identity…"
                 })
                 if (startup == IdentityStartup.FRESH) {
-                    OutlinedButton(onClick = continueSetup) { Text("Create new identity") }
+                    OutlinedButton(onClick = continueSetup) { PrivacyText("Create new identity") }
                 }
-                OutlinedButton(onClick = openKeys) { Text("Advanced key management") }
+                OutlinedButton(onClick = openKeys) { PrivacyText("Advanced key management") }
                 HorizontalDivider()
-                Text("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
-                Text("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
-                OutlinedButton(onClick = openBackup) { Text("Open backup settings") }
+                PrivacyText("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
+                PrivacyText("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
+                OutlinedButton(onClick = openBackup) { PrivacyText("Open backup settings") }
                 HorizontalDivider()
-                Text("3. Android permissions", style = MaterialTheme.typography.titleMedium)
-                Text(when (permissions) {
+                PrivacyText("3. Android permissions", style = MaterialTheme.typography.titleMedium)
+                PrivacyText(when (permissions) {
                     true -> "Wi-Fi prerequisites available at last check."
                     false -> "Review Wi-Fi location and local network access. VPN does not require Wi-Fi location."
                     null -> "Checking permissions…"
                 })
-                Text("Allow recovery notifications as well; the service checks them before starting.")
-                OutlinedButton(onClick = openPermissions) { Text("Review Android permissions") }
+                PrivacyText("Allow recovery notifications as well; the service checks them before starting.")
+                OutlinedButton(onClick = openPermissions) { PrivacyText("Review Android permissions") }
                 HorizontalDivider()
-                Text("4. Trusted network", style = MaterialTheme.typography.titleMedium)
-                Text(when (val value = settings) {
+                PrivacyText("4. Trusted network", style = MaterialTheme.typography.titleMedium)
+                PrivacyText(when (val value = settings) {
                     is SettingsState.Ready -> when {
                         value.settings.vpnProfile != null -> "VPN profile saved; confirm its current session on Home. Wi-Fi profiles: ${value.settings.profiles.size}."
                         value.settings.profiles.isEmpty() -> "No trusted access point or VPN profile."
@@ -494,13 +604,13 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                     SettingsState.Unavailable -> "Settings unavailable. Review without replacing identity."
                     null -> "Checking settings…"
                 })
-                OutlinedButton(onClick = openSettings) { Text("Configure network") }
+                OutlinedButton(onClick = openSettings) { PrivacyText("Configure network") }
                 HorizontalDivider()
-                Text("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
-                Text("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
-                TextButton(onClick = { refresh++ }) { Text("Refresh setup status") }
+                PrivacyText("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
+                PrivacyText("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
+                TextButton(onClick = { refresh++ }) { PrivacyText("Refresh setup status") }
             }
         },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = dismiss) { PrivacyText("Close") } }
     )
 }

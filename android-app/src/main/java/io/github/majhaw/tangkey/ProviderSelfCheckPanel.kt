@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -38,8 +35,8 @@ internal fun ProviderSelfCheckPanel() {
         }
     }
 
-    Text("Cryptographic provider self-check", style = MaterialTheme.typography.titleLarge)
-    Text("Stop Recovery first. This offline check uses synthetic keys only and never reads your saved identity or sends data. Timing results are exploratory, not proof of constant time.")
+    PrivacyText("Cryptographic provider self-check", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Stop Recovery first. This offline check uses synthetic keys only and never reads your saved identity or sends data. Timing results are exploratory, not proof of constant time.")
     OutlinedButton(enabled = !running && activity != null, onClick = {
         if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
             running = true
@@ -60,20 +57,19 @@ internal fun ProviderSelfCheckPanel() {
                 }
             }
         }
-    }) { Text("Run provider self-check") }
+    }) { PrivacyText("Run provider self-check") }
     if (running) {
-        Text("Running synthetic provider checks…")
-        OutlinedButton(onClick = { cancel.set(true) }) { Text("Cancel provider self-check") }
+        PrivacyText("Running synthetic provider checks…")
+        OutlinedButton(onClick = { cancel.set(true) }) { PrivacyText("Cancel provider self-check") }
     }
     report?.let { value ->
-        SelectionContainer { Text(value) }
-        OutlinedButton(onClick = {
-            try {
-                requireNotNull(context.getSystemService(ClipboardManager::class.java))
-                    .setPrimaryClip(ClipData.newPlainText("TangKey provider self-check", value))
-                message = "Provider report copied."
-            } catch (_: Exception) { message = "Provider report could not be copied." }
-        }) { Text("Copy provider report") }
+        PrivacyText(value)
+        val copyAllowed by ScreenshotPolicy.allowed.collectAsState()
+        OutlinedButton(enabled = copyAllowed, onClick = {
+            message = if (copyInterfaceText(context, value, "TangKey provider self-check"))
+                "Provider report copied." else "Provider report could not be copied."
+        }) { PrivacyText("Copy provider report") }
+        if (!copyAllowed) PrivacyText("Enable screenshots and text copying in Settings to copy the provider report.")
     }
-    message?.let { Text(it) }
+    message?.let { PrivacyText(it) }
 }

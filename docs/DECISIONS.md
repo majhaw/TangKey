@@ -202,3 +202,7 @@ Provider: OpenSSL docs https://docs.openssl.org/master/man3/EC_POINT_add/ guaran
 
 ## RC3 correction batch — 2026-12-02
 Maintainer RC3 authorization: consolidate C01–C20, global screenshot prohibition by default with strong-biometric volatile opt-in across all windows, explicit clipboard/file credential choice without clipboard-clear instruction, Settings-only backup entry, section-aware return and confirmation. Retain all security and one-build qualification requirements. API29 strong-only limitation, new-session semantics and provider limits documented in RC3_SCOPE.md.
+
+
+## RC3 physical feedback decisions
+See RC3_PHYSICAL_RESULTS.md. Implement grouped F01–F11 except F04. Strong-biometric capture and text-copy authorization shared, independent of Recovery and explicit credential transfer. Final destination selection after all preparation/confirmation; no redundant clipboard reentry, no independent recovery claim. Preserve safety, exact-tree review and one coherent qualification. No production authorization.

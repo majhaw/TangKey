@@ -121,10 +121,11 @@ class SecureIdentityActivity : Activity() {
         confirm = null; acknowledgement = null; stop = null; warning = null; eligible = false; blockedReason = null
     }
 
-    private fun line(value: String): TextView = TextView(this).apply {
+    private fun line(value: String): TextView = NativePrivacyText(this).apply {
         text = value
         textSize = 16f
         setPadding(0, 8, 0, 8)
+        ScreenshotPolicy.registerText(this)
         body.addView(this)
     }
 
@@ -132,6 +133,7 @@ class SecureIdentityActivity : Activity() {
         text = label
         filterTouchesWhenObscured = true
         setOnClickListener { if (resumed) perform() }
+        ScreenshotPolicy.registerControlLabel(this)
         body.addView(this)
     }
 
@@ -187,6 +189,7 @@ class SecureIdentityActivity : Activity() {
                         "\nSigning: " + identity.signingKid + "\nExchange: " + identity.exchangeKid
                     isSaveEnabled = false
                     filterTouchesWhenObscured = true
+                    ScreenshotPolicy.registerControlLabel(this)
                 }
                 ids[item.id] = identity
                 addView(item)
@@ -259,6 +262,7 @@ class SecureIdentityActivity : Activity() {
             isSaveEnabled = false
             filterTouchesWhenObscured = true
             setOnCheckedChangeListener { _, _ -> updateGate() }
+            ScreenshotPolicy.registerControlLabel(this)
             body.addView(this)
         }
         blockedReason = line("")

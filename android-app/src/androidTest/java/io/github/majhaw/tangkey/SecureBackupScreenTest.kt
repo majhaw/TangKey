@@ -244,6 +244,90 @@ class SecureBackupScreenTest {
         } finally { payload.fill(0); initial?.fill(0); ring?.fill(0) }
     }
 
+    @Test fun exportDestinationsRequireFinalSeparateFilesBeforeWriting() {
+        val archive = android.net.Uri.parse("content://test/document/archive")
+        val credential = android.net.Uri.parse("content://test/document/credential")
+        val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        val write = android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        for (isArchive in listOf(true, false)) {
+            val create = exportDocumentIntent(isArchive, false)
+            assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, create.action)
+            assertTrue(create.hasExtra(android.content.Intent.EXTRA_TITLE))
+            val replace = exportDocumentIntent(isArchive, true)
+            assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, replace.action)
+            assertFalse(replace.hasExtra(android.content.Intent.EXTRA_TITLE))
+            assertTrue(hasReplacementGrant(replace.flags))
+            assertEquals(if (isArchive) "application/octet-stream" else "text/plain", replace.type)
+        }
+        assertFalse(hasReplacementGrant(0))
+        assertFalse(hasReplacementGrant(read))
+        assertFalse(hasReplacementGrant(write))
+        assertTrue(hasReplacementGrant(read or write))
+        assertTrue(resolveExportDestinations(null, archive) is ExportDestinations.Rejected)
+        assertTrue(resolveExportDestinations(BackupExportMethod.CLIPBOARD, null) is ExportDestinations.Rejected)
+        assertEquals(ExportDestinations.Ready(archive, null),
+            resolveExportDestinations(BackupExportMethod.CLIPBOARD, archive))
+        assertEquals(ExportDestinations.NeedCredential(archive),
+            resolveExportDestinations(BackupExportMethod.FILE, archive))
+        assertTrue(resolveExportDestinations(BackupExportMethod.FILE, archive, null, true) is ExportDestinations.Rejected)
+        val same = resolveExportDestinations(BackupExportMethod.FILE, archive, archive, true)
+        assertTrue(same is ExportDestinations.Rejected)
+        assertTrue((same as ExportDestinations.Rejected).message.contains("must be different"))
+        assertEquals(ExportDestinations.Ready(archive, credential),
+            resolveExportDestinations(BackupExportMethod.FILE, archive, credential, true))
+    }
+
+    @Test fun clipboardExportPublishesOnceAndChecksExactReadback() {
+        val chars = CharArray(64) { 'a' }
+        var writes = 0
+        var clip: android.content.ClipData? = null
+        var readback: CharArray? = null
+        try {
+            readback = CredentialTransfer.copyVerified(chars, { writes++; clip = it },
+                { CredentialTransfer.parse(requireNotNull(clip).getItemAt(0).text) })
+            assertEquals(1, writes)
+            assertArrayEquals(chars, readback)
+            val wrong = CharArray(64) { 'b' }
+            assertNull(CredentialTransfer.copyVerified(chars, { writes++ }, { wrong }))
+            assertEquals(2, writes)
+            assertTrue(wrong.all { it == '\u0000' })
+            assertNull(CredentialTransfer.copyVerified(chars, { throw IllegalStateException() }, { error("must not read") }))
+        } finally { chars.fill('\u0000'); readback?.fill('\u0000') }
+    }
+
+    @Test fun authenticatedQueuedClipboardCredentialIsSingleUseAndClearedOnCancellation() {
+        val payload = IdentityMaterial.generate()
+        try {
+            val gate = ExportScreenGate()
+            val old = gate.restart()
+            val first = BackupExportSession(IdentityBackup.seal(payload), { 0L })
+            assertTrue(gate.attach(old, first))
+            assertTrue(first.writeArchive { true })
+            val queued = requireNotNull(first.credentialForDisplay())
+            assertTrue(gate.queueCredential(old, queued))
+            val token = gate.restart()
+            assertTrue(queued.all { it == '\u0000' })
+            assertNull(gate.takeCredential(old))
+            val stale = CharArray(64) { 'a' }
+            assertFalse(gate.queueCredential(old, stale))
+            assertTrue(stale.all { it == '\u0000' })
+            val second = BackupExportSession(IdentityBackup.seal(payload), { 0L })
+            assertTrue(gate.attach(token, second))
+            assertTrue(second.writeArchive { true })
+            val current = requireNotNull(second.credentialForDisplay())
+            assertTrue(gate.queueCredential(token, current))
+            assertNull(gate.takeCredential(old))
+            val taken = requireNotNull(gate.takeCredential(token))
+            try {
+                assertSame(current, taken)
+                assertNull(gate.takeCredential(token))
+                assertTrue(second.confirmCredential(taken))
+                assertEquals(BackupExportSession.State.COMPLETED, second.state())
+                assertTrue(taken.all { it == '\u0000' })
+            } finally { taken.fill('\u0000'); gate.restart() }
+        } finally { payload.fill(0) }
+    }
+
     @Test fun generationLabelsCapacityAndActiveDeletionSelectionAreConsistent() {
         val generations = (0..3).map {
             val payload = IdentityMaterial.generate()

@@ -38,6 +38,27 @@ internal object CredentialTransfer {
         if (clip?.itemCount == 1) clip.getItemAt(0).text?.let(::parse) else null
     } catch (_: Exception) { null }
 
+    /** Explicit single publication plus exact immediate readback, not durable storage proof.
+     * Caller wipes the returned characters. Never silently retry or clear the clipboard.
+     */
+    fun copyVerified(chars: CharArray, write: (ClipData) -> Unit, read: () -> CharArray?): CharArray? {
+        var checked: CharArray? = null
+        try {
+            write(sensitiveClip(chars))
+            val actual = read() ?: return null
+            checked = actual
+            if (!actual.contentEquals(chars)) return null
+            checked = null
+            return actual
+        } catch (_: Exception) { return null }
+        finally { checked?.fill('\u0000') }
+    }
+
+    fun copyVerified(context: Context, chars: CharArray): CharArray? {
+        val manager = context.getSystemService(ClipboardManager::class.java) ?: return null
+        return copyVerified(chars, { manager.setPrimaryClip(it) }, { paste(context) })
+    }
+
     /** ASCII hex, optionally one LF or CRLF at EOF. Bounded even for hostile streams. */
     fun read(open: () -> InputStream): CharArray {
         val bytes = ByteArray(67)

@@ -171,10 +171,11 @@ class SecureRestoreActivity : Activity() {
     private fun clearInput() { field?.text?.clear(); field = null }
     private fun clearControls() { mutation = null; stop = null; warning = null; acknowledgement = null; blockedReason = null }
 
-    private fun line(text: String): TextView = TextView(this).apply {
+    private fun line(text: String): TextView = NativePrivacyText(this).apply {
         this.text = text
         textSize = 16f
         setPadding(0, 8, 0, 8)
+        ScreenshotPolicy.registerText(this)
         body.addView(this)
     }
 
@@ -182,6 +183,7 @@ class SecureRestoreActivity : Activity() {
         this.text = text
         filterTouchesWhenObscured = true
         setOnClickListener { if (activityResumed) action() }
+        ScreenshotPolicy.registerControlLabel(this)
         body.addView(this)
     }
 
@@ -277,6 +279,7 @@ class SecureRestoreActivity : Activity() {
                 isSaveEnabled = false
                 filterTouchesWhenObscured = true
                 setOnCheckedChangeListener { _, _ -> updateGate() }
+                ScreenshotPolicy.registerControlLabel(this)
                 body.addView(this)
             }
             blockedReason = line("Acknowledge the reviewed fingerprints and consequences to continue.")

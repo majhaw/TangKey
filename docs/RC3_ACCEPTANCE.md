@@ -12,3 +12,11 @@ Do not start before one exact qualified and independently verified Release-test 
 | RC3-06 | Create new identity wording; no repeated form or redundant fresh-initialization confirmation. Inspect first-use only if safe isolated disposable state exists; otherwise use automated coverage and mark NOT RUN. |
 
 No automatic repetition of unrelated RC2 tests, ARM timing or Raspberry Pi boot. Review exact native binary/dependency change impact first. Prior RC2 physical results remain historical, not exact RC3 passes. Production SR-101/SR-203 and actual Pi boot remain separate open gates.
+
+
+## Verified handover — 2026-12-02
+Use only signed Release-test 1.0.0-rc.3.1052, artifact 15598181150, SHA256 dc2b66a82abaf82ed868c9ce3d871ae0090abeeaa4d6131bb5bc3d5b5fe302e4. Exact 513/513 automated application checks, signature and payload independently verified. Same test certificate as RC2. See latest DEVELOPMENT_STATE.md / QUALIFICATION.md for native delta assessment: four rebuilt ECMR ELFs differ, source/config/pins and runtime inventory unchanged; no executable equivalence claim. RC2 physical ARM results remain historical, no repeat timing campaign requested. Start RC3-01 only; no destructive reset or production authorization.
+
+
+## Campaign outcome
+All six cases reported PASS, with reservations on RC3-02, RC3-04 and RC3-05. See RC3_PHYSICAL_RESULTS.md for reported subcase limits and grouped corrections. No new physical campaign requested pending next qualified candidate.

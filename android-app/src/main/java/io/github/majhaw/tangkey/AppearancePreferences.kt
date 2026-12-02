@@ -10,7 +10,6 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +51,7 @@ internal object AppearancePreferences {
 
 @Composable
 internal fun AppearancePanel(mode: AppearanceMode, onChanged: (AppearanceMode) -> Unit) {
-    Text("Appearance", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Appearance", style = MaterialTheme.typography.titleLarge)
     Column(Modifier.selectableGroup()) {
         AppearanceMode.entries.forEach { item ->
             Row(
@@ -61,7 +60,7 @@ internal fun AppearancePanel(mode: AppearanceMode, onChanged: (AppearanceMode) -
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RadioButton(selected = mode == item, onClick = null)
-                Text(item.label)
+                PrivacyText(item.label)
             }
         }
     }

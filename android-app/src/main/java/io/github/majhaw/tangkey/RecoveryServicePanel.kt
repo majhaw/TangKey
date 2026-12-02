@@ -67,11 +67,11 @@ internal object RecoveryOptions {
 @Composable
 internal fun RecoveryNotificationButton(state: RecoveryNotificationState, onClick: () -> Unit) {
     // Primary Material color is green in both TangKey themes.
-    Button(onClick = onClick) { Text(RecoveryNotifications.actionLabel(state)) }
+    Button(onClick = onClick) { PrivacyText(RecoveryNotifications.actionLabel(state)) }
 }
 
 @Composable
-internal fun RecoveryOptionsPanel() {
+internal fun RecoveryOptionsPanel(onInitialReadComplete: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val state by TangRecoveryService.state.collectAsState()
@@ -125,8 +125,9 @@ internal fun RecoveryOptionsPanel() {
         boot = values.second
         busy = false
     }
-    Text("Recovery options", style = MaterialTheme.typography.titleLarge)
-    Text("Recovery requires trusted Wi-Fi or a confirmed VPN session. Android may limit locked-screen operation; boot recovery applies only to Wi-Fi.")
+    SideEffect { onInitialReadComplete(!busy) }
+    PrivacyText("Recovery options", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Recovery requires trusted Wi-Fi or a confirmed VPN session. Android may limit locked-screen operation; boot recovery applies only to Wi-Fi.")
     OutlinedTextField(duration, { if (it.length <= 3 && it.all(Char::isDigit)) duration = it },
         enabled = editable && !busy, label = { Text("Temporary duration (1–900 seconds)") }, singleLine = true)
     Button(enabled = editable && !busy && duration.toLongOrNull()?.let { it in 1L..900L } == true, onClick = {
@@ -137,8 +138,8 @@ internal fun RecoveryOptionsPanel() {
             busy = false
             message = if (saved) "Duration saved for the next explicit grant." else "Duration could not be saved."
         }
-    }) { Text("Save duration") }
-    Text(when (notificationState) {
+    }) { PrivacyText("Save duration") }
+    PrivacyText(when (notificationState) {
         RecoveryNotificationState.AVAILABLE -> "Recovery notifications allowed."
         RecoveryNotificationState.PERMISSION_REQUIRED -> "Recovery notifications permission required."
         RecoveryNotificationState.APP_BLOCKED -> "App notifications disabled."
@@ -154,7 +155,7 @@ internal fun RecoveryOptionsPanel() {
             catch (_: Exception) { manageNotifications() }
         } else manageNotifications()
     }
-    notificationMessage?.let { Text(it) }
+    notificationMessage?.let { PrivacyText(it) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = boot, enabled = editable && !busy, onCheckedChange = { value ->
             busy = true
@@ -165,11 +166,11 @@ internal fun RecoveryOptionsPanel() {
                 if (!saved) message = "Boot preference could not be saved."
             }
         })
-        Text(if (Build.VERSION.SDK_INT == 29)
+        PrivacyText(if (Build.VERSION.SDK_INT == 29)
             "Attempt automatic recovery after reboot and first unlock (Android restrictions apply)"
             else "Show a restart reminder after reboot")
     }
-    message?.let { Text(it) }
+    message?.let { PrivacyText(it) }
 }
 
 /** UI review holds the exact monitored epoch; never a persisted authorization. */
@@ -503,7 +504,7 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
     val available = listening != null &&
         (listening.mode == RecoveryMode.AUTOMATIC || (remaining != null && remaining > 0L))
     DashboardCard {
-        Text(when (state) {
+        PrivacyText(when (state) {
             TangRecoveryService.State.STOPPED -> "Server disabled"
             TangRecoveryService.State.STARTING -> "Starting server"
             TangRecoveryService.State.WAITING -> "Waiting for authorized network"
@@ -514,88 +515,88 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
             color = if (available) MaterialTheme.colorScheme.primary else if (state == TangRecoveryService.State.FAILED)
                 MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
         if (available && listening != null) {
-            Text(listening.url, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
-            Text(if (listening.vpn) "Confirmed VPN session · exact interface" else "Verified trusted Wi-Fi · exact interface")
-            listening.ssid?.let { Text("SSID: $it") }
-            Text(if (listening.biometric) "Biometric" else if (listening.mode == RecoveryMode.TEMPORARY) "Temporary" else "Automatic")
-            remaining?.let { Text("${it / 60}:${(it % 60).toString().padStart(2, '0')} remaining") }
+            PrivacyText(listening.url, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+            PrivacyText(if (listening.vpn) "Confirmed VPN session · exact interface" else "Verified trusted Wi-Fi · exact interface")
+            listening.ssid?.let { PrivacyText("SSID: $it") }
+            PrivacyText(if (listening.biometric) "Biometric" else if (listening.mode == RecoveryMode.TEMPORARY) "Temporary" else "Automatic")
+            remaining?.let { PrivacyText("${it / 60}:${(it % 60).toString().padStart(2, '0')} remaining") }
         } else if (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED) {
-            outcome?.let { Text(it.detail) }
+            outcome?.let { PrivacyText(it.detail) }
         }
         HorizontalDivider()
-        Text("Cryptographic identity: " + when {
+        PrivacyText("Cryptographic identity: " + when {
             available -> "Available"
             identity is IdentityState.Ready -> "Available (last local check)"
             identity == IdentityState.Uninitialized -> "Not initialized"
             identity == IdentityState.Unavailable -> "Unavailable"
             else -> "Not checked"
         })
-        if (!canStart) Text(startBlockedReason)
-        Text("Disposable test data only. Never expose to the Internet or bind a real disk.",
+        if (!canStart) PrivacyText(startBlockedReason)
+        PrivacyText("Disposable test data only. Never expose to the Internet or bind a real disk.",
             style = MaterialTheme.typography.bodySmall)
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Card(Modifier.weight(1f)) {
             Column(Modifier.padding(16.dp)) {
-                Text("Accepted requests", style = MaterialTheme.typography.labelMedium)
-                Text(counts.accepted.toString(), style = MaterialTheme.typography.headlineMedium,
+                PrivacyText("Accepted requests", style = MaterialTheme.typography.labelMedium)
+                PrivacyText(counts.accepted.toString(), style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.primary)
             }
         }
         Card(Modifier.weight(1f)) {
             Column(Modifier.padding(16.dp)) {
-                Text("Rejected requests", style = MaterialTheme.typography.labelMedium)
-                Text(counts.rejected.toString(), style = MaterialTheme.typography.headlineMedium)
+                PrivacyText("Rejected requests", style = MaterialTheme.typography.labelMedium)
+                PrivacyText(counts.rejected.toString(), style = MaterialTheme.typography.headlineMedium)
             }
         }
     }
-    Text("Framed HTTP requests since app process start; accepted means a complete 2xx write to the socket, not client receipt. Pre-framing denials are excluded.",
+    PrivacyText("Framed HTTP requests since app process start; accepted means a complete 2xx write to the socket, not client receipt. Pre-framing denials are excluded.",
         style = MaterialTheme.typography.bodySmall)
-    Text("RECOVERY MODE", style = MaterialTheme.typography.labelLarge)
+    PrivacyText("RECOVERY MODE", style = MaterialTheme.typography.labelLarge)
     DashboardCard {
-        Text("Wi-Fi", style = MaterialTheme.typography.titleMedium)
+        PrivacyText("Wi-Fi", style = MaterialTheme.typography.titleMedium)
         Button(enabled = canStart, onClick = { confirm = TangRecoveryService.AUTOMATIC }, modifier = Modifier.fillMaxWidth()) {
-            Text("Automatic")
+            PrivacyText("Automatic")
         }
         OutlinedButton(enabled = canStart, onClick = {
             duration?.let { prepareTemporary(it, discover, false) }
         }, modifier = Modifier.fillMaxWidth()) {
-            Text("Temporary · ${(duration ?: 0L) / 1000}s")
+            PrivacyText("Temporary · ${(duration ?: 0L) / 1000}s")
         }
         if (Build.VERSION.SDK_INT >= 30) OutlinedButton(enabled = canStart, onClick = {
             duration?.let { prepareTemporary(it, discover, true) }
         }, modifier = Modifier.fillMaxWidth()) {
-            Text("Biometric · ${(duration ?: 0L) / 1000}s")
+            PrivacyText("Biometric · ${(duration ?: 0L) / 1000}s")
         }
         if (Build.VERSION.SDK_INT >= 33) Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = discover, enabled = canStart, onCheckedChange = { discover = it })
-            Text("Advertise via local DNS-SD on this verified Wi-Fi (optional)")
+            PrivacyText("Advertise via local DNS-SD on this verified Wi-Fi (optional)")
         }
     }
     if (Build.VERSION.SDK_INT >= 33) DashboardCard {
-        Text("VPN", style = MaterialTheme.typography.titleMedium)
-        Text("Connect your VPN first. Configure its local address and allowed clients in Settings. Every observed VPN session requires confirmation.")
+        PrivacyText("VPN", style = MaterialTheme.typography.titleMedium)
+        PrivacyText("Connect your VPN first. Configure its local address and allowed clients in Settings. Every observed VPN session requires confirmation.")
         Button(enabled = canStart, onClick = { prepareVpn(RecoveryMode.AUTOMATIC, 0L, false) },
-            modifier = Modifier.fillMaxWidth()) { Text("VPN automatic") }
+            modifier = Modifier.fillMaxWidth()) { PrivacyText("VPN automatic") }
         OutlinedButton(enabled = canStart, onClick = {
             duration?.let { prepareVpn(RecoveryMode.TEMPORARY, it, false) }
-        }, modifier = Modifier.fillMaxWidth()) { Text("VPN temporary") }
+        }, modifier = Modifier.fillMaxWidth()) { PrivacyText("VPN temporary") }
         OutlinedButton(enabled = canStart, onClick = {
             duration?.let { prepareVpn(RecoveryMode.TEMPORARY, it, true) }
-        }, modifier = Modifier.fillMaxWidth()) { Text("VPN biometric") }
+        }, modifier = Modifier.fillMaxWidth()) { PrivacyText("VPN biometric") }
     }
     if (preparing && review == null && vpnReview == null && biometricSignal == null)
-        Text(if (vpnPreparation != null) "Checking current VPN…" else "Checking current Wi-Fi…")
-    if (preparing) OutlinedButton(onClick = { cancelBiometric() }) { Text("Cancel authorization") }
+        PrivacyText(if (vpnPreparation != null) "Checking current VPN…" else "Checking current Wi-Fi…")
+    if (preparing) OutlinedButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel authorization") }
     Button(enabled = preparing || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED),
         onClick = { cancelBiometric(); requestRecoveryStop(context) }, modifier = Modifier.fillMaxWidth(),
         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error,
-            contentColor = MaterialTheme.colorScheme.onError)) { Text("Stop server immediately") }
+            contentColor = MaterialTheme.colorScheme.onError)) { PrivacyText("Stop server immediately") }
     if (available && listening != null) DashboardCard {
-        Text("Pinned Clevis configuration", style = MaterialTheme.typography.titleMedium)
+        PrivacyText("Pinned Clevis configuration", style = MaterialTheme.typography.titleMedium)
         val commands = PinnedClevisCommands.from(listening.url, listening.signingKid)
         if (commands == null) {
-            Text("Pinned Clevis configuration unavailable. Check the service status.")
+            PrivacyText("Pinned Clevis configuration unavailable. Check the service status.")
         } else {
             fun copyCommand(command: String, bindingTemplate: Boolean) {
                 // The published snapshot is advisory, not permission to recover.
@@ -612,47 +613,47 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
                 } catch (_: Exception) { message = "Clipboard unavailable." }
             }
             Text(commands.encrypt)
-            OutlinedButton(onClick = { copyCommand(commands.encrypt, false) }) { Text("Copy Clevis command") }
+            OutlinedButton(onClick = { copyCommand(commands.encrypt, false) }) { PrivacyText("Copy Clevis command") }
             HorizontalDivider()
-            Text("LUKS2 binding template", style = MaterialTheme.typography.titleMedium)
-            Text("Not ready to execute. Binding changes a LUKS header. Replace the device placeholder only after independently identifying disposable test storage and verifying a separate fallback passphrase.")
+            PrivacyText("LUKS2 binding template", style = MaterialTheme.typography.titleMedium)
+            PrivacyText("Not ready to execute. Binding changes a LUKS header. Replace the device placeholder only after independently identifying disposable test storage and verifying a separate fallback passphrase.")
             Text(commands.luksBindTemplate)
             OutlinedButton(onClick = { copyCommand(commands.luksBindTemplate, true) }) {
-                Text("Copy LUKS2 binding template")
+                PrivacyText("Copy LUKS2 binding template")
             }
         }
-        Text("Use disposable data and a separately verified fallback. No real disk use.")
+        PrivacyText("Use disposable data and a separately verified fallback. No real disk use.")
     }
     vpnReview?.let { approved ->
         AlertDialog(onDismissRequest = { cancelBiometric() },
-            title = { Text("Confirm current VPN session") },
+            title = { PrivacyText("Confirm current VPN session") },
             text = {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
-                    Text("Confirm that this is the VPN you intend to trust. Android does not disclose its remote peer identity to TangKey.")
-                    Text("Tunnel: ${approved.review.evidence.endpoint.interfaceName}")
-                    Text("Address: ${approved.review.evidence.endpoint.localAddress.hostAddress}/${approved.review.evidence.endpoint.prefixLength}")
-                    Text("Allowed clients:")
+                    PrivacyText("Confirm that this is the VPN you intend to trust. Android does not disclose its remote peer identity to TangKey.")
+                    PrivacyText("Tunnel: ${approved.review.evidence.endpoint.interfaceName}")
+                    PrivacyText("Address: ${approved.review.evidence.endpoint.localAddress.hostAddress}/${approved.review.evidence.endpoint.prefixLength}")
+                    PrivacyText("Allowed clients:")
                     approved.review.profile.clients.sortedBy { it.hostAddress }.forEach {
-                        Text(it.hostAddress.orEmpty())
+                        PrivacyText(it.hostAddress.orEmpty())
                     }
-                    Text(if (approved.mode == RecoveryMode.AUTOMATIC)
+                    PrivacyText(if (approved.mode == RecoveryMode.AUTOMATIC)
                         "Automatic recovery until stopped or the observed VPN session changes."
                         else "Recovery for at most ${approved.duration / 1000} seconds; network changes revoke authorization.")
-                    Text("Observed bandwidth or signal changes may be tolerated while the selected VPN remains eligible. Other observed security changes revoke authorization. Android cannot disclose every internal VPN property.")
-                    Text("Tang does not authenticate individual clients. Use disposable test data and a verified fallback.")
+                    PrivacyText("Observed bandwidth or signal changes may be tolerated while the selected VPN remains eligible. Other observed security changes revoke authorization. Android cannot disclose every internal VPN property.")
+                    PrivacyText("Tang does not authenticate individual clients. Use disposable test data and a verified fallback.")
                 }
             },
             confirmButton = { TextButton(enabled = resumed && idleService() && preparingVpnMonitor === approved.monitor,
-                onClick = { approveVpn(approved) }) { Text("Enable VPN test recovery") } },
-            dismissButton = { TextButton(onClick = { cancelBiometric() }) { Text("Cancel") } })
+                onClick = { approveVpn(approved) }) { PrivacyText("Enable VPN test recovery") } },
+            dismissButton = { TextButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel") } })
     }
     confirm?.let { action ->
         val approved = review
         val automatic = action == TangRecoveryService.AUTOMATIC
         val millis = if (automatic) duration ?: return@let else approved?.duration ?: return@let
         AlertDialog(onDismissRequest = { cancelBiometric() },
-            title = { Text("Enable test recovery?") },
-            text = { Text(if (automatic)
+            title = { PrivacyText("Enable test recovery?") },
+            text = { PrivacyText(if (automatic)
                 "Allow recovery on trusted Wi-Fi until stopped, including while locked if Android permits it. Tang does not authenticate individual clients."
                 else "Authorize recovery for at most ${millis / 1000} seconds on this observed Wi-Fi access point:\n\nSSID: ${approved?.link?.profile?.ssid}\nBSSID: ${approved?.link?.profile?.bssid}\n\nThe service must verify that this exact network is trusted and unchanged. Network changes and restart revoke the grant.") },
             confirmButton = { TextButton(enabled = resumed && idleService() &&
@@ -662,8 +663,8 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
                         confirm = null
                         startService(action, millis, discover)
                     } else if (approved != null) approveTemporary(approved)
-                }) { Text("Enable test recovery") } },
-            dismissButton = { TextButton(onClick = { cancelBiometric() }) { Text("Cancel") } })
+                }) { PrivacyText("Enable test recovery") } },
+            dismissButton = { TextButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel") } })
     }
-    message?.let { Text(it) }
+    message?.let { PrivacyText(it) }
 }

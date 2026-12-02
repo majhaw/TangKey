@@ -7,6 +7,6 @@ import androidx.compose.material3.*
 @Composable
 internal fun VariantQualificationTools() {
     var tools by remember { mutableStateOf(false) }
-    OutlinedButton(onClick = { tools = !tools }) { Text(if (tools) "Hide qualification tools" else "Show qualification tools") }
+    OutlinedButton(onClick = { tools = !tools }) { PrivacyText(if (tools) "Hide qualification tools" else "Show qualification tools") }
     if (tools) DashboardCard { QualificationDiagnostics() }
 }

@@ -41,8 +41,9 @@ internal object BackupCredential {
 
 /**
  * Single-use, in-memory export session. File writer gets ciphertext only.
- * Completion means byte readback succeeded and the operator re-entered the
- * credential; not a guarantee that either item is safely stored or recoverable.
+ * Completion means archive readback succeeded and the supplied credential
+ * matches exactly (operator entry or verified explicit transfer readback);
+ * not a guarantee that either item is safely stored or recoverable.
  * UI must close on cancellation/disposal and must not retain credential copies.
  * Expiry checked at each call, not a timer. Close can clear credentials while a
  * provider is blocked; an already-started ciphertext write may still finish.
@@ -109,7 +110,8 @@ internal class BackupExportSession(
     }
 
     /** Consumes and clears the provided mutable input on every outcome.
-     * A wrong entry leaves the session pending so the operator can correct it.
+     * A wrong input leaves the session pending. A UI transfer failure must close
+     * the session rather than report success or silently retry.
      */
     @Synchronized fun confirmCredential(input: CharArray): Boolean {
         try {

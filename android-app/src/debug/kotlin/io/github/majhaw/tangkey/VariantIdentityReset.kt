@@ -12,11 +12,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -54,25 +52,25 @@ internal fun VariantIdentityReset(ready: IdentityState.Ready?, enabled: Boolean,
         onClick = {
             resetAcknowledged = false
             resetExpected = ready
-        }) { Text("Reset experimental identity") }
+        }) { PrivacyText("Reset experimental identity") }
 
     resetExpected?.let { expected ->
         AlertDialog(
             onDismissRequest = { resetExpected = null; resetAcknowledged = false },
-            title = { Text("Delete experimental identity?") },
+            title = { PrivacyText("Delete experimental identity?") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                    Text("This permanently removes the local active and all retained private keys. An old archive is not deleted. No new identity will be created automatically. Any disk relying on these keys may become inaccessible. Only use with disposable debug identities.")
-                    Text("Active signing: ${expected.identity.signingKid}")
-                    Text("Active exchange: ${expected.identity.exchangeKid}")
-                    Text("Retained generations to delete: ${expected.retained.size}")
+                    PrivacyText("This permanently removes the local active and all retained private keys. An old archive is not deleted. No new identity will be created automatically. Any disk relying on these keys may become inaccessible. Only use with disposable debug identities.")
+                    PrivacyText("Active signing: ${expected.identity.signingKid}")
+                    PrivacyText("Active exchange: ${expected.identity.exchangeKid}")
+                    PrivacyText("Retained generations to delete: ${expected.retained.size}")
                     expected.retained.forEachIndexed { index, generation ->
-                        Text("Retained ${index + 1} signing: ${generation.signingKid}")
-                        Text("Retained ${index + 1} exchange: ${generation.exchangeKid}")
+                        PrivacyText("Retained ${index + 1} signing: ${generation.signingKid}")
+                        PrivacyText("Retained ${index + 1} exchange: ${generation.exchangeKid}")
                     }
                     Row {
                         Checkbox(checked = resetAcknowledged, onCheckedChange = { resetAcknowledged = it })
-                        Text("I have a verified recoverable backup or do not need these experimental keys.")
+                        PrivacyText("I have a verified recoverable backup or do not need these experimental keys.")
                     }
                 }
             },
@@ -81,10 +79,10 @@ internal fun VariantIdentityReset(ready: IdentityState.Ready?, enabled: Boolean,
                     resetExpected = null
                     resetAcknowledged = false
                     dispatch { actions.resetExperimental(true, expected) }
-                }) { Text("Delete identity permanently") }
+                }) { PrivacyText("Delete identity permanently") }
             },
             dismissButton = {
-                TextButton(onClick = { resetExpected = null; resetAcknowledged = false }) { Text("Cancel") }
+                TextButton(onClick = { resetExpected = null; resetAcknowledged = false }) { PrivacyText("Cancel") }
             }
         )
     }

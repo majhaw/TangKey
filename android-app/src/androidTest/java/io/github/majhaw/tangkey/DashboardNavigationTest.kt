@@ -14,8 +14,12 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
@@ -58,19 +62,51 @@ class DashboardNavigationTest {
         navigate("Home", "Recovery overview")
     }
 
+    private fun assertSettingsTargetTop(anchor: String, label: String) {
+        // Unclipped bounds prevent a partially hidden control from falsely
+        // passing the top-alignment assertion.
+        var lastGeometry = "Not measured"
+        try {
+            compose.waitUntil(5_000) {
+                try {
+                    val top = compose.onNodeWithTag("settings-scroll-viewport").getUnclippedBoundsInRoot().top.value
+                    val target = compose.onNodeWithTag("settings-anchor-$anchor").getUnclippedBoundsInRoot().top.value
+                    val control = compose.onNodeWithText(label).getUnclippedBoundsInRoot().top.value
+                    // A Material button may reserve its ordinary minimum touch
+                    // target padding. The layout anchor itself must still align.
+                    val controlTolerance = if (anchor == "IDENTITY" || anchor == "BACKUP") 8f else 2f
+                    lastGeometry = "viewport=$top anchor=$target control=$control delta=${target - top}dp"
+                    kotlin.math.abs(top - target) <= 2f &&
+                        control >= top - 2f && control <= top + controlTolerance
+                } catch (e: AssertionError) {
+                    lastGeometry = "Missing anchor or viewport"
+                    false
+                }
+            }
+        } catch (e: androidx.compose.ui.test.ComposeTimeoutException) {
+            throw AssertionError("Settings anchor $anchor did not align: $lastGeometry", e)
+        }
+        compose.onNodeWithText(label).assertIsDisplayed()
+    }
+
     @Test fun guideCategoryReturnsWithAndroidBack() {
         compose.onNodeWithText("Setup guide").performClick()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
-        compose.onNodeWithText("Advanced key management").assertIsDisplayed()
+        assertSettingsTargetTop("IDENTITY", "Advanced key management")
+        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.onNodeWithText("Open backup settings").performScrollTo().performClick()
+        assertSettingsTargetTop("BACKUP", "Backup & restore")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Review Android permissions").performScrollTo().performClick()
-        compose.onNodeWithText("Network readiness").assertIsDisplayed()
+        assertSettingsTargetTop("PERMISSIONS", "Network readiness")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Configure network").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        assertSettingsTargetTop("NETWORK", "Experimental server settings")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Close").performClick()
@@ -159,7 +195,7 @@ class DashboardNavigationTest {
         }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("About TangKey").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
         assertRecoveryInactive()
     }
 
@@ -174,7 +210,7 @@ class DashboardNavigationTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText(busy, substring = true).fetchSemanticsNodes().size == 1
             }
-            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
             assertNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
             assertRecoveryInactive()
         } finally { lease.close() }
@@ -184,7 +220,13 @@ class DashboardNavigationTest {
     @Test fun publicKeyManagementMenuIsSeparateAndContainsOnlyStaticActions() {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
-        compose.onNodeWithText("Open secure key management").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Checking identity...").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("Checking settings...").fetchSemanticsNodes().isEmpty()
+        }
+        val opening = compose.onNodeWithText("Open secure key management").performScrollTo()
+        val previousTop = compose.onNodeWithTag("settings-anchor-ADVANCED_MENU").getUnclippedBoundsInRoot().top.value
+        opening.performClick()
         compose.onNodeWithText("Advanced key management").assertIsDisplayed()
         for (action in KeyManagementAction.entries.filter { it !in setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE) }) {
             compose.onNodeWithText(action.label).performScrollTo().assertIsDisplayed()
@@ -195,8 +237,21 @@ class DashboardNavigationTest {
         compose.activityRule.scenario.onActivity {
             assertTrue(it.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
         }
+        // Each advanced child returns to its parent, not the dashboard.
+        for (action in listOf(KeyManagementAction.PROMOTE, KeyManagementAction.RETIRE, KeyManagementAction.DELETE_IDENTITY)) {
+            visitNative(action.label, SecureIdentityActivity::class.java)
+            compose.onNodeWithText("Advanced key management").assertIsDisplayed()
+            compose.onNodeWithText("Settings").assertDoesNotExist()
+        }
         compose.onNodeWithText("Close").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        compose.waitUntil(5_000) {
+            runCatching {
+                val restored = compose.onNodeWithTag("settings-anchor-ADVANCED_MENU").getUnclippedBoundsInRoot().top.value
+                kotlin.math.abs(restored - previousTop) <= 2f
+            }.getOrDefault(false)
+        }
+        compose.onNodeWithText("Open secure key management").assertIsDisplayed()
         assertRecoveryInactive()
     }
 
@@ -326,7 +381,12 @@ class DashboardNavigationTest {
 
     @Test fun backupChildrenReturnToParentAndSettingsKeepsBackupAnchor() {
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Backup & restore").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Checking settings...").fetchSemanticsNodes().isEmpty()
+        }
+        val opening = compose.onNodeWithText("Backup & restore").performScrollTo()
+        val previousTop = compose.onNodeWithTag("settings-anchor-BACKUP").getUnclippedBoundsInRoot().top.value
+        opening.performClick()
         visitNative(KeyManagementAction.EXPORT.label, SecureBackupActivity::class.java)
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
         visitNative(KeyManagementAction.VERIFY.label, SecureRestoreActivity::class.java)
@@ -335,14 +395,68 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
         compose.onNodeWithText("Close").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        compose.waitUntil(5_000) {
+            runCatching {
+                val restored = compose.onNodeWithTag("settings-anchor-BACKUP").getUnclippedBoundsInRoot().top.value
+                kotlin.math.abs(restored - previousTop) <= 2f
+            }.getOrDefault(false)
+        }
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        assertRecoveryInactive()
+    }
+
+    @Test fun settingsAnchorGeometrySupportsTopAndPreservedOffsets() {
+        assertEquals(850, settingsScrollTarget(1000, 150, 0))
+        assertEquals(600, settingsScrollTarget(1000, 150, 250))
+        assertEquals(0, settingsScrollTarget(100, 150, 0))
+        assertEquals(150, settingsScrollTail(850, 500, 1200))
+        assertEquals(0, settingsScrollTail(600, 500, 1200))
+    }
+
+    @Test fun textCopySharesVolatileScreenshotGrantAndRevocation() {
+        compose.activityRule.scenario.onActivity { activity ->
+            val text = NativePrivacyText(activity).apply { this.text = "Public test message" }
+            val label = android.widget.Button(activity).apply { this.text = "Public test action" }
+            ScreenshotPolicy.disable()
+            ScreenshotPolicy.registerText(text)
+            ScreenshotPolicy.registerControlLabel(label)
+            var publications = 0
+            try {
+                assertFalse(text.isTextSelectable)
+                assertFalse(label.isLongClickable)
+                assertFalse(publishInterfaceText("synthetic") { publications++ })
+                assertEquals(0, publications)
+                assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
+                assertTrue(text.isTextSelectable)
+                assertTrue(label.isLongClickable)
+                assertTrue(publishInterfaceText("synthetic") { publications++ })
+                assertEquals(1, publications)
+                ScreenshotPolicy.disable()
+                assertFalse(text.isTextSelectable)
+                assertFalse(label.isLongClickable)
+                assertFalse(publishInterfaceText("synthetic") { publications++ })
+                assertEquals(1, publications)
+            } finally { ScreenshotPolicy.disable() }
+        }
+        // Exercise real touch dispatch with selection enabled, rather than
+        // invoking only semantic click handlers. No key operation is launched.
+        try {
+            compose.activityRule.scenario.onActivity {
+                assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
+            }
+            compose.onNodeWithText("Settings").performTouchInput { click() }
+            compose.onNodeWithText("Backup & restore").performScrollTo().performTouchInput { click() }
+            compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+            compose.onNodeWithText("Close").performScrollTo().performTouchInput { click() }
+            compose.onNodeWithText("Settings").assertIsSelected()
+        } finally { compose.activityRule.scenario.onActivity { ScreenshotPolicy.disable() } }
         assertRecoveryInactive()
     }
 
     @Test fun screenshotSessionGateAndActualWindowsAreFailClosedByDefault() {
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Allow screenshots").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Allow screenshots").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Allow screenshots and text copying").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Allow screenshots and text copying").performScrollTo().assertIsOff()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         try {
@@ -361,9 +475,9 @@ class DashboardNavigationTest {
                 assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
                 assertEquals(0, main.window.attributes.flags and flag)
             }
-            compose.onNodeWithContentDescription("Allow screenshots").assertIsOn()
+            compose.onNodeWithContentDescription("Allow screenshots and text copying").assertIsOn()
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithContentDescription("Allow screenshots").performScrollTo().assertIsOn()
+            compose.onNodeWithContentDescription("Allow screenshots and text copying").performScrollTo().assertIsOn()
             for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java, SecureIdentityActivity::class.java)) {
                 val child = instrumentation.startActivitySync(Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 try {

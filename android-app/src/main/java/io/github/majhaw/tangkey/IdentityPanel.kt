@@ -12,11 +12,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.Checkbox
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.runtime.SideEffect
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,7 +37,8 @@ import kotlinx.coroutines.withContext
 
 /** Advanced identity metadata and explicit re-creation after intentional deletion. */
 @Composable
-internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChanged: () -> Unit) {
+internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChanged: () -> Unit,
+                           onInitialReadComplete: (Boolean) -> Unit = {}) {
     val context = LocalContext.current
     val app = context.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
@@ -99,44 +99,45 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
         }
     }
 
-    Text("Cryptographic identity", style = MaterialTheme.typography.titleLarge)
-    Text("Candidate build: use disposable test data only.")
+    SideEffect { onInitialReadComplete(state != null && !refreshPending && !busy) }
+    PrivacyText("Cryptographic identity", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Candidate build: use disposable test data only.")
     if (!mutationAllowed) {
-        Text("Stop Recovery before modifying the identity.", color = MaterialTheme.colorScheme.error)
-        TextButton(onClick = { requestRecoveryStop(context) }) { Text("Stop Recovery") }
+        PrivacyText("Stop Recovery before modifying the identity.", color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { requestRecoveryStop(context) }) { PrivacyText("Stop Recovery") }
     }
     when (val observed = state) {
-        null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
-        IdentityState.Uninitialized -> Text(if (allowExplicitInitialization)
+        null -> PrivacyText(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
+        IdentityState.Uninitialized -> PrivacyText(if (allowExplicitInitialization)
             "Identity intentionally deleted. Create a new identity explicitly or import a backup."
             else "Identity not initialized. Create a new identity or import an identity.")
-        IdentityState.Unavailable -> Text("Identity unavailable. No automatic repair. Explicit deletion is available in secure key management; it permanently removes local keys.",
+        IdentityState.Unavailable -> PrivacyText("Identity unavailable. No automatic repair. Explicit deletion is available in secure key management; it permanently removes local keys.",
             color = MaterialTheme.colorScheme.error)
         is IdentityState.Ready -> {
-            Text("Identity available (last local check).")
-            Text("Android Keystore protection", style = MaterialTheme.typography.titleMedium)
-            Text(if (observed.hardwareBacked) "AES wrapping key: hardware-backed"
+            PrivacyText("Identity available (last local check).")
+            PrivacyText("Android Keystore protection", style = MaterialTheme.typography.titleMedium)
+            PrivacyText(if (observed.hardwareBacked) "AES wrapping key: hardware-backed"
                 else "AES wrapping key: hardware backing not reported")
-            Text("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
-            Text(generationLabel(0))
-            SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
-            SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
-            Text("Key generations: ${observed.retained.size + 1}/${IdentityKeyring.MAX_GENERATIONS}")
+            PrivacyText("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
+            PrivacyText(generationLabel(0))
+            PrivacyText("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}")
+            PrivacyText("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}")
+            PrivacyText("Key generations: ${observed.retained.size + 1}/${IdentityKeyring.MAX_GENERATIONS}")
             if (rotationAtCapacity(observed.retained.size + 1))
-                Text(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
+                PrivacyText(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
             observed.retained.forEachIndexed { index, retained ->
-                Text(generationLabel(index + 1) + " (not advertised by default)")
-                SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
-                SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
+                PrivacyText(generationLabel(index + 1) + " (not advertised by default)")
+                PrivacyText("Signing SHA-256:\n${retained.signingKid}")
+                PrivacyText("Exchange SHA-256:\n${retained.exchangeKid}")
             }
-            Text("Export, import, rotation, active-generation selection and deletion are available in secure key management. Keep a verified independent backup; destructive changes require explicit confirmation.")
+            PrivacyText("Export, import, rotation, active-generation selection and deletion are available in secure key management. Keep a verified independent backup; destructive changes require explicit confirmation.")
         }
     }
-    if (busy || refreshPending) Text("Wait for the identity check to complete.")
-    Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
+    if (busy || refreshPending) PrivacyText("Wait for the identity check to complete.")
+    Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { PrivacyText("Refresh identity status") }
     if (allowExplicitInitialization) {
         Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
-            onClick = { confirm = true }) { Text("Create new identity") }
+            onClick = { confirm = true }) { PrivacyText("Create new identity") }
     }
 
     VariantIdentityReset(state as? IdentityState.Ready,
@@ -145,16 +146,16 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
     if (confirm) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text("Create identity?") },
-            text = { Text("This creates persistent signing and exchange keys protected by Android Keystore. Back up the identity; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
+            title = { PrivacyText("Create identity?") },
+            text = { PrivacyText("This creates persistent signing and exchange keys protected by Android Keystore. Back up the identity; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
             confirmButton = {
                 TextButton(enabled = mutationAllowed, onClick = {
                     confirm = false
                     run(true)
-                }) { Text("Create identity") }
+                }) { PrivacyText("Create identity") }
             },
             dismissButton = {
-                TextButton(onClick = { confirm = false }) { Text("Cancel") }
+                TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") }
             }
         )
     }

@@ -34,7 +34,7 @@ Kotlin, Jetpack Compose, Gradle Kotlin DSL, Android Keystore-backed AES-256-GCM 
 | FR-501 | Operate independently of the UI using an Android-compliant foreground service with persistent notification and emergency stop. |
 | FR-502 | Support locked-screen operation and optional restart after boot when platform rules permit; no promise of pre-first-unlock operation. |
 | FR-503 | Suspend or stop on policy failure, permissions loss, unauthorized network or inaccessible keys. |
-| FR-601 | English Home/Settings/Activity dashboard, advanced key management and the permanent Backup & restore entry in Settings, direct first-use import, section-aware return navigation, consistent generation labels and capacity feedback, terminal mutation confirmation, global screenshot blocking by default with volatile strong-biometric opt-in independent of Recovery, network policy, authorization, local activity log, diagnostics and license screen. No persistent backup availability or verification-status indicator. |
+| FR-601 | English Home/Settings/Activity dashboard, advanced key management and the permanent Backup & restore entry in Settings, direct first-use import, section-aware return navigation, consistent generation labels and capacity feedback, terminal mutation confirmation, global screenshot and read-only interface text-copy blocking by default with shared volatile strong-biometric opt-in independent of Recovery, network policy, authorization, local activity log, diagnostics and license screen. No persistent backup availability or verification-status indicator. |
 
 ## Security requirements
 

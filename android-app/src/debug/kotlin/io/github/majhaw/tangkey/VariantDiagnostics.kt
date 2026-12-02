@@ -14,10 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import android.content.Intent
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.collectAsState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,8 +55,8 @@ internal fun QualificationDiagnostics() {
         }
     }
 
-    Text("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
-    Text("These diagnostics do not serve recovery requests. Use the separate recovery service controls.")
+    PrivacyText("Network capability diagnostics", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("These diagnostics do not serve recovery requests. Use the separate recovery service controls.")
     Button(enabled = !running, onClick = {
         running = true
         report = null
@@ -81,9 +79,9 @@ internal fun QualificationDiagnostics() {
             }
         }
     }) {
-        Text(if (running) "Running local test..." else "Run local interface test")
+        PrivacyText(if (running) "Running local test..." else "Run local interface test")
     }
-    Text("Wi-Fi bind test (no listener)")
+    PrivacyText("Wi-Fi bind test (no listener)")
     Button(enabled = !running, onClick = {
         running = true
         report = null
@@ -97,8 +95,8 @@ internal fun QualificationDiagnostics() {
                 }
             } finally { running = false }
         }
-    }) { Text("Run Wi-Fi bind test") }
-    Text("Wi-Fi TCP handshake test (30 seconds, no data or keys)")
+    }) { PrivacyText("Run Wi-Fi bind test") }
+    PrivacyText("Wi-Fi TCP handshake test (30 seconds, no data or keys)")
     Button(enabled = !running && activity != null, onClick = {
         if (activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true) {
             running = true
@@ -142,17 +140,17 @@ internal fun QualificationDiagnostics() {
                 }
             }
         }
-    }) { Text("Start Wi-Fi TCP test") }
+    }) { PrivacyText("Start Wi-Fi TCP test") }
     Button(enabled = tcpRunning && !stopRequested, onClick = { stopRequested = true; cancellation.set(true) }) {
-        Text("Stop Wi-Fi TCP test")
+        PrivacyText("Stop Wi-Fi TCP test")
     }
     listeningEndpoint?.let { value ->
-        SelectionContainer { Text("Test endpoint: $value") }
+        PrivacyText("Test endpoint: $value")
     }
-    report?.let { value -> SelectionContainer { Text(value) } }
-    Text("Foreground service test", style = MaterialTheme.typography.titleLarge)
-    Text("Local dummy server only. No real keys or recovery.")
-    Text(when (val state = serviceState) {
+    report?.let { value -> PrivacyText(value) }
+    PrivacyText("Foreground service test", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Local dummy server only. No real keys or recovery.")
+    PrivacyText(when (val state = serviceState) {
         is LoopbackQualificationService.State.LISTENING -> "Listening on 127.0.0.1:${state.port}"
         else -> state.toString()
     })
@@ -160,10 +158,10 @@ internal fun QualificationDiagnostics() {
         try {
             context.startForegroundService(Intent(context, LoopbackQualificationService::class.java).setAction(LoopbackQualificationService.ACTION_START))
         } catch (_: Exception) { report = "Foreground service could not start." }
-    }) { Text("Start local service test") }
+    }) { PrivacyText("Start local service test") }
     Button(enabled = serviceState != LoopbackQualificationService.State.STOPPED, onClick = {
         context.stopService(Intent(context, LoopbackQualificationService::class.java))
-    }) { Text("Stop local service") }
+    }) { PrivacyText("Stop local service") }
 }
 
 internal fun probeReport(
