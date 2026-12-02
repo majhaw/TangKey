@@ -30,7 +30,7 @@ internal fun ActivityJournalPanel() {
     for (event in actions.take(12))
         PrivacyText("+${event.elapsedSeconds}s · ${event.kind.name}: ${event.outcome.name}", style = MaterialTheme.typography.bodySmall)
     val copyAllowed by ScreenshotPolicy.allowed.collectAsState()
-    OutlinedButton(enabled = copyAllowed && events.isNotEmpty() || actions.isNotEmpty(), onClick = {
+    OutlinedButton(enabled = copyAllowed && (events.isNotEmpty() || actions.isNotEmpty()), onClick = {
         val report = buildString {
             appendLine("TangKey sanitized local diagnostic")
             appendLine("Framed HTTP requests: accepted=${counts.accepted} rejected=${counts.rejected}")

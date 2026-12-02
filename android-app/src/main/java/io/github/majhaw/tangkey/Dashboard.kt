@@ -320,9 +320,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { TabIcon(Destination.HOME) }
                 Spacer(Modifier.width(10.dp))
-                Text("TangKey", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                PrivacyText("TangKey", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 if (recoveryActive)
-                    TextButton(onClick = { requestRecoveryStop(context) }) { Text("Stop") }
+                    TextButton(onClick = { requestRecoveryStop(context) }) { PrivacyText("Stop") }
             }
             key(selected) {
                 val scroll = when (selected) {
@@ -346,19 +346,19 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                     when (selected) {
                         Destination.HOME -> {
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Recovery overview", style = MaterialTheme.typography.titleMedium,
+                                PrivacyText("Recovery overview", style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f))
-                                TextButton(onClick = { guideOpen = true }) { Text("Setup guide") }
+                                TextButton(onClick = { guideOpen = true }) { PrivacyText("Setup guide") }
                             }
                             if (startup == IdentityStartup.FRESH || initializing || initializationMessage != null ||
                                 startup == IdentityStartup.DELETED || startup == IdentityStartup.UNAVAILABLE) {
                                 DashboardCard {
                                     when (startup) {
                                         IdentityStartup.FRESH -> {
-                                            Text("First-time setup", style = MaterialTheme.typography.titleMedium)
-                                            Text("Create a new identity, or import an existing encrypted identity first.")
+                                            PrivacyText("First-time setup", style = MaterialTheme.typography.titleMedium)
+                                            PrivacyText("Create a new identity, or import an existing encrypted identity first.")
                                             Button(enabled = resumed && !initializing && !recoveryActive, onClick = { continueSetup() }) {
-                                                Text("Create new identity")
+                                                PrivacyText("Create new identity")
                                             }
                                             OutlinedButton(enabled = !initializing && !recoveryActive, onClick = {
                                                 menuChildInFlight = false
@@ -366,26 +366,26 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                                 catch (_: Exception) {
                                                     android.widget.Toast.makeText(context, "Identity import unavailable.", android.widget.Toast.LENGTH_SHORT).show()
                                                 }
-                                            }) { Text("Import or restore an identity") }
+                                            }) { PrivacyText("Import or restore an identity") }
                                         }
                                         IdentityStartup.DELETED -> {
-                                            Text("Identity intentionally deleted. No keys will be generated automatically.")
+                                            PrivacyText("Identity intentionally deleted. No keys will be generated automatically.")
                                             OutlinedButton(onClick = {
                                                 showSettings(SettingsAnchor.IDENTITY)
-                                            }) { Text("Advanced key management") }
+                                            }) { PrivacyText("Advanced key management") }
                                         }
                                         IdentityStartup.UNAVAILABLE -> {
-                                            Text("Identity unavailable. Recovery is blocked; no automatic replacement.",
+                                            PrivacyText("Identity unavailable. Recovery is blocked; no automatic replacement.",
                                                 color = MaterialTheme.colorScheme.error)
                                             OutlinedButton(onClick = {
                                                 showSettings(SettingsAnchor.IDENTITY)
-                                            }) { Text("Advanced key management") }
+                                            }) { PrivacyText("Advanced key management") }
                                         }
                                         else -> Unit
                                     }
-                                    if (initializing) Text("Preparing identity...")
-                                    if (recoveryActive) Text("Stop Recovery before creating or importing an identity.")
-                                    initializationMessage?.let { Text(it) }
+                                    if (initializing) PrivacyText("Preparing identity...")
+                                    if (recoveryActive) PrivacyText("Stop Recovery before creating or importing an identity.")
+                                    initializationMessage?.let { PrivacyText(it) }
                                 }
                             }
                             RecoveryServicePanel(identityRevision = identityRevision, identityReady = startup == IdentityStartup.READY)
@@ -401,18 +401,18 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             DashboardCard { RecoveryOptionsPanel() }
                             DashboardCard {
                                 Button(modifier = anchorModifier(SettingsAnchor.BACKUP), enabled = !initializing,
-                                    onClick = { openKeyMenu(true) }) { Text("Backup & restore") }
+                                    onClick = { openKeyMenu(true) }) { PrivacyText("Backup & restore") }
                             }
                             DashboardCard {
                                 OutlinedButton(modifier = anchorModifier(SettingsAnchor.IDENTITY), enabled = !initializing, onClick = { advancedOpen = !advancedOpen }) {
-                                    Text("Advanced key management")
+                                    PrivacyText("Advanced key management")
                                 }
                                 if (advancedOpen) {
                                     IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
                                         onIdentityChanged = { identityRevision++ })
                                     Button(modifier = anchorModifier(SettingsAnchor.ADVANCED_MENU), enabled = !initializing,
                                         onClick = { openKeyMenu(false) }) {
-                                        Text("Open secure key management")
+                                        PrivacyText("Open secure key management")
                                     }
                                 }
                             }
@@ -465,22 +465,22 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(if (backupOnly) "Backup & restore" else "Advanced key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (recoveryActive) TextButton(onClick = stop) { Text("Stop Recovery") }
+                PrivacyText(if (backupOnly) "Backup & restore" else "Advanced key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (recoveryActive) TextButton(onClick = stop) { PrivacyText("Stop Recovery") }
             }
-            Text("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
-            Text("Identity details and credentials open in dedicated windows. Screenshot permission is controlled in Settings.")
-            if (recoveryActive) Text("Stop Recovery before modifying the identity.",
+            PrivacyText("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
+            PrivacyText("Identity details and credentials open in dedicated windows. Screenshot and text-copy permission is controlled in Settings.")
+            if (recoveryActive) PrivacyText("Stop Recovery before modifying the identity.",
                 color = MaterialTheme.colorScheme.error)
             val full = !backupOnly && rotationAtCapacity(generations)
-            if (!backupOnly && generations != null) Text("Key generations: $generations/${io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS}")
-            if (full) Text(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
+            if (!backupOnly && generations != null) PrivacyText("Key generations: $generations/${io.github.majhaw.tangkey.core.IdentityKeyring.MAX_GENERATIONS}")
+            if (full) PrivacyText(FULL_KEYRING_MESSAGE, color = MaterialTheme.colorScheme.error)
             val backupActions = setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
             KeyManagementAction.entries.filter { (it in backupActions) == backupOnly }.forEach { action ->
                 Button(enabled = !childInFlight && (!recoveryActive || !action.mutation) && !(full && action == KeyManagementAction.ROTATE), onClick = { open(action) },
-                    modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+                    modifier = Modifier.fillMaxWidth()) { PrivacyText(action.label) }
             }
-            OutlinedButton(enabled = !childInFlight, onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+            OutlinedButton(enabled = !childInFlight, onClick = close, modifier = Modifier.fillMaxWidth()) { PrivacyText("Close") }
         }
     }
 }
@@ -526,38 +526,38 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
     }
     if (resumed) AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Set up TangKey") },
+        title = { PrivacyText("Set up TangKey") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Setup does not start or authorize recovery. Use Home to explicitly control the service.")
-                Text("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
-                Text(when (identity) {
+                PrivacyText("Setup does not start or authorize recovery. Use Home to explicitly control the service.")
+                PrivacyText("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
+                PrivacyText(when (identity) {
                     is IdentityState.Ready -> "Available at last check."
                     IdentityState.Uninitialized -> if (startup == IdentityStartup.DELETED) "Identity intentionally deleted. Create explicitly or import." else "Create a new identity, or import first."
                     IdentityState.Unavailable -> "Unavailable. No automatic repair. Review advanced key management."
                     null -> "Checking identity…"
                 })
                 if (startup == IdentityStartup.FRESH) {
-                    OutlinedButton(onClick = continueSetup) { Text("Create new identity") }
+                    OutlinedButton(onClick = continueSetup) { PrivacyText("Create new identity") }
                 }
-                OutlinedButton(onClick = openKeys) { Text("Advanced key management") }
+                OutlinedButton(onClick = openKeys) { PrivacyText("Advanced key management") }
                 HorizontalDivider()
-                Text("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
-                Text("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
-                OutlinedButton(onClick = openBackup) { Text("Open backup settings") }
+                PrivacyText("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
+                PrivacyText("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
+                OutlinedButton(onClick = openBackup) { PrivacyText("Open backup settings") }
                 HorizontalDivider()
-                Text("3. Android permissions", style = MaterialTheme.typography.titleMedium)
-                Text(when (permissions) {
+                PrivacyText("3. Android permissions", style = MaterialTheme.typography.titleMedium)
+                PrivacyText(when (permissions) {
                     true -> "Wi-Fi prerequisites available at last check."
                     false -> "Review Wi-Fi location and local network access. VPN does not require Wi-Fi location."
                     null -> "Checking permissions…"
                 })
-                Text("Allow recovery notifications as well; the service checks them before starting.")
-                OutlinedButton(onClick = openPermissions) { Text("Review Android permissions") }
+                PrivacyText("Allow recovery notifications as well; the service checks them before starting.")
+                OutlinedButton(onClick = openPermissions) { PrivacyText("Review Android permissions") }
                 HorizontalDivider()
-                Text("4. Trusted network", style = MaterialTheme.typography.titleMedium)
-                Text(when (val value = settings) {
+                PrivacyText("4. Trusted network", style = MaterialTheme.typography.titleMedium)
+                PrivacyText(when (val value = settings) {
                     is SettingsState.Ready -> when {
                         value.settings.vpnProfile != null -> "VPN profile saved; confirm its current session on Home. Wi-Fi profiles: ${value.settings.profiles.size}."
                         value.settings.profiles.isEmpty() -> "No trusted access point or VPN profile."
@@ -568,13 +568,13 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                     SettingsState.Unavailable -> "Settings unavailable. Review without replacing identity."
                     null -> "Checking settings…"
                 })
-                OutlinedButton(onClick = openSettings) { Text("Configure network") }
+                OutlinedButton(onClick = openSettings) { PrivacyText("Configure network") }
                 HorizontalDivider()
-                Text("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
-                Text("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
-                TextButton(onClick = { refresh++ }) { Text("Refresh setup status") }
+                PrivacyText("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
+                PrivacyText("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
+                TextButton(onClick = { refresh++ }) { PrivacyText("Refresh setup status") }
             }
         },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Close") } }
+        confirmButton = { TextButton(onClick = dismiss) { PrivacyText("Close") } }
     )
 }

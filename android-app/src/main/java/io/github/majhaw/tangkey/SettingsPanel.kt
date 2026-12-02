@@ -92,16 +92,16 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     }
 
     SideEffect { onInitialReadComplete(observed != null || !busy) }
-    Text("Experimental server settings", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
-    Text("Preferences only. Saving does not start a server or enable recovery.")
-    Text(when (observed) {
+    PrivacyText("Experimental server settings", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Preferences only. Saving does not start a server or enable recovery.")
+    PrivacyText(when (observed) {
         null -> "Checking settings..."
         SettingsState.Missing -> "No saved settings. Showing defaults."
         SettingsState.Unavailable -> "Settings unavailable or changed. Refresh; no automatic reset."
         is SettingsState.Ready -> "Saved preferences loaded."
     })
     val editable = mutationAllowed && !busy && !confirm && (observed == SettingsState.Missing || observed is SettingsState.Ready)
-    if (!editable) Text(when {
+    if (!editable) PrivacyText(when {
         !mutationAllowed -> "Stop Recovery before changing settings."
         busy -> "Wait for the current settings operation to finish."
         confirm -> "Confirm or cancel the proposed settings."
@@ -110,7 +110,7 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     if (observed == SettingsState.Missing || observed is SettingsState.Ready) {
         OutlinedTextField(draft.port, { if (it.length <= 5) draft = draft.copy(port = it) },
             enabled = editable, label = { Text("TCP port (1024–65535)") }, singleLine = true)
-        Text("Current Wi-Fi access point", style = MaterialTheme.typography.titleMedium)
+        PrivacyText("Current Wi-Fi access point", style = MaterialTheme.typography.titleMedium)
         Button(enabled = editable, onClick = {
             busy = true
             detected = null
@@ -123,10 +123,10 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
                         "Last verified observation. Network labels are not cryptographic identity."
                 } finally { busy = false }
             }
-        }) { Text("Detect current Wi-Fi") }
+        }) { PrivacyText("Detect current Wi-Fi") }
         detected?.let { profile ->
-            Text("SSID: ${profile.ssid}")
-            Text("BSSID: ${profile.bssid}")
+            PrivacyText("SSID: ${profile.ssid}")
+            PrivacyText("BSSID: ${profile.bssid}")
             Button(enabled = editable, onClick = {
                 busy = true
                 scope.launch {
@@ -142,41 +142,41 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
                         }
                     } finally { busy = false }
                 }
-            }) { Text("Add current Wi-Fi to trusted profiles") }
+            }) { PrivacyText("Add current Wi-Fi to trusted profiles") }
         }
-        detectionMessage?.let { Text(it) }
-        Text("Trusted Wi-Fi profiles: one BSSID, a space, then exact SSID per line. Empty denies all profiles.")
+        detectionMessage?.let { PrivacyText(it) }
+        PrivacyText("Trusted Wi-Fi profiles: one BSSID, a space, then exact SSID per line. Empty denies all profiles.")
         OutlinedTextField(draft.profiles, { if (it.length <= 4096) draft = draft.copy(profiles = it) },
             enabled = editable, label = { Text("Trusted Wi-Fi profiles") }, minLines = 2, maxLines = 6)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Checkbox(checked = draft.restrictClients, enabled = editable, onCheckedChange = {
                 draft = draft.copy(restrictClients = it, clients = if (it) draft.clients else "")
             })
-            Text("Restrict client IPv4 addresses")
+            PrivacyText("Restrict client IPv4 addresses")
         }
         if (draft.restrictClients) {
-            Text("One private IPv4 address per line. Empty denies all clients.")
+            PrivacyText("One private IPv4 address per line. Empty denies all clients.")
             OutlinedTextField(draft.clients, { if (it.length <= 1024) draft = draft.copy(clients = it) },
                 enabled = editable, label = { Text("Allowed client IPv4 addresses") }, minLines = 2, maxLines = 6)
         } else {
-            Text("No additional client filter; trusted network checks still required.")
+            PrivacyText("No additional client filter; trusted network checks still required.")
         }
-        Text("Trusted VPN profile", style = MaterialTheme.typography.titleMedium)
-        Text("Optional. Enter the phone's private tunnel IPv4 address and the exact client IPv4 addresses. Leave both empty to disable VPN configuration. A saved profile does not authorize a VPN session.")
+        PrivacyText("Trusted VPN profile", style = MaterialTheme.typography.titleMedium)
+        PrivacyText("Optional. Enter the phone's private tunnel IPv4 address and the exact client IPv4 addresses. Leave both empty to disable VPN configuration. A saved profile does not authorize a VPN session.")
         OutlinedTextField(draft.vpnLocal, { if (it.length <= 15) draft = draft.copy(vpnLocal = it) },
             enabled = editable, label = { Text("VPN local IPv4 address") }, singleLine = true)
         OutlinedTextField(draft.vpnClients, { if (it.length <= 1024) draft = draft.copy(vpnClients = it) },
             enabled = editable, label = { Text("Allowed VPN client IPv4 addresses") }, minLines = 2, maxLines = 6)
-        Text("One client address per line. At least one is required when a VPN address is configured.")
-        Button(enabled = editable, onClick = { confirm = true }) { Text("Save settings") }
+        PrivacyText("One client address per line. At least one is required when a VPN address is configured.")
+        Button(enabled = editable, onClick = { confirm = true }) { PrivacyText("Save settings") }
     }
-    Button(enabled = !busy && !confirm, onClick = { refresh() }) { Text("Refresh settings (discard edits)") }
-    message?.let { Text(it) }
+    Button(enabled = !busy && !confirm, onClick = { refresh() }) { PrivacyText("Refresh settings (discard edits)") }
+    message?.let { PrivacyText(it) }
     if (confirm) {
         AlertDialog(onDismissRequest = { confirm = false },
-            title = { Text("Save server preferences?") },
-            text = { Text("Network profiles and client IPs are not cryptographic identity. Changing the port can invalidate existing Clevis URLs. Recovery remains disabled.") },
-            confirmButton = { TextButton(enabled = mutationAllowed, onClick = { confirm = false; save() }) { Text("Save") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } })
+            title = { PrivacyText("Save server preferences?") },
+            text = { PrivacyText("Network profiles and client IPs are not cryptographic identity. Changing the port can invalidate existing Clevis URLs. Recovery remains disabled.") },
+            confirmButton = { TextButton(enabled = mutationAllowed, onClick = { confirm = false; save() }) { PrivacyText("Save") } },
+            dismissButton = { TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") } })
     }
 }

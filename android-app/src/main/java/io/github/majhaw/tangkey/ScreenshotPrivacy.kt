@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -173,11 +172,11 @@ internal fun ScreenshotPrivacyPanel() {
         } catch (_: Exception) { rejected() }
     }
 
-    Text("Privacy & security", style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Privacy & security", style = MaterialTheme.typography.titleLarge)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Allow screenshots and text copying")
-            Text("Biometric authentication required. Automatically disabled when the application restarts.")
+            PrivacyText("Allow screenshots and text copying")
+            PrivacyText("Biometric authentication required. Automatically disabled when the application restarts.")
         }
         Switch(modifier = Modifier.semantics { contentDescription = "Allow screenshots and text copying" }, checked = allowed, enabled = pending == null, onCheckedChange = { enable ->
             if (enable) request()
@@ -188,8 +187,8 @@ internal fun ScreenshotPrivacyPanel() {
             }
         })
     }
-    Text(if (allowed) "Screenshots and interface text copying are allowed. Keep sensitive information private."
+    PrivacyText(if (allowed) "Screenshots and interface text copying are allowed. Keep sensitive information private."
         else "Screenshot and interface text-copy protection enabled.")
-    if (pending != null) Text("Waiting for biometric authentication.")
-    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (pending != null) PrivacyText("Waiting for biometric authentication.")
+    message?.let { PrivacyText(it, color = MaterialTheme.colorScheme.error) }
 }

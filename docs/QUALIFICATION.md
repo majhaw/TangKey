@@ -601,3 +601,7 @@ Replace visibility-only bringIntoView with measured viewport/control geometry an
 
 ### F10 shared privacy gate and native text increment — source only
 Add shared policy-aware read-only Compose text helper and gated native selection/control labels; rename switch and biometric prompt to Allow screenshots and text copying. Native revocation immediately closes selection action mode, removes control long-press copy, and checks grant at publication. Explicit credential transfer and editable inputs unchanged. New simulated grant/revocation/native copy-boundary method, expected 209 API29 +134 API36 +179 JVM +1 VPN =523 app checks, not executed. Compose call sites and existing unconditional selection/report-copy buttons still require conversion in the next source increment; do not freeze this partial tree. No CI/PR/signing.
+
+
+### F10 — complete read-only UI conversion (source, unqualified)
+Dashboard, settings, recovery, privacy and debug panels now use the shared volatile screenshot/text-copy grant. Existing generic report-copy buttons require that grant, including the empty/nonempty activity-journal predicate. Explicit guarded Clevis command transfer and credential transfer, and editable-field input operations, retain their separate behavior. No generic selection of Clevis command payloads. Expected application test inventory remains 523; compilation, full CI, real selection/clipboard behavior and grant-enabled navigation are not yet qualified. No freeze, workflow dispatch, signing or APK publication.
