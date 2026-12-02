@@ -86,6 +86,9 @@ class SecureRestoreActivity : Activity() {
     private var stop: Button? = null
     private var warning: TextView? = null
     private var acknowledgement: CheckBox? = null
+    private var completed = false
+    private var committing = false
+    private var blockedReason: TextView? = null
     private val verifyOnly by lazy { intent.getBooleanExtra(VERIFY_ONLY, false) }
     private val store by lazy { AndroidIdentityStore(applicationContext) }
     private val tick = object : Runnable {
@@ -100,7 +103,7 @@ class SecureRestoreActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenshotPolicy.attach(this)
         if (Build.VERSION.SDK_INT < 30)
             getSystemService(ContentCaptureManager::class.java)?.setContentCaptureEnabled(false)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
@@ -119,7 +122,7 @@ class SecureRestoreActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or
                 MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
-            if (activityResumed) reset("Obscured touch rejected. Operation cancelled.")
+            if (activityResumed && !completed && !committing) reset("Obscured touch rejected. Operation cancelled.")
             return true
         }
         return super.dispatchTouchEvent(event)
@@ -128,7 +131,9 @@ class SecureRestoreActivity : Activity() {
     override fun onPostResume() {
         super.onPostResume()
         activityResumed = true
-        if (returned) { returned = false; show() }
+        if (committing) { body.removeAllViews(); line("Importing confirmed identity...") }
+        else if (completed) showCompletion()
+        else if (returned) { returned = false; show() }
         else if (pending == 0) show()
         main.removeCallbacks(tick)
         main.post(tick)
@@ -159,11 +164,12 @@ class SecureRestoreActivity : Activity() {
         clearInput()
         main.removeCallbacks(tick)
         worker.shutdownNow()
+        ScreenshotPolicy.detach(this)
         super.onDestroy()
     }
 
     private fun clearInput() { field?.text?.clear(); field = null }
-    private fun clearControls() { mutation = null; stop = null; warning = null; acknowledgement = null }
+    private fun clearControls() { mutation = null; stop = null; warning = null; acknowledgement = null; blockedReason = null }
 
     private fun line(text: String): TextView = TextView(this).apply {
         this.text = text
@@ -186,6 +192,7 @@ class SecureRestoreActivity : Activity() {
         warning?.visibility = if (blocked) View.VISIBLE else View.GONE
         stop?.visibility = if (blocked) View.VISIBLE else View.GONE
         mutation?.isEnabled = !blocked && (acknowledgement?.isChecked ?: true)
+        blockedReason?.visibility = if (acknowledgement?.isChecked == false) View.VISIBLE else View.GONE
     }
 
     private fun reset(message: String? = null) {
@@ -255,14 +262,14 @@ class SecureRestoreActivity : Activity() {
             if (current != null) {
                 line("Current identity to be replaced:")
                 (listOf(current.identity) + current.retained).forEachIndexed { index, id ->
-                    line((if (index == 0) "Active" else "Retained $index") +
+                    line(generationLabel(index) +
                         "\nSigning: " + id.signingKid + "\nExchange: " + id.exchangeKid)
                 }
                 line("All current local generations will be replaced by the authenticated archive. Disks relying on removed keys may become inaccessible.")
             }
             line("Authenticated archive to import:")
             prepared.generations.forEachIndexed { index, id ->
-                line((if (index == 0) "Active" else "Retained $index") +
+                line(generationLabel(index) +
                     "\nSigning: " + id.signingKid + "\nExchange: " + id.exchangeKid)
             }
             acknowledgement = CheckBox(this).apply {
@@ -272,6 +279,7 @@ class SecureRestoreActivity : Activity() {
                 setOnCheckedChangeListener { _, _ -> updateGate() }
                 body.addView(this)
             }
+            blockedReason = line("Acknowledge the reviewed fingerprints and consequences to continue.")
             mutation = button(if (current != null) "Replace identity" else "Import identity") {
                 if (!identityMutationBlocked() && acknowledgement?.isChecked == true) commit(prepared)
             }
@@ -377,8 +385,17 @@ class SecureRestoreActivity : Activity() {
         }
     }
 
+    private fun showCompletion() {
+        clearInput()
+        clearControls()
+        body.removeAllViews()
+        line("Identity imported successfully.")
+        button("Close") { finish() }
+    }
+
     private fun commit(prepared: IdentityImportSession) {
-        if (session !== prepared) return
+        if (committing || completed || session !== prepared) return
+        committing = true
         val token = gate.start()
         session = null
         queuedCommit = prepared
@@ -389,21 +406,29 @@ class SecureRestoreActivity : Activity() {
         line("Importing confirmed identity...")
         try {
             worker.execute {
+                var success = false
                 val message = try {
                     if (!gate.isCurrent(token)) throw IdentityUnavailableException(IdentityFailure.EXPIRED)
                     prepared.commit(true, store)
-                    "Identity imported. Return to Home or Settings to review the refreshed state. Clear the clipboard if used."
+                    success = true
+                    "Identity imported successfully."
                 } catch (e: Exception) { identityFailureMessage(e) }
                 catch (_: LinkageError) { "Cryptographic provider unavailable. Refresh identity status." }
                 finally { prepared.close() }
                 main.post {
-                    if (activityResumed && gate.isCurrent(token)) {
+                    committing = false
+                    if (success) {
+                        completed = true
+                        queuedCommit = null
+                        if (activityResumed && !isFinishing && !isDestroyed) showCompletion()
+                    } else if (activityResumed && !isFinishing && !isDestroyed) {
                         queuedCommit = null
                         reset(message)
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
+            committing = false
             prepared.close()
             reset("Identity worker unavailable.")
         }

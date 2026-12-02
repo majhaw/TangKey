@@ -45,7 +45,7 @@ internal class ExportScreenGate {
     @Synchronized fun session(): BackupExportSession? = current
 }
 
-/** Debug-only local export. Dedicated secure window; no persistent secret state. */
+/** Local export. Dedicated window; no persistent secret state. Select both file destinations before generating the credential. */
 class SecureBackupActivity : Activity() {
     private val gate = ExportScreenGate()
     private val executor = Executors.newSingleThreadExecutor()
@@ -56,6 +56,9 @@ class SecureBackupActivity : Activity() {
     private var activityResumed = false
     private var firstExportReview = false
     private var pickerPending = false
+    private var pickerRequest = 0
+    private var archiveDestination: Uri? = null
+    private var completion: String? = null
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
     private var pickerReturned = false
@@ -72,7 +75,7 @@ class SecureBackupActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        ScreenshotPolicy.attach(this)
         firstExportReview = savedInstanceState == null && intent.getBooleanExtra(EXPORT_REVIEW, false)
         // API 29 has activity-level capture control but no public View setter.
         if (Build.VERSION.SDK_INT < 30) {
@@ -109,7 +112,8 @@ class SecureBackupActivity : Activity() {
     override fun onPostResume() {
         super.onPostResume()
         activityResumed = true
-        if (pickerReturned) consumePicker()
+        if (completion != null) showCompletion(requireNotNull(completion))
+        else if (pickerReturned) consumePicker()
         else if (!pickerPending) {
             if (firstExportReview) {
                 firstExportReview = false
@@ -125,6 +129,7 @@ class SecureBackupActivity : Activity() {
         if (!pickerPending && !pickerReturned) {
             expected = null
             selected = null
+            archiveDestination = null
         }
         body.removeAllViews()
         super.onPause()
@@ -134,7 +139,9 @@ class SecureBackupActivity : Activity() {
         clearSecrets()
         expected = null
         selected = null
+        archiveDestination = null
         executor.shutdownNow()
+        ScreenshotPolicy.detach(this)
         super.onDestroy()
     }
 
@@ -165,9 +172,12 @@ class SecureBackupActivity : Activity() {
     private fun abort(message: String) {
         clearSecrets()
         pickerPending = false
+        pickerRequest = 0
         pickerReturned = false
         selected = null
         expected = null
+        archiveDestination = null
+        completion = null
         body.removeAllViews()
         line(message)
         button("Start again") { showStart() }
@@ -179,10 +189,6 @@ class SecureBackupActivity : Activity() {
         line("Encrypted identity backup")
         line("Do not use this test identity with a real disk. Keep the encrypted archive and recovery credential separately. Together they can clone this identity. Keep a separate tested LUKS passphrase.")
         button("Review identity for export") { review() }
-        button("Verify current identity backup") {
-            startActivity(Intent(this, SecureRestoreActivity::class.java)
-                .putExtra(SecureRestoreActivity.VERIFY_ONLY, true))
-        }
         line("For identity changes, return to Settings > Advanced key management.")
         button("Close") { finish() }
     }
@@ -203,7 +209,7 @@ class SecureBackupActivity : Activity() {
                     } else {
                         line("Confirm every generation to export:")
                         (listOf(state.identity) + state.retained).forEachIndexed { index, identity ->
-                            line(if (index == 0) "Active generation" else "Retained generation ${index}")
+                            line(generationLabel(index))
                             line("Signing: ${identity.signingKid}\nExchange: ${identity.exchangeKid}")
                         }
                         button("Confirm identity and choose archive") { choose(state) }
@@ -216,6 +222,7 @@ class SecureBackupActivity : Activity() {
     private fun choose(state: IdentityState.Ready) {
         expected = state
         pickerPending = true
+        pickerRequest = PICK_ARCHIVE
         body.removeAllViews()
         line("Choose a new encrypted archive document.")
         try {
@@ -230,7 +237,7 @@ class SecureBackupActivity : Activity() {
     @Deprecated("Uses the platform document picker without persisting URI grants")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK_ARCHIVE || !pickerPending) return
+        if (requestCode != pickerRequest || !pickerPending) return
         pickerPending = false
         pickerReturned = true
         selected = if (resultCode == RESULT_OK) data?.data else null
@@ -238,29 +245,127 @@ class SecureBackupActivity : Activity() {
     }
     private fun consumePicker() {
         pickerReturned = false
+        val request = pickerRequest
+        pickerRequest = 0
         val uri = selected
-        val snapshot = expected
         selected = null
-        expected = null
-        if (uri?.scheme != "content" || snapshot == null) {
-            abort("No archive selected. No recovery credential was generated.")
+        val snapshot = expected
+        if (snapshot == null) {
+            abort("Export selection expired. No recovery credential was generated.")
             return
         }
-        // Picker is finished; only now may a credential be generated.
+        if (request == PICK_ARCHIVE) {
+            if (uri?.scheme != "content") {
+                abort("No archive selected. No recovery credential was generated.")
+                return
+            }
+            archiveDestination = uri
+            showExportMethod()
+        } else if (request == PICK_CREDENTIAL) {
+            val archive = archiveDestination
+            if (uri == null) {
+                showExportMethod("Credential file selection cancelled. Choose an export method.")
+            } else if (archive == null || !CredentialTransfer.distinctDocuments(archive, uri)) {
+                showExportMethod("Choose a credential file distinct from the encrypted archive.")
+            } else beginWrite(archive, snapshot, uri)
+        } else abort("Unknown document selection.")
+    }
+
+    private fun showExportMethod(message: String? = null) {
+        body.removeAllViews()
+        line("Recovery credential")
+        line("Choose how to export the recovery credential. Keep it separately from the encrypted archive. An archive and its credential together can clone your identity.")
+        message?.let { line(it) }
+        button("Export to Clipboard") {
+            val archive = archiveDestination
+            val snapshot = expected
+            if (archive == null || snapshot == null) abort("Export selection expired.")
+            else beginWrite(archive, snapshot, null)
+        }
+        button("Export to File") {
+            pickerPending = true
+            pickerRequest = PICK_CREDENTIAL
+            body.removeAllViews()
+            line("Choose a new, separate recovery credential document.")
+            try {
+                startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "TangKey-recovery-credential.txt")
+                }, PICK_CREDENTIAL)
+            } catch (_: Exception) {
+                pickerPending = false
+                pickerRequest = 0
+                showExportMethod("Credential document picker unavailable.")
+            }
+        }
+        button("Cancel export") { abort("Cancelled. An empty archive document may remain. Do not rely on it.") }
+    }
+
+    private fun beginWrite(uri: Uri, snapshot: IdentityState.Ready, credentialFile: Uri?) {
+        // Both pickers are finished before any credential can be generated.
+        expected = null
+        archiveDestination = null
+        selected = null
         val token = gate.restart()
         body.removeAllViews()
         line("Writing and verifying encrypted archive...")
-        button("Cancel") { abort("Cancelled. An incomplete encrypted document may remain.") }
+        button("Cancel") { abort("Cancelled. An incomplete document may remain.") }
         executor.execute {
             if (!gate.isCurrent(token)) return@execute
             val session = workflow.beginExport(true, snapshot)
+            var digest: ByteArray? = null
             val verified = if (session != null && gate.attach(token, session)) {
                 handler.post {
                     if (activityResumed && gate.isCurrent(token)) handler.post(expiry)
                 }
-                session.writeArchive { EncryptedArchiveIo.writeDocument(contentResolver, uri, it) }
+                session.writeArchive {
+                    digest = java.security.MessageDigest.getInstance("SHA-256").digest(it)
+                    EncryptedArchiveIo.writeDocument(contentResolver, uri, it)
+                }
             } else false
-            handler.post {
+            if (verified && session != null && credentialFile != null) {
+                var credential: CharArray? = null
+                var readback: CharArray? = null
+                val success = try {
+                    if (!gate.isCurrent(token)) false
+                    else {
+                        credential = session.credentialForDisplay()
+                        val chars = credential
+                        if (chars == null || !gate.isCurrent(token) ||
+                            session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
+                        else {
+                            readback = CredentialTransfer.writeDocument(contentResolver, credentialFile, chars)
+                            val checked = readback
+                            if (checked == null || !gate.isCurrent(token) ||
+                                session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
+                            else {
+                                val archive = EncryptedArchiveIo.readDocument(contentResolver, uri)
+                                if (!java.security.MessageDigest.isEqual(requireNotNull(digest),
+                                        java.security.MessageDigest.getInstance("SHA-256").digest(archive))) false
+                                else {
+                                    // Authenticate the actual read-back archive using the actual
+                                    // read-back credential and compare every exported generation.
+                                    verifyCurrentArchive(archive, checked.copyOf()) { snapshot }
+                                    gate.isCurrent(token) && session.confirmCredential(checked)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) { false }
+                catch (_: LinkageError) { false }
+                finally {
+                    credential?.fill('\u0000')
+                    readback?.fill('\u0000')
+                    session.close()
+                }
+                handler.post {
+                    if (activityResumed && gate.isCurrent(token)) {
+                        if (success) showCompletion("Encrypted archive and recovery credential file saved, read back and authenticated. Keep the two files separately. Independent recovery has NOT been verified.")
+                        else abort("Credential file export or readback authentication failed. One or both documents may remain; do not rely on this export.")
+                    }
+                }
+            } else handler.post {
                 if (activityResumed && gate.isCurrent(token)) {
                     if (verified && session != null) {
                         val chars = session.credentialForDisplay()
@@ -271,14 +376,22 @@ class SecureBackupActivity : Activity() {
         }
     }
 
+    private fun showCompletion(message: String) {
+        completion = message
+        clearSecrets()
+        body.removeAllViews()
+        line(message)
+        button("Close") { finish() }
+    }
+
     private fun showCredential(chars: CharArray) {
         body.removeAllViews()
-        line("Archive readback verified. Copy the recovery credential, continue and paste it to confirm. Save it separately after confirmation; clear the clipboard afterwards.")
+        line("Archive readback verified. Export the recovery credential to the clipboard, save it separately and paste it to confirm. Clipboard contents may be temporary.")
         val view = CredentialView(chars)
         secretView = view
         body.addView(view, LinearLayout.LayoutParams(-1, dp(152)))
         val status = line("")
-        button("Copy recovery credential") {
+        button("Export to Clipboard") {
             if (gate.session()?.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) {
                 abort("Export expired or cancelled.")
             } else {
@@ -294,7 +407,7 @@ class SecureBackupActivity : Activity() {
             clearDisplay()
             showEntry()
         }
-        button("Cancel export") { abort("Cancelled. Do not rely on this archive. Clear any copied credential from the clipboard.") }
+        button("Cancel export") { abort("Cancelled. Do not rely on this archive.") }
     }
     private fun showEntry() {
         body.removeAllViews()
@@ -316,10 +429,7 @@ class SecureBackupActivity : Activity() {
                 val success = try { gate.session()?.confirmCredential(input) == true }
                     finally { input.fill('\u0000') }
                 if (success) {
-                    clearSecrets()
-                    body.removeAllViews()
-                    line("Archive readback and credential confirmation completed. Save the credential separately now, then clear the clipboard. Independent recovery has NOT been verified.")
-                    button("Close") { finish() }
+                    showCompletion("Archive readback and credential confirmation completed. Keep the recovery credential separately. Independent recovery has NOT been verified.")
                 } else if (gate.session()?.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) {
                     abort("Export expired or cancelled.")
                 } else {
@@ -327,7 +437,7 @@ class SecureBackupActivity : Activity() {
                 }
             }
         }
-        button("Cancel export") { abort("Cancelled. Do not rely on this archive. Clear any copied credential from the clipboard.") }
+        button("Cancel export") { abort("Cancelled. Do not rely on this archive.") }
     }
 
     private inner class CredentialView(private val chars: CharArray) : View(this@SecureBackupActivity) {
@@ -355,5 +465,6 @@ class SecureBackupActivity : Activity() {
     companion object {
         internal const val EXPORT_REVIEW = "io.github.majhaw.tangkey.EXPORT_REVIEW"
         private const val PICK_ARCHIVE = 81
+        private const val PICK_CREDENTIAL = 82
     }
 }

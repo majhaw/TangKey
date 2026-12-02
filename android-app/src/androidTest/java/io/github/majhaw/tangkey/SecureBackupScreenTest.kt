@@ -178,4 +178,89 @@ class SecureBackupScreenTest {
         } finally { owned.fill('\u0000') }
         assertTrue(input.all { it == '\u0000' })
     }
+
+    @Test fun credentialFileWriteChecksExactReadbackAndNeverOpensForInvalidInput() {
+        val chars = "0123456789abcdef".repeat(4).toCharArray()
+        val output = java.io.ByteArrayOutputStream()
+        var checked: CharArray? = null
+        try {
+            checked = CredentialTransfer.writeVerified(chars, { output },
+                { java.io.ByteArrayInputStream(output.toByteArray()) })
+            assertArrayEquals(chars, checked)
+            assertEquals(64, output.size())
+            assertNull(CredentialTransfer.writeVerified(chars, { java.io.ByteArrayOutputStream() },
+                { java.io.ByteArrayInputStream("a".repeat(64).toByteArray()) }))
+            assertNull(CredentialTransfer.writeVerified(chars, { throw java.io.IOException() },
+                { error("must not read") }))
+            var opened = false
+            assertNull(CredentialTransfer.writeVerified(charArrayOf('g'), { opened = true; output },
+                { error("must not read") }))
+            assertFalse(opened)
+        } finally { chars.fill('\u0000'); checked?.fill('\u0000') }
+    }
+
+    @Test fun credentialAndArchiveMustBeDistinctDocuments() {
+        val a = android.net.Uri.parse("content://test/document/archive")
+        val alias = android.net.Uri.parse("content://test/document/%61rchive")
+        val b = android.net.Uri.parse("content://test/document/credential")
+        assertFalse(CredentialTransfer.distinctDocuments(a, a))
+        assertFalse(CredentialTransfer.distinctDocuments(a, alias))
+        assertFalse(CredentialTransfer.distinctDocuments(a, android.net.Uri.parse("file:///tmp/credential")))
+        assertTrue(CredentialTransfer.distinctDocuments(a, b))
+    }
+
+    @Test fun fileExportReadbackAuthenticatesArchiveAndCompletesSingleUseSession() {
+        val payload = IdentityMaterial.generate()
+        var initial: ByteArray? = null
+        var ring: ByteArray? = null
+        try {
+            val first = io.github.majhaw.tangkey.core.IdentityKeyring.fromIdentity(payload)
+            initial = first
+            val rotated = io.github.majhaw.tangkey.core.IdentityKeyring.rotate(first)
+            ring = rotated
+            val metadata = io.github.majhaw.tangkey.core.IdentityKeyring.metadata(rotated)
+            val identity = io.github.majhaw.tangkey.security.IdentityState.Ready(metadata.active, false, metadata.retained)
+            BackupExportSession(IdentityBackup.sealKeyring(rotated), { 0L }).use { session ->
+                var envelope = byteArrayOf()
+                assertTrue(session.writeArchive { envelope = it.copyOf(); true })
+                val chars = requireNotNull(session.credentialForDisplay())
+                var checked: CharArray? = null
+                try {
+                    val out = java.io.ByteArrayOutputStream()
+                    val readback = requireNotNull(CredentialTransfer.writeVerified(chars, { out },
+                        { java.io.ByteArrayInputStream(out.toByteArray()) }))
+                    checked = readback
+                    assertThrows(io.github.majhaw.tangkey.security.IdentityUnavailableException::class.java) {
+                        io.github.majhaw.tangkey.security.verifyCurrentArchive(envelope, readback.copyOf()) {
+                            identity.copy(retained = emptyList())
+                        }
+                    }
+                    io.github.majhaw.tangkey.security.verifyCurrentArchive(envelope, readback.copyOf()) { identity }
+                    assertTrue(session.confirmCredential(readback))
+                    assertEquals(BackupExportSession.State.COMPLETED, session.state())
+                    assertNull(session.credentialForDisplay())
+                } finally { chars.fill('\u0000'); checked?.fill('\u0000'); envelope.fill(0) }
+            }
+        } finally { payload.fill(0); initial?.fill(0); ring?.fill(0) }
+    }
+
+    @Test fun generationLabelsCapacityAndActiveDeletionSelectionAreConsistent() {
+        val generations = (0..3).map {
+            val payload = IdentityMaterial.generate()
+            try { IdentityMaterial.metadata(payload) } finally { payload.fill(0) }
+        }
+        val state = io.github.majhaw.tangkey.security.IdentityState.Ready(generations[0], false, generations.drop(1))
+        assertEquals("Active generation", generationLabel(state, generations[0]))
+        assertEquals("Retained generation 2", generationLabel(state, generations[2]))
+        assertEquals("Retained generation 3", generationLabel(state, generations[3]))
+        assertTrue(rotationAtCapacity(generations.size))
+        assertFalse(rotationAtCapacity(3))
+        assertFalse(rotationAtCapacity(null))
+        assertEquals("Select the replacement active generation.", deletionSelectionReason(state, generations[0], null))
+        assertEquals("Select the replacement active generation.", deletionSelectionReason(state, generations[0], generations[0]))
+        assertNull(deletionSelectionReason(state, generations[0], generations[1]))
+        assertNull(deletionSelectionReason(state, generations[1], null))
+        assertNull(deletionSelectionReason(state.copy(retained = emptyList()), generations[0], null))
+        assertNotNull(deletionSelectionReason(state, null, null))
+    }
 }

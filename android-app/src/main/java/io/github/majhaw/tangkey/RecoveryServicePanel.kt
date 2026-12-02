@@ -492,6 +492,13 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
     val listening = state as? TangRecoveryService.State.LISTENING
     val canStart = resumed && identityReady && identity is IdentityState.Ready && duration != null && !preparing && biometricSignal == null &&
         (state == TangRecoveryService.State.STOPPED || state == TangRecoveryService.State.FAILED)
+    val startBlockedReason = when {
+        !resumed -> "Return to the foreground to enable Recovery."
+        !identityReady || identity !is IdentityState.Ready -> "Create or import a readable identity before enabling Recovery."
+        duration == null -> "Save a valid temporary duration in Settings."
+        preparing || biometricSignal != null -> "Wait for or cancel the current authorization."
+        else -> "Stop the current Recovery operation before starting another."
+    }
     val remaining = listening?.deadlineMillis?.let { ((it - now).coerceAtLeast(0) + 999) / 1000 }
     val available = listening != null &&
         (listening.mode == RecoveryMode.AUTOMATIC || (remaining != null && remaining > 0L))
@@ -523,6 +530,7 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
             identity == IdentityState.Unavailable -> "Unavailable"
             else -> "Not checked"
         })
+        if (!canStart) Text(startBlockedReason)
         Text("Disposable test data only. Never expose to the Internet or bind a real disk.",
             style = MaterialTheme.typography.bodySmall)
     }

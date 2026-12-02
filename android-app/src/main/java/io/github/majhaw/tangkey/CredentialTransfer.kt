@@ -14,6 +14,8 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import java.io.InputStream
+import java.io.OutputStream
+import android.provider.DocumentsContract
 
 /** Explicit user-directed transfer. Platform clipboard/IME copies cannot be wiped here. */
 internal object CredentialTransfer {
@@ -59,6 +61,50 @@ internal object CredentialTransfer {
     fun readDocument(resolver: ContentResolver, uri: Uri): CharArray {
         require(uri.scheme == ContentResolver.SCHEME_CONTENT)
         return read { requireNotNull(resolver.openInputStream(uri)) }
+    }
+
+    /** Both selected destinations must be different content documents.
+     * Providers can alias different IDs: the archive is also re-read after
+     * credential export before reporting success.
+     */
+    fun distinctDocuments(first: Uri, second: Uri): Boolean {
+        if (first.scheme != ContentResolver.SCHEME_CONTENT ||
+            second.scheme != ContentResolver.SCHEME_CONTENT || first.authority.isNullOrBlank() ||
+            second.authority.isNullOrBlank() || first == second) return false
+        if (first.authority == second.authority) {
+            val a = try { DocumentsContract.getDocumentId(first) } catch (_: Exception) { return false }
+            val b = try { DocumentsContract.getDocumentId(second) } catch (_: Exception) { return false }
+            if (a == b) return false
+        }
+        return true
+    }
+
+    /** Return a verified, independently read credential. Caller wipes it.
+     * No write on invalid input. No silent retry or deletion of provider data.
+     */
+    fun writeVerified(chars: CharArray, output: () -> OutputStream, input: () -> InputStream): CharArray? {
+        if (chars.size != 64 || chars.any { it !in "0123456789abcdef" }) return null
+        val bytes = ByteArray(64) { chars[it].code.toByte() }
+        var readback: CharArray? = null
+        try {
+            output().use { stream ->
+                stream.write(bytes)
+                stream.flush()
+            }
+            val checked = read(input)
+            readback = checked
+            if (!checked.contentEquals(chars)) return null
+            readback = null
+            return checked
+        } catch (_: Exception) { return null }
+        finally { bytes.fill(0); readback?.fill('\u0000') }
+    }
+
+    fun writeDocument(resolver: ContentResolver, uri: Uri, chars: CharArray): CharArray? {
+        if (uri.scheme != ContentResolver.SCHEME_CONTENT) return null
+        return writeVerified(chars,
+            { requireNotNull(resolver.openOutputStream(uri, "wt")) },
+            { requireNotNull(resolver.openInputStream(uri)) })
     }
 
     fun field(context: Context): EditText = EditText(context).apply {
