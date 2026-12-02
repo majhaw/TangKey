@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package io.github.majhaw.tangkey
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -76,16 +73,15 @@ internal fun AboutPanel() {
         }
     }
     var message by remember { mutableStateOf<String?>(null) }
-    Text("About TangKey", style = MaterialTheme.typography.titleLarge)
-    SelectionContainer { Text(report ?: "Loading build information…") }
-    OutlinedButton(enabled = report != null, onClick = {
+    PrivacyText("About TangKey", style = MaterialTheme.typography.titleLarge)
+    PrivacyText(report ?: "Loading build information…")
+    val copyAllowed by ScreenshotPolicy.allowed.collectAsState()
+    OutlinedButton(enabled = report != null && copyAllowed, onClick = {
         val content = report ?: return@OutlinedButton
-        try {
-            requireNotNull(context.getSystemService(ClipboardManager::class.java))
-                .setPrimaryClip(ClipData.newPlainText("TangKey build information", content))
-            message = "Build information copied."
-        } catch (_: Exception) { message = "Build information could not be copied." }
-    }) { Text("Copy build information") }
-    Text("Checkout commit identifies the build checkout, which may be a synthetic PR merge. Source tree identifies its tracked contents. This is not a signature or production qualification.")
-    message?.let { Text(it) }
+        message = if (copyInterfaceText(context, content, "TangKey build information"))
+            "Build information copied." else "Build information could not be copied."
+    }) { PrivacyText("Copy build information") }
+    if (!copyAllowed) PrivacyText("Enable screenshots and text copying in Settings to copy build information.")
+    PrivacyText("Checkout commit identifies the build checkout, which may be a synthetic PR merge. Source tree identifies its tracked contents. This is not a signature or production qualification.")
+    message?.let { PrivacyText(it) }
 }

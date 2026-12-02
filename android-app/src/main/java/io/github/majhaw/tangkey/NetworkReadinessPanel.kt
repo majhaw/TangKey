@@ -12,7 +12,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -92,29 +91,29 @@ internal fun NetworkReadinessPanel(headingModifier: Modifier = Modifier) {
         catch (_: Exception) { message = "Android settings could not be opened." }
     }
     val enabled = resumed && !busy
-    Text("Network readiness", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
-    Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-    Text("Foreground checks only. Precise location is required to identify the Wi-Fi access point; no location is stored or transmitted.")
-    Text("Network state: ${if (prerequisites.networkState && prerequisites.wifiState) "Available" else "Unavailable"}")
-    Text("Precise location: ${if (prerequisites.preciseLocation) "Granted" else "Not granted"}")
-    Text("Location services: ${if (prerequisites.locationEnabled) "Enabled" else "Disabled"}")
-    Text("Local network permission: ${if (Build.VERSION.SDK_INT < 37) "Not required by this preflight" else if (prerequisites.localNetwork) "Granted" else "Not granted"}")
+    PrivacyText("Network readiness", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
+    PrivacyText("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+    PrivacyText("Foreground checks only. Precise location is required to identify the Wi-Fi access point; no location is stored or transmitted.")
+    PrivacyText("Network state: ${if (prerequisites.networkState && prerequisites.wifiState) "Available" else "Unavailable"}")
+    PrivacyText("Precise location: ${if (prerequisites.preciseLocation) "Granted" else "Not granted"}")
+    PrivacyText("Location services: ${if (prerequisites.locationEnabled) "Enabled" else "Disabled"}")
+    PrivacyText("Local network permission: ${if (Build.VERSION.SDK_INT < 37) "Not required by this preflight" else if (prerequisites.localNetwork) "Granted" else "Not granted"}")
     Button(enabled = enabled && !prerequisites.preciseLocation, onClick = {
         try { permissions.launch(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)) }
         catch (_: Exception) { message = "Permission request unavailable."; refresh() }
-    }) { Text("Request precise location access") }
+    }) { PrivacyText("Request precise location access") }
     if (Build.VERSION.SDK_INT >= 37) {
         Button(enabled = enabled && !prerequisites.localNetwork, onClick = {
             try { permissions.launch(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK)) }
             catch (_: Exception) { message = "Permission request unavailable."; refresh() }
-        }) { Text("Request local network access") }
+        }) { PrivacyText("Request local network access") }
     }
     Button(enabled = enabled && !prerequisites.locationEnabled, onClick = {
         launchSettings(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
-    }) { Text("Open location settings") }
+    }) { PrivacyText("Open location settings") }
     Button(enabled = enabled, onClick = {
         launchSettings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", app.packageName, null)))
-    }) { Text("Open app permission settings") }
+    }) { PrivacyText("Open app permission settings") }
     Button(enabled = enabled, onClick = {
         refresh()
         busy = true
@@ -131,8 +130,8 @@ internal fun NetworkReadinessPanel(headingModifier: Modifier = Modifier) {
                 prerequisites = NetworkPrerequisites.read(app)
             }
         }
-    }) { Text(if (busy) "Checking..." else "Check server readiness") }
-    result?.let { Text("Last preflight: ${it.name}") }
-    message?.let { Text(it) }
-    Text("This preflight checks Wi-Fi only and never enables recovery or proves ingress isolation. For VPN, save the profile, connect the tunnel, and choose a VPN mode on Home to review the session.")
+    }) { PrivacyText(if (busy) "Checking..." else "Check server readiness") }
+    result?.let { PrivacyText("Last preflight: ${it.name}") }
+    message?.let { PrivacyText(it) }
+    PrivacyText("This preflight checks Wi-Fi only and never enables recovery or proves ingress isolation. For VPN, save the profile, connect the tunnel, and choose a VPN mode on Home to review the session.")
 }

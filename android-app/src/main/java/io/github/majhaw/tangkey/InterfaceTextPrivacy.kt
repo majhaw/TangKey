@@ -127,7 +127,7 @@ internal class NativePrivacyText(context: Context) : TextView(context) {
         if (id == android.R.id.copy) {
             val start = selectionStart
             val end = selectionEnd
-            if (start >= 0 && end >= 0 && start != end) {
+            if (start in 0..text.length && end in 0..text.length && start != end) {
                 copyInterfaceText(context, text.subSequence(minOf(start, end), maxOf(start, end)).toString())
                 activeMode?.get()?.finish()
             }
@@ -149,8 +149,9 @@ internal fun applyControlCopy(view: TextView, allow: Boolean) {
     }
     view.setOnLongClickListener {
         val copied = copyInterfaceText(view.context, view.text.toString())
-        if (copied) Toast.makeText(view.context, "Text copied.", Toast.LENGTH_SHORT).show()
-        copied
+        Toast.makeText(view.context, if (copied) "Text copied." else "Text could not be copied.",
+            Toast.LENGTH_SHORT).show()
+        true
     }
     view.isLongClickable = true
 }
