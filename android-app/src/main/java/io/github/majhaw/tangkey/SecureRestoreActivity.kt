@@ -87,6 +87,7 @@ class SecureRestoreActivity : Activity() {
     private var warning: TextView? = null
     private var acknowledgement: CheckBox? = null
     private var completed = false
+    private var committing = false
     private var blockedReason: TextView? = null
     private val verifyOnly by lazy { intent.getBooleanExtra(VERIFY_ONLY, false) }
     private val store by lazy { AndroidIdentityStore(applicationContext) }
@@ -130,7 +131,8 @@ class SecureRestoreActivity : Activity() {
     override fun onPostResume() {
         super.onPostResume()
         activityResumed = true
-        if (completed) showCompletion()
+        if (committing) { body.removeAllViews(); line("Importing confirmed identity...") }
+        else if (completed) showCompletion()
         else if (returned) { returned = false; show() }
         else if (pending == 0) show()
         main.removeCallbacks(tick)
@@ -392,7 +394,8 @@ class SecureRestoreActivity : Activity() {
     }
 
     private fun commit(prepared: IdentityImportSession) {
-        if (session !== prepared) return
+        if (committing || completed || session !== prepared) return
+        committing = true
         val token = gate.start()
         session = null
         queuedCommit = prepared
@@ -413,17 +416,19 @@ class SecureRestoreActivity : Activity() {
                 catch (_: LinkageError) { "Cryptographic provider unavailable. Refresh identity status." }
                 finally { prepared.close() }
                 main.post {
+                    committing = false
                     if (success) {
                         completed = true
                         queuedCommit = null
                         if (activityResumed && !isFinishing && !isDestroyed) showCompletion()
-                    } else if (activityResumed && gate.isCurrent(token)) {
+                    } else if (activityResumed && !isFinishing && !isDestroyed) {
                         queuedCommit = null
                         reset(message)
                     }
                 }
             }
         } catch (_: RejectedExecutionException) {
+            committing = false
             prepared.close()
             reset("Identity worker unavailable.")
         }

@@ -90,9 +90,11 @@ internal object CredentialTransfer {
                 stream.write(bytes)
                 stream.flush()
             }
-            readback = read(input)
-            if (!readback.contentEquals(chars)) return null
-            return readback.also { readback = null }
+            val checked = read(input)
+            readback = checked
+            if (!checked.contentEquals(chars)) return null
+            readback = null
+            return checked
         } catch (_: Exception) { return null }
         finally { bytes.fill(0); readback?.fill('\u0000') }
     }

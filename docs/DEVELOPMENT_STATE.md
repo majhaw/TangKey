@@ -822,3 +822,6 @@ Central volatile ScreenshotPolicy registers every existing TangKey activity befo
 
 ### RC3 export method increment (source only)
 Credential file and archive destinations selected before generating a credential; distinct content-document checks, bounded canonical ASCII write/readback, final archive digest reread and authentication with actual credential file, exact generations against reviewed snapshot, one-use session completion and owned buffer clearing. Clipboard path remains explicit and sensitive-labeled with manual confirmation. No clipboard-clear request or automatic clearing. Cancelled or partial files may remain; no durability or independent restore claim. No new permissions or cryptographic primitive. All source pending regressions and full qualification; no APK.
+
+### RC3 source review refinement and version namespace
+Preserve screenshot session across configuration recreation; reset on new MainActivity launch/finished session and new process. A mere resume of a live task is not a new session. Refine credential readback buffer ownership and suppress duplicate import forms during dispatched mutation. Advance version namespace to 1.0.0-rc.3 and floor 1050; update independent signing regex and version tests. No qualification initiated. Pending instrumentation regression updates and full pre-compilation review.

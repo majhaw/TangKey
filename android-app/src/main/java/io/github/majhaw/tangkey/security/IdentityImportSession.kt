@@ -116,7 +116,7 @@ internal fun identityFailureMessage(error: Throwable): String = when {
     error is RecoveryIdentityBusyException -> "Stop Recovery before modifying the identity."
     error is IdentityUnavailableException -> when (error.reason) {
         IdentityFailure.STALE -> "The identity changed. Refresh and review it again."
-        IdentityFailure.CAPACITY -> "Keyring capacity reached. Delete an unused generation before rotating."
+        IdentityFailure.CAPACITY -> "Maximum number of key generations reached. Delete an existing generation before creating a new one."
         IdentityFailure.UNAVAILABLE -> "Identity unavailable. Use explicit identity deletion only if the keys are no longer needed or a recoverable backup exists."
         IdentityFailure.ARCHIVE_FORMAT -> "Unsupported, malformed or invalid identity archive."
         IdentityFailure.ARCHIVE_AUTHENTICATION -> "Archive authentication failed: incorrect recovery credential or damaged archive."

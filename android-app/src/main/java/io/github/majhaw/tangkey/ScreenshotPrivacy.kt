@@ -20,6 +20,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -152,7 +154,7 @@ internal fun ScreenshotPrivacyPanel() {
             Text("Allow screenshots")
             Text("Biometric authentication required. Automatically disabled when the application restarts.")
         }
-        Switch(checked = allowed, enabled = pending == null, onCheckedChange = { enable ->
+        Switch(modifier = Modifier.semantics { contentDescription = "Allow screenshots" }, checked = allowed, enabled = pending == null, onCheckedChange = { enable ->
             if (enable) request()
             else {
                 cancel()
