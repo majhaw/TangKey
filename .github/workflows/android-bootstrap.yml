@@ -38,6 +38,8 @@ jobs:
           python3 .github/scripts/test_build_version.py
           python3 .github/scripts/test_check_requirements_traceability.py
           python3 .github/scripts/check_requirements_traceability.py
+          bash -n .github/scripts/gradle-plugin-preflight.sh
+          bash .github/scripts/test-gradle-plugin-preflight.sh
           bash -n tang-core/native/test-android.sh
           bash -n tang-core/native/stop-android-emulator.sh
           python3 tang-core/native/test_stop_android_emulator.py
@@ -87,6 +89,7 @@ jobs:
       - name: Verify HTTP protocol and Debian 13 Clevis interoperability
         if: github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'
         run: |
+          bash .github/scripts/gradle-plugin-preflight.sh
           gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :transport-qualification:test :interop-tests:installDist
           python3 interop-tests/test_physical_smoke.py
           bash interop-tests/test-clevis.sh
