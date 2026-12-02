@@ -48,6 +48,9 @@ class SecureIdentityActivity : Activity() {
     private var stop: Button? = null
     private var warning: TextView? = null
     private var eligible = false
+    private var completion: String? = null
+    private var blockedReason: TextView? = null
+    private var ineligibleReason = "Review the operation before continuing."
     private val action by lazy {
         KeyManagementAction.entries.firstOrNull { it.name == intent.getStringExtra(ACTION) }
     }
@@ -80,7 +83,7 @@ class SecureIdentityActivity : Activity() {
     override fun onPostResume() {
         super.onPostResume()
         resumed = true
-        refresh()
+        completion?.let { showCompletion(it) } ?: refresh()
         main.removeCallbacks(tick)
         main.post(tick)
     }
@@ -113,7 +116,7 @@ class SecureIdentityActivity : Activity() {
     }
 
     private fun clearControls() {
-        confirm = null; acknowledgement = null; stop = null; warning = null; eligible = false
+        confirm = null; acknowledgement = null; stop = null; warning = null; eligible = false; blockedReason = null
     }
 
     private fun line(value: String): TextView = TextView(this).apply {
@@ -136,6 +139,13 @@ class SecureIdentityActivity : Activity() {
         warning?.visibility = if (blocked) View.VISIBLE else View.GONE
         stop?.visibility = if (blocked) View.VISIBLE else View.GONE
         confirm?.isEnabled = !blocked && eligible && acknowledgement?.isChecked == true
+        blockedReason?.text = when {
+            blocked -> "Stop Recovery before continuing."
+            !eligible -> ineligibleReason
+            acknowledgement?.isChecked != true -> "Acknowledge the consequences to continue."
+            else -> ""
+        }
+        blockedReason?.visibility = if (confirm?.isEnabled == true) View.GONE else View.VISIBLE
     }
 
     private fun refresh(message: String? = null) {
@@ -170,8 +180,8 @@ class SecureIdentityActivity : Activity() {
             values.forEach { identity ->
                 val item = RadioButton(this@SecureIdentityActivity).apply {
                     id = View.generateViewId()
-                    text = (if (identity == ready.identity) "Active" else "Retained") +
-                        "\nExchange: " + identity.exchangeKid
+                    text = (if (identity == ready.identity) "Active generation" else "Retained generation ${ready.retained.indexOf(identity) + 1}") +
+                        "\nSigning: " + identity.signingKid + "\nExchange: " + identity.exchangeKid
                     isSaveEnabled = false
                     filterTouchesWhenObscured = true
                 }
@@ -197,6 +207,7 @@ class SecureIdentityActivity : Activity() {
         val ready = state as? IdentityState.Ready
         val all = ready?.let { listOf(it.identity) + it.retained }.orEmpty()
         if (ready != null) {
+            line("Key generations: ${all.size}/${IdentityKeyring.MAX_GENERATIONS}")
             all.forEachIndexed { index, id ->
                 line(if (index == 0) "Active generation" else "Retained generation $index")
                 line("Signing: " + id.signingKid + "\nExchange: " + id.exchangeKid)
@@ -207,29 +218,38 @@ class SecureIdentityActivity : Activity() {
         val warningText = when (action) {
             KeyManagementAction.ROTATE -> {
                 eligible = ready != null && all.size < IdentityKeyring.MAX_GENERATIONS
-                if (ready != null && !eligible) line("Keyring capacity reached. Delete an unused generation before rotating.")
+                ineligibleReason = if (ready != null) "Maximum number of key generations reached. Delete an existing generation before creating a new one." else "A readable identity is required before rotation."
                 label = "Rotate and retain all keys"
                 "A new active generation will be generated. All existing keys will be retained. Create a verified independent backup."
             }
             KeyManagementAction.PROMOTE -> {
                 if (ready != null) choices(ready.retained, selected, ready) { selected = it; show() }
                 eligible = selected != null && all.drop(1).any { it == selected }
+                ineligibleReason = if (ready?.retained.isNullOrEmpty()) "No retained generation is available to activate." else "Select a retained generation to activate."
                 label = "Make active"
                 "The selected generation becomes active; all other keys remain retained. No new keys are generated."
             }
             KeyManagementAction.RETIRE -> {
                 if (ready != null) choices(all, selected, ready) { selected = it; replacement = null; show() }
                 if (ready != null && selected == ready.identity && all.size > 1) {
+                    line("You are about to delete the active generation. Select a replacement active generation before proceeding.")
                     line("Choose the replacement active generation:")
                     choices(ready.retained, replacement, ready) { replacement = it; show() }
                 }
                 eligible = selected != null && all.any { it == selected } &&
                     (selected != ready?.identity || all.size == 1 || all.drop(1).any { it == replacement })
+                ineligibleReason = when {
+                    ready == null -> "A readable identity is required."
+                    selected == null -> "Select a generation to delete."
+                    selected == ready.identity && all.size > 1 -> "Select the replacement active generation."
+                    else -> "Review the selected generation."
+                }
                 label = "Delete selected generation permanently"
                 "The selected private keys will be permanently removed. Dependent disks may become inaccessible. Deleting the last generation removes the entire identity. Keep a verified backup and independent fallback."
             }
             KeyManagementAction.DELETE_IDENTITY -> {
                 eligible = state == IdentityState.Unavailable || ready != null
+                ineligibleReason = "No local identity is available to delete."
                 label = "Delete entire identity permanently"
                 "All local identity keys will be removed; application settings and external archives remain. Dependent disks may become inaccessible. No identity is generated automatically."
             }
@@ -243,10 +263,18 @@ class SecureIdentityActivity : Activity() {
             setOnCheckedChangeListener { _, _ -> updateGate() }
             body.addView(this)
         }
+        blockedReason = line("")
         confirm = button(label) { perform() }
-        button("Refresh identity status") { refresh() }
         button("Close") { finish() }
         updateGate()
+    }
+
+    private fun showCompletion(message: String) {
+        clearControls()
+        body.removeAllViews()
+        line(message)
+        line("Review the updated identity in Advanced key management.")
+        button("Close") { finish() }
     }
 
     private fun perform() {
@@ -261,6 +289,7 @@ class SecureIdentityActivity : Activity() {
         line("Applying confirmed identity change...")
         try {
             worker.execute {
+                var success = false
                 val message = try {
                     when (action) {
                         KeyManagementAction.ROTATE -> store.rotateConfirmed(true, requireNotNull(ready))
@@ -273,10 +302,21 @@ class SecureIdentityActivity : Activity() {
                         KeyManagementAction.DELETE_IDENTITY -> store.deleteIdentity(true, expected)
                         else -> error("Invalid identity action")
                     }
-                    "Identity change completed. Review the refreshed state. Keep a verified current backup."
+                    success = true
+                    when (action) {
+                        KeyManagementAction.ROTATE -> "Identity rotated. Existing generations retained."
+                        KeyManagementAction.PROMOTE -> "Active generation updated"
+                        KeyManagementAction.RETIRE -> if (ready?.retained.isNullOrEmpty()) "Identity deleted" else "Selected generation deleted"
+                        else -> "Identity deleted"
+                    }
                 } catch (e: Exception) { identityFailureMessage(e) }
                 catch (_: LinkageError) { "Cryptographic provider unavailable. Refresh identity status." }
-                main.post { if (resumed && epoch == token) refresh(message) }
+                main.post {
+                    if (success) {
+                        completion = message
+                        if (resumed && !isFinishing && !isDestroyed) showCompletion(message)
+                    } else if (resumed && epoch == token) refresh(message)
+                }
             }
         } catch (_: RejectedExecutionException) { refresh("Identity worker unavailable.") }
     }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import io.github.majhaw.tangkey.core.IdentityKeyring
 import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
@@ -108,7 +109,7 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
         null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
         IdentityState.Uninitialized -> Text(if (allowExplicitInitialization)
             "Identity intentionally deleted. Create a new identity explicitly or import a backup."
-            else "Identity not initialized. Continue the first-time setup or import an identity.")
+            else "Identity not initialized. Create a new identity or import an identity.")
         IdentityState.Unavailable -> Text("Identity unavailable. No automatic repair. Explicit deletion is available in secure key management; it permanently removes local keys.",
             color = MaterialTheme.colorScheme.error)
         is IdentityState.Ready -> {
@@ -119,7 +120,9 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
             Text("This describes the AES storage wrapping key, not hardware isolation of the Tang private keys.")
             SelectionContainer { Text("Signing key SHA-256 thumbprint:\n${observed.identity.signingKid}") }
             SelectionContainer { Text("Exchange key SHA-256 thumbprint:\n${observed.identity.exchangeKid}") }
-            Text("Retained key generations: ${observed.retained.size}")
+            Text("Key generations: ${observed.retained.size + 1}/${IdentityKeyring.MAX_GENERATIONS}")
+            if (observed.retained.size + 1 >= IdentityKeyring.MAX_GENERATIONS)
+                Text("Maximum number of key generations reached. Delete an existing generation before creating a new one.", color = MaterialTheme.colorScheme.error)
             observed.retained.forEachIndexed { index, retained ->
                 Text("Retained generation ${index + 1} (not advertised by default)")
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
