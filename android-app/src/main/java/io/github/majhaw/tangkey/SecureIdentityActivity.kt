@@ -111,7 +111,7 @@ class SecureIdentityActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or
                 MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
-            if (resumed) refresh("Obscured touch rejected. Review cancelled.")
+            if (resumed && !applying && completion == null) refresh("Obscured touch rejected. Review cancelled.")
             return true
         }
         return super.dispatchTouchEvent(event)
@@ -295,10 +295,10 @@ class SecureIdentityActivity : Activity() {
                         KeyManagementAction.PROMOTE -> store.makeActive(true, requireNotNull(ready), requireNotNull(generation))
                         KeyManagementAction.RETIRE -> {
                             val current = requireNotNull(ready)
-                            if (current.retained.isEmpty()) store.deleteIdentity(true, current)
+                            if (current.retained.isEmpty()) check(store.deleteIdentity(true, current) == IdentityState.Uninitialized)
                             else store.removeGeneration(true, current, requireNotNull(generation), successor)
                         }
-                        KeyManagementAction.DELETE_IDENTITY -> store.deleteIdentity(true, expected)
+                        KeyManagementAction.DELETE_IDENTITY -> check(store.deleteIdentity(true, expected) == IdentityState.Uninitialized)
                         else -> error("Invalid identity action")
                     }
                     success = true

@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         AppearancePreferences.applyPlatformTheme(this)
         super.onCreate(savedInstanceState)
-        ScreenshotPolicy.attach(this, newSession = savedInstanceState == null)
+        ScreenshotPolicy.attachMain(this, restored = savedInstanceState != null)
         setContent {
             var appearance by remember { mutableStateOf(AppearancePreferences.read(applicationContext)) }
             var saving by remember { mutableStateOf(false) }

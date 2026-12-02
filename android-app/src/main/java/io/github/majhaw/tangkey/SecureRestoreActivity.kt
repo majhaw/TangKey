@@ -122,7 +122,7 @@ class SecureRestoreActivity : Activity() {
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.flags and (MotionEvent.FLAG_WINDOW_IS_OBSCURED or
                 MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED) != 0) {
-            if (activityResumed) reset("Obscured touch rejected. Operation cancelled.")
+            if (activityResumed && !completed && !committing) reset("Obscured touch rejected. Operation cancelled.")
             return true
         }
         return super.dispatchTouchEvent(event)

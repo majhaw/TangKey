@@ -36,6 +36,7 @@ import java.util.WeakHashMap
 internal object ScreenshotPolicy {
     private val activities = WeakHashMap<Activity, Unit>()
     private val gate = BiometricGrantGate()
+    private var configurationTransfer = false
     private val state = MutableStateFlow(false)
     val allowed = state.asStateFlow()
 
@@ -45,9 +46,18 @@ internal object ScreenshotPolicy {
         apply(activity, state.value)
     }
 
+    fun attachMain(activity: MainActivity, restored: Boolean) {
+        val transfer = restored && configurationTransfer
+        configurationTransfer = false
+        attach(activity, newSession = !transfer)
+    }
+
     fun detach(activity: Activity) {
         activities.remove(activity)
-        if (activity is MainActivity && activity.isFinishing) disable()
+        if (activity is MainActivity) {
+            configurationTransfer = activity.isChangingConfigurations && !activity.isFinishing
+            if (!configurationTransfer) disable()
+        }
     }
 
     private fun apply(activity: Activity, allow: Boolean) {

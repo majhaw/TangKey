@@ -69,10 +69,11 @@ internal object CredentialTransfer {
      */
     fun distinctDocuments(first: Uri, second: Uri): Boolean {
         if (first.scheme != ContentResolver.SCHEME_CONTENT ||
-            second.scheme != ContentResolver.SCHEME_CONTENT || first == second) return false
+            second.scheme != ContentResolver.SCHEME_CONTENT || first.authority.isNullOrBlank() ||
+            second.authority.isNullOrBlank() || first == second) return false
         if (first.authority == second.authority) {
-            val a = try { DocumentsContract.getDocumentId(first) } catch (_: IllegalArgumentException) { return false }
-            val b = try { DocumentsContract.getDocumentId(second) } catch (_: IllegalArgumentException) { return false }
+            val a = try { DocumentsContract.getDocumentId(first) } catch (_: Exception) { return false }
+            val b = try { DocumentsContract.getDocumentId(second) } catch (_: Exception) { return false }
             if (a == b) return false
         }
         return true

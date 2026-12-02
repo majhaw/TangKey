@@ -98,6 +98,12 @@ internal fun SettingsPanel() {
         is SettingsState.Ready -> "Saved preferences loaded."
     })
     val editable = mutationAllowed && !busy && !confirm && (observed == SettingsState.Missing || observed is SettingsState.Ready)
+    if (!editable) Text(when {
+        !mutationAllowed -> "Stop Recovery before changing settings."
+        busy -> "Wait for the current settings operation to finish."
+        confirm -> "Confirm or cancel the proposed settings."
+        else -> "Settings must be available before editing."
+    })
     if (observed == SettingsState.Missing || observed is SettingsState.Ready) {
         OutlinedTextField(draft.port, { if (it.length <= 5) draft = draft.copy(port = it) },
             enabled = editable, label = { Text("TCP port (1024–65535)") }, singleLine = true)

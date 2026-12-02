@@ -83,7 +83,7 @@ private fun TabIcon(destination: Destination) {
     }
 }
 
-private enum class SettingsAnchor { IDENTITY, KEY_ACTIONS, BACKUP, PERMISSIONS, NETWORK }
+private enum class SettingsAnchor { IDENTITY, BACKUP, PERMISSIONS, NETWORK }
 
 /** Retain each tab's scroll state outside the conditional menu composition. */
 @OptIn(ExperimentalFoundationApi::class)
@@ -158,7 +158,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             backupOnly = true
             keyMenuOpen = true
         } else if (selected == Destination.SETTINGS) {
-            pendingAnchor = SettingsAnchor.KEY_ACTIONS.name
+            pendingAnchor = SettingsAnchor.IDENTITY.name
         }
     }
     fun continueSetup() {
@@ -180,7 +180,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     fun closeKeyMenu() {
         keyMenuOpen = false
         if (selected == Destination.SETTINGS) pendingAnchor =
-            (if (backupOnly) SettingsAnchor.BACKUP else SettingsAnchor.KEY_ACTIONS).name
+            (if (backupOnly) SettingsAnchor.BACKUP else SettingsAnchor.IDENTITY).name
     }
     BackHandler(enabled = keyMenuOpen || (returnToGuide && selected != Destination.HOME)) {
         if (keyMenuOpen) closeKeyMenu() else reopenGuide()
@@ -290,6 +290,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                         else -> Unit
                                     }
                                     if (initializing) Text("Preparing identity...")
+                                    if (recoveryActive) Text("Stop Recovery before creating or importing an identity.")
                                     initializationMessage?.let { Text(it) }
                                 }
                             }
@@ -319,15 +320,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                 if (advancedOpen) {
                                     IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
                                         onIdentityChanged = { identityRevision++ })
-                                    val actionsRequester = remember { BringIntoViewRequester() }
-                                    var actionsPlaced by remember { mutableStateOf(false) }
-                                    LaunchedEffect(pendingAnchor, actionsPlaced) {
-                                        if (actionsPlaced && pendingAnchor == SettingsAnchor.KEY_ACTIONS.name) {
-                                            actionsRequester.bringIntoView()
-                                            pendingAnchor = null
-                                        }
-                                    }
-                                    Button(modifier = Modifier.bringIntoViewRequester(actionsRequester).onGloballyPositioned { actionsPlaced = true }, enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
+                                    Button(enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
                                         Text("Open secure key management")
                                     }
                                 }
@@ -363,14 +356,16 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
 private fun SettingsTarget(anchor: SettingsAnchor, pending: String?, arrived: () -> Unit,
                            content: @Composable ColumnScope.() -> Unit) {
     val requester = remember { BringIntoViewRequester() }
-    var placed by remember { mutableStateOf(false) }
-    LaunchedEffect(pending, placed) {
-        if (placed && pending == anchor.name) {
-            requester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, 1f, 1f))
+    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
+    val headerHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
+    LaunchedEffect(pending, size) {
+        if (size.height > 0 && pending == anchor.name) {
+            val height = if (anchor == SettingsAnchor.BACKUP) size.height.toFloat() else minOf(size.height.toFloat(), headerHeight)
+            requester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, size.width.toFloat(), height))
             arrived()
         }
     }
-    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { placed = true }) {
+    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { size = it.size }) {
         DashboardCard(content = content)
     }
 }
