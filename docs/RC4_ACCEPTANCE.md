@@ -27,3 +27,7 @@ One differential campaign; present one case at a time with an expandable observa
 
 ## Evidence and remaining gates
 Record actual result and observations per subcase, including unavailable biometric, picker, provider failure, independent restore and destructive-operation branches. Current-identity archive verification checks authentication and equivalence, not durability, distinct physical storage or independent recovery. Independent restore on a safe disposable identity only, if applicable; no change to useful identity merely to test. No repeated RC3 capacity/initialization/Recovery/ARM campaign unless exact changes or risk require it. SR-101/SR-203 remain open for production; actual Raspberry Pi boot DEFERRED / NOT RUN. No production authorization. Once exact signed APK has been verified, adapt plan to actual results and user feedback; do not infer physical results from CI.
+
+
+### RC4 1055 qualification update
+Full qualification 46937525886 succeeded (523 application tests); merged exact tree on main b568a8446122ee6513743762ccca68fe6efcdc21. Still awaiting exact-tree verification, isolated signer and independent signed APK checks. Do not start physical campaign until signed handover. Native delta review in QUALIFICATION.md.
