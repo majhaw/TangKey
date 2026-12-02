@@ -23,6 +23,8 @@ fi
 echo "Plugin [id: 'org.jetbrains.kotlin.jvm', version: '2.4.21', apply: false] was not found"
 echo "could not resolve plugin artifact"
 if [[ "$MODE" == verification ]]; then echo 'Dependency verification failed'; fi
+if [[ "$MODE" == rate_limit ]]; then echo 'Failed to get resource: GET. [HTTP 429: https://repo.maven.apache.org/maven2/example.pom)]'; fi
+if [[ "$MODE" == rate_limit_status ]]; then echo 'Received status code 429 from server: Too Many Requests'; fi
 exit 7
 MOCK
 printf '#!/usr/bin/env bash\nexit 0\n' > "$work/bin/sleep"
@@ -45,4 +47,6 @@ check recover 0 2
 check permanent 7 3
 check unrelated 8 1
 check verification 7 1
-echo 'Gradle plugin preflight: 5 mock cases passed (configuration only)'
+check rate_limit 7 1
+check rate_limit_status 7 1
+echo 'Gradle plugin preflight: 7 mock cases passed (configuration only)'

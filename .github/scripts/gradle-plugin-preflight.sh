@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Resolve the pinned plugins before any qualification compilation. Retry only
-# plugin-resolution failures; never retry a compile, test or security audit.
+# Resolve pinned plugins before qualification compilation. Never retry a compile,
+# test or audit; stop on rate limiting rather than amplify repository traffic.
 set -euo pipefail
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
@@ -15,6 +15,10 @@ for attempt in 1 2 3; do
     else
         status=$?
         cat "$log"
+    fi
+    if grep -Eiq 'HTTP[^[:digit:]]*429|429[[:space:]]+Too Many Requests|status code[[:space:]]+429' "$log"; then
+        echo '::error::Repository rate limit (HTTP 429); stopping without another request or cache refresh.' >&2
+        exit "$status"
     fi
     # Match the actual plugin resolution category, not arbitrary task failures.
     # Dependency verification failures are never retried or bypassed.
