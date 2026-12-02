@@ -127,12 +127,12 @@ done
 # diagnostic listener startup. No automatic retry or skip on failure.
 if [[ "$api" == 29 ]]; then
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NettyRuntimeTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.IngressCapabilityTest,io.github.majhaw.tangkey.ProbeReportTest,io.github.majhaw.tangkey.LoopbackServiceTest,io.github.majhaw.tangkey.WifiBindDiagnosticTest,io.github.majhaw.tangkey.WifiListenerDiagnosticTest,io.github.majhaw.tangkey.IdentityPanelActionsTest,io.github.majhaw.tangkey.SettingsPanelActionsTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.LocalActivityJournalTest,io.github.majhaw.tangkey.IdentityBackupTest,io.github.majhaw.tangkey.KeyringStoreTest,io.github.majhaw.tangkey.EncryptedArchiveIoTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.RecoveryServiceInterlockTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.StartTicketSlotTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest'
-  # RC2: 21 additional methods in the full API29 selection.
-  expected=204
+  # Post-RC3: three additional export destination/transfer/epoch methods.
+  expected=207
 else
   classes='io.github.majhaw.tangkey.NativeCryptoTest,io.github.majhaw.tangkey.NetworkMonitorTest,io.github.majhaw.tangkey.NetworkReadinessTest,io.github.majhaw.tangkey.BiometricGrantGateTest,io.github.majhaw.tangkey.TangRecoveryServiceTest,io.github.majhaw.tangkey.DashboardNavigationTest,io.github.majhaw.tangkey.SecureBackupScreenTest,io.github.majhaw.tangkey.IdentityStoreTest,io.github.majhaw.tangkey.BackupWorkflowTest,io.github.majhaw.tangkey.RotationActionsTest,io.github.majhaw.tangkey.BoundWifiListenerTest,io.github.majhaw.tangkey.SettingsStoreTest,io.github.majhaw.tangkey.SettingsPanelActionsTest'
-  # RC3: 129 @Test methods across these 13 targeted classes.
-  expected=129
+  # Post-RC3: three additional methods in the targeted selection.
+  expected=132
 fi
 report="$RUNNER_TEMP/tangkey-instrumentation-$api.txt"
 "$adb" logcat -c
