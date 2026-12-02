@@ -183,7 +183,7 @@ class SecureBackupActivity : Activity() {
             startActivity(Intent(this, SecureRestoreActivity::class.java)
                 .putExtra(SecureRestoreActivity.VERIFY_ONLY, true))
         }
-        line("For identity changes, return to Key management.")
+        line("For identity changes, return to Settings > Advanced key management.")
         button("Close") { finish() }
     }
     private fun review() {

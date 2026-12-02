@@ -379,6 +379,30 @@ class KeyringStoreTest {
         }
     }
 
+    @Test fun verifiedArchiveMismatchAndWrongCredentialHaveDistinctSanitizedOutcomes() {
+        val archived = source.initialize()
+        val existing = target.initialize()
+        source.exportBackup(true, archived).use { backup ->
+            val input = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+            val mismatch = assertThrows(IdentityUnavailableException::class.java) {
+                io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope, input, target::state)
+            }
+            assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.ARCHIVE_MISMATCH, mismatch.reason)
+            assertTrue(input.all { it == '\u0000' })
+            val wrong = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+            wrong[0] = if (wrong[0] == '0') '1' else '0'
+            val auth = assertThrows(IdentityUnavailableException::class.java) {
+                io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope, wrong, target::state)
+            }
+            assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.ARCHIVE_AUTHENTICATION, auth.reason)
+            assertTrue(wrong.all { it == '\u0000' })
+            assertEquals(existing, target.state())
+            io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope,
+                io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential), source::state)
+            assertEquals(archived, source.state())
+        }
+    }
+
     @Test fun corruptV2BackupRejectedBeforeReservation() {
         val rotated = source.rotate(true, source.initialize())
         source.exportBackup(true).use { backup ->

@@ -146,7 +146,8 @@ class SecureIdentityActivity : Activity() {
         line("Checking identity...")
         try {
             worker.execute {
-                val state = store.state()
+                val state = try { store.state() }
+                catch (_: LinkageError) { IdentityState.Unavailable }
                 main.post {
                     if (resumed && epoch == token) {
                         observed = state
@@ -164,7 +165,7 @@ class SecureIdentityActivity : Activity() {
                         ready: IdentityState.Ready, onSelect: (PublicIdentity) -> Unit) {
         val ids = mutableMapOf<Int, PublicIdentity>()
         val group = RadioGroup(this).apply {
-            orientation = RadioGroup.VERTICAL
+            orientation = LinearLayout.VERTICAL
             isSaveEnabled = false
             values.forEach { identity ->
                 val item = RadioButton(this@SecureIdentityActivity).apply {
@@ -188,7 +189,7 @@ class SecureIdentityActivity : Activity() {
     private fun show(message: String? = null) {
         clearControls()
         body.removeAllViews()
-        line(action?.label ?: "Key management")
+        line(action?.label ?: "Advanced key management")
         message?.let { line(it) }
         warning = line("Stop Recovery before modifying the identity.")
         stop = button("Stop Recovery") { requestRecoveryStop(this) }
@@ -232,7 +233,7 @@ class SecureIdentityActivity : Activity() {
                 label = "Delete entire identity permanently"
                 "All local identity keys will be removed; application settings and external archives remain. Dependent disks may become inaccessible. No identity is generated automatically."
             }
-            else -> "Choose an operation from Key management."
+            else -> "Choose an operation from Advanced key management."
         }
         line(warningText)
         acknowledgement = CheckBox(this).apply {

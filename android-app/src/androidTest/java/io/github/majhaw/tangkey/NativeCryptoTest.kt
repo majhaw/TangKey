@@ -154,6 +154,9 @@ class NativeCryptoTest {
         for (round in 1..2) {
             assertTrue(report.contains("Round $round fixed: n=128 "))
             assertTrue(report.contains("Round $round random: n=128 "))
+            assertTrue(report.contains("Round $round 256-bit: n=64 "))
+            assertTrue(report.contains("Round $round 520-bit: n=64 "))
+            assertTrue(report.contains("Round $round paired wide-minus-short: n=64 "))
         }
         assertTrue(report.contains("Not proof of constant time"))
         android.util.Log.i("TangKeyCryptoProbe", report)

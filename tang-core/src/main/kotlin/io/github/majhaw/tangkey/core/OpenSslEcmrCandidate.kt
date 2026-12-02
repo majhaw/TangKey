@@ -2,7 +2,8 @@
 package io.github.majhaw.tangkey.core
 
 /**
- * Experimental host and Android debug qualification only. Not a production provider.
+ * Pinned OpenSSL ECMR provider used by the controlled release candidate.
+ * Functional qualification is not production security acceptance.
  * Caller owns and must clear the private scalar buffer. No Java fallback.
  */
 object OpenSslEcmrCandidate {

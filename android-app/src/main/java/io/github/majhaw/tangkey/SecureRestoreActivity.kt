@@ -26,9 +26,12 @@ import java.util.concurrent.RejectedExecutionException
 internal class RestoreCredentialGate {
     private var epoch = 0L
     private var pending: CharArray? = null
+    private var pendingReview: IdentityImportSession? = null
 
     @Synchronized fun start(input: CharArray? = null): Long {
         pending?.fill('\u0000')
+        pendingReview?.close()
+        pendingReview = null
         pending = input
         return ++epoch
     }
@@ -36,6 +39,19 @@ internal class RestoreCredentialGate {
     @Synchronized fun take(token: Long): CharArray? {
         if (epoch != token) return null
         return pending.also { pending = null }
+    }
+    @Synchronized fun attachReview(token: Long, review: IdentityImportSession): Boolean {
+        if (epoch != token) { review.close(); return false }
+        pendingReview?.close()
+        pendingReview = review
+        return true
+    }
+    @Synchronized fun takeReview(token: Long): IdentityImportSession? {
+        if (epoch != token) return null
+        return pendingReview.also { pendingReview = null }
+    }
+    @Synchronized fun discardReview(token: Long) {
+        if (epoch == token) { pendingReview?.close(); pendingReview = null }
     }
     @Synchronized fun cancel() { start() }
 }
@@ -71,7 +87,6 @@ class SecureRestoreActivity : Activity() {
     private var warning: TextView? = null
     private var acknowledgement: CheckBox? = null
     private val verifyOnly by lazy { intent.getBooleanExtra(VERIFY_ONLY, false) }
-    private val workflow by lazy { BackupWorkflow.forContext(applicationContext) }
     private val store by lazy { AndroidIdentityStore(applicationContext) }
     private val tick = object : Runnable {
         override fun run() {
@@ -309,16 +324,24 @@ class SecureRestoreActivity : Activity() {
                 var message = "Authentication cancelled."
                 try {
                     if (gate.isCurrent(token)) {
-                        val envelope = EncryptedArchiveIo.readDocument(contentResolver, uri)
+                        val envelope = try { EncryptedArchiveIo.readDocument(contentResolver, uri) }
+                        catch (_: IllegalArgumentException) {
+                            throw IdentityUnavailableException(IdentityFailure.ARCHIVE_FORMAT)
+                        }
                         if (gate.isCurrent(token)) {
                             chars = gate.take(token)
-                            if (chars == null && file != null) chars = CredentialTransfer.readDocument(contentResolver, file)
+                            if (chars == null && file != null) {
+                                chars = try { CredentialTransfer.readDocument(contentResolver, file) }
+                                catch (_: IllegalArgumentException) {
+                                    throw IdentityUnavailableException(IdentityFailure.CREDENTIAL_FORMAT)
+                                }
+                            }
                             val credential = chars
                             if (credential != null && gate.isCurrent(token)) {
-                                if (verifyOnly) message = if (workflow.verifyCurrentBackup(envelope, credential))
-                                    "Backup authenticated and all generations match the current identity. No keys changed. Independent recovery is not established by this check."
-                                    else "Backup verification failed: authentication, archive or current identity mismatch."
-                                else {
+                                if (verifyOnly) {
+                                    verifyCurrentArchive(envelope, credential, store::state)
+                                    message = "Backup authenticated and all generations match the current identity. No keys changed. Independent recovery is not established by this check."
+                                } else {
                                     val expected = store.state()
                                     prepared = IdentityImportSession.prepare(expected, envelope, credential)
                                     if (store.state() != expected) throw IdentityUnavailableException(IdentityFailure.STALE)
@@ -337,14 +360,16 @@ class SecureRestoreActivity : Activity() {
                     chars?.fill('\u0000')
                     gate.take(token)?.fill('\u0000')
                 }
-                val result = prepared
-                main.post {
+                // The gate owns the prepared credential even while delivery to
+                // the main thread is queued; pause/cancel wipes it immediately.
+                prepared?.let { gate.attachReview(token, it) }
+                if (!main.post {
                     if (activityResumed && gate.isCurrent(token)) {
-                        session = result
+                        session = gate.takeReview(token)
                         if (verifyOnly) { archive = null; credentialFile.clear() }
                         show(message)
-                    } else result?.close()
-                }
+                    } else gate.discardReview(token)
+                }) gate.discardReview(token)
             }
         } catch (_: RejectedExecutionException) {
             gate.cancel()

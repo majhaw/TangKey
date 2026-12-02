@@ -137,6 +137,35 @@ class SecureBackupScreenTest {
         assertNull(gate.take(current))
     }
 
+    @Test fun queuedImportReviewIsClosedBeforeUiDeliveryOnCancellation() {
+        val gate = RestoreCredentialGate()
+        val payload = IdentityMaterial.generate()
+        try {
+            IdentityBackup.seal(payload).use { backup ->
+                fun review() = io.github.majhaw.tangkey.security.IdentityImportSession.prepare(
+                    io.github.majhaw.tangkey.security.IdentityState.Uninitialized, backup.envelope,
+                    io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential), { 0L })
+                val token = gate.start()
+                val pending = review()
+                assertTrue(gate.attachReview(token, pending))
+                gate.cancel()
+                assertTrue(pending.expired())
+                assertNull(gate.takeReview(token))
+                val late = review()
+                assertFalse(gate.attachReview(token, late))
+                assertTrue(late.expired())
+                val current = gate.start()
+                val accepted = review()
+                assertTrue(gate.attachReview(current, accepted))
+                assertSame(accepted, gate.takeReview(current))
+                gate.cancel()
+                assertFalse(accepted.expired())
+                accepted.close()
+                assertTrue(accepted.expired())
+            }
+        } finally { payload.fill(0) }
+    }
+
     @Test fun restoreWorkerOwnsTakenCredentialUntilFinally() {
         val gate = RestoreCredentialGate()
         val input = CharArray(64) { 'a' }

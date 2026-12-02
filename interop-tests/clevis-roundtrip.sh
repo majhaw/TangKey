@@ -84,7 +84,7 @@ rotated)
     timeout 30 clevis decrypt < "$work/legacy-jwe" > "$work/recovered"
     cmp "$work/plain" "$work/recovered"
     legacy_header="$(cut -d. -f1 "$work/legacy-jwe")"
-    legacy_kid="$(printf '"%s"\n' "$legacy_header" | jose fmt -j- -SyOg kid -Su-)"
+    legacy_kid="$(jose b64 dec -i- <<< "$legacy_header" | jose fmt -j- -Og kid -Su-)"
     test "$legacy_kid" = "$NEW_EXCHANGE_KID"
     echo 'Retained signing thumbprint authenticated the current exchange key'
 
@@ -121,7 +121,7 @@ promoted)
         config="$(printf '{"url":"%s","thp":"%s"}' "$url" "$pin")"
         timeout 30 clevis encrypt tang "$config" < "$work/plain" > "$work/promoted-$pin.jwe"
         header="$(cut -d. -f1 "$work/promoted-$pin.jwe")"
-        kid="$(printf '"%s"\n' "$header" | jose fmt -j- -SyOg kid -Su-)"
+        kid="$(jose b64 dec -i- <<< "$header" | jose fmt -j- -Og kid -Su-)"
         test "$kid" = "$EXCHANGE_KID"
         timeout 30 clevis decrypt < "$work/promoted-$pin.jwe" > "$work/recovered"
         cmp "$work/plain" "$work/recovered"

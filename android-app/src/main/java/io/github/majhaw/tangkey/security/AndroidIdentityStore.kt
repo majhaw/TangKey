@@ -34,7 +34,7 @@ sealed interface IdentityState {
 /** Only FRESH permits automatic first-use provisioning. */
 internal enum class IdentityStartup { FRESH, DELETED, READY, UNAVAILABLE }
 
-enum class IdentityFailure { STORAGE, STALE, CAPACITY, UNAVAILABLE, ARCHIVE_FORMAT, ARCHIVE_AUTHENTICATION, CREDENTIAL_FORMAT, EXPIRED }
+enum class IdentityFailure { STORAGE, STALE, CAPACITY, UNAVAILABLE, ARCHIVE_FORMAT, ARCHIVE_AUTHENTICATION, ARCHIVE_MISMATCH, CREDENTIAL_FORMAT, EXPIRED }
 
 class IdentityUnavailableException(val reason: IdentityFailure = IdentityFailure.STORAGE) :
     IllegalStateException("Identity unavailable")
@@ -143,6 +143,7 @@ internal class AndroidIdentityStore(
             // publicState itself validates every pair and wrapping key.
             else withAuthenticatedRecord(::publicState)
         } catch (_: Exception) { IdentityState.Unavailable }
+        catch (_: LinkageError) { IdentityState.Unavailable }
     }
 
     /** Explicit provisioning, always V1; interrupted attempts leave evidence. */

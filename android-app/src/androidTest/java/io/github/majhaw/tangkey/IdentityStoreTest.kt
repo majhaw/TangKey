@@ -310,6 +310,14 @@ class IdentityStoreTest {
         assertFalse(keyStore().containsAlias(alias))
     }
 
+    @Test fun interruptedFirstUseHistoryWithoutRecordNeverCreatesReplacement() {
+        File(store.historyFile.path + ".new").writeBytes(byteArrayOf(0x54, 0x4b, 0x48, 1))
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.UNAVAILABLE, store.startupState())
+        assertEquals(IdentityState.Unavailable, store.initializeFirstUse())
+        assertFalse(directory.exists())
+        assertFalse(keyStore().containsAlias(alias))
+    }
+
     @Test fun signingAndRecoveryUsePersistedIdentity() {
         val public = store.initialize().identity
         val adv = requireNotNull(store.advertisement(public.signingKid))

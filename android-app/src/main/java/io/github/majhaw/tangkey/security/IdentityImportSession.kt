@@ -6,7 +6,7 @@ import io.github.majhaw.tangkey.core.IdentityKeyring
 import io.github.majhaw.tangkey.core.IdentityMaterial
 import io.github.majhaw.tangkey.core.PublicIdentity
 import java.util.Collections
-import javax.crypto.AEADBadTagException
+import javax.crypto.BadPaddingException
 
 /** No plaintext retained after inspection. Distinguish invalid shape from
  * failed authentication; a wrong credential and tampered tag are indistinguishable.
@@ -19,7 +19,7 @@ internal fun authenticateImport(envelope: ByteArray, credential: ByteArray): Byt
     return try {
         if (IdentityBackup.isKeyringEnvelope(envelope)) IdentityBackup.openKeyring(envelope, credential)
         else IdentityBackup.open(envelope, credential)
-    } catch (_: AEADBadTagException) {
+    } catch (_: BadPaddingException) {
         throw IdentityUnavailableException(IdentityFailure.ARCHIVE_AUTHENTICATION)
     } catch (_: IllegalArgumentException) {
         throw IdentityUnavailableException(IdentityFailure.ARCHIVE_FORMAT)
@@ -98,6 +98,20 @@ internal class IdentityImportSession private constructor(
     }
 }
 
+/** Point-in-time verification only. No status is stored or mutation authorized. */
+internal fun verifyCurrentArchive(envelope: ByteArray, input: CharArray, readState: () -> IdentityState) {
+    try {
+        val expected = readState() as? IdentityState.Ready
+            ?: throw IdentityUnavailableException(IdentityFailure.UNAVAILABLE)
+        IdentityImportSession.prepare(expected, envelope, input).use { review ->
+            if (review.generations != listOf(expected.identity) + expected.retained)
+                throw IdentityUnavailableException(IdentityFailure.ARCHIVE_MISMATCH)
+            if (readState() != expected)
+                throw IdentityUnavailableException(IdentityFailure.STALE)
+        }
+    } finally { input.fill('\u0000') }
+}
+
 internal fun identityFailureMessage(error: Throwable): String = when {
     error is RecoveryIdentityBusyException -> "Stop Recovery before modifying the identity."
     error is IdentityUnavailableException -> when (error.reason) {
@@ -106,6 +120,7 @@ internal fun identityFailureMessage(error: Throwable): String = when {
         IdentityFailure.UNAVAILABLE -> "Identity unavailable. Use explicit identity deletion only if the keys are no longer needed or a recoverable backup exists."
         IdentityFailure.ARCHIVE_FORMAT -> "Unsupported, malformed or invalid identity archive."
         IdentityFailure.ARCHIVE_AUTHENTICATION -> "Archive authentication failed: incorrect recovery credential or damaged archive."
+        IdentityFailure.ARCHIVE_MISMATCH -> "The authenticated archive does not match all current identity generations."
         IdentityFailure.CREDENTIAL_FORMAT -> "Enter exactly 64 lowercase hexadecimal characters."
         IdentityFailure.EXPIRED -> "Confirmation expired or was cancelled. Authenticate the archive again."
         IdentityFailure.STORAGE -> "Identity storage or cryptographic operation failed. Refresh identity status before retrying."
