@@ -71,8 +71,13 @@ class DashboardNavigationTest {
                 try {
                     val top = compose.onNodeWithTag("settings-scroll-viewport").getUnclippedBoundsInRoot().top.value
                     val target = compose.onNodeWithTag("settings-anchor-$anchor").getUnclippedBoundsInRoot().top.value
-                    lastGeometry = "viewport=$top anchor=$target delta=${target - top}dp"
-                    kotlin.math.abs(top - target) <= 2f
+                    val control = compose.onNodeWithText(label).getUnclippedBoundsInRoot().top.value
+                    // A Material button may reserve its ordinary minimum touch
+                    // target padding. The layout anchor itself must still align.
+                    val controlTolerance = if (anchor == "IDENTITY" || anchor == "BACKUP") 8f else 2f
+                    lastGeometry = "viewport=$top anchor=$target control=$control delta=${target - top}dp"
+                    kotlin.math.abs(top - target) <= 2f &&
+                        control >= top - 2f && control <= top + controlTolerance
                 } catch (e: AssertionError) {
                     lastGeometry = "Missing anchor or viewport"
                     false
@@ -216,7 +221,8 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Checking identity...").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithText("Checking identity...").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("Checking settings...").fetchSemanticsNodes().isEmpty()
         }
         val opening = compose.onNodeWithText("Open secure key management").performScrollTo()
         val previousTop = compose.onNodeWithTag("settings-anchor-ADVANCED_MENU").getUnclippedBoundsInRoot().top.value

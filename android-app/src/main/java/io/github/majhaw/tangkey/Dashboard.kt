@@ -354,8 +354,9 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                         }
                     else Modifier)
                 Box(viewportModifier) {
-                val trailing = if (selected == Destination.SETTINGS) with(density) { settingsTail.toDp() } else 0.dp
-                Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 20.dp + trailing)) {
+                val bottomPadding = if (selected == Destination.SETTINGS)
+                    with(density) { (settingsBottomPadding + settingsTail).toDp() } else 20.dp
+                Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = bottomPadding)) {
                 Column(Modifier.fillMaxWidth().then(if (selected == Destination.SETTINGS)
                     Modifier.onGloballyPositioned { coordinates ->
                         // An inner unpadded content node measures the actual
