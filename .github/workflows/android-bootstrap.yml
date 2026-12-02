@@ -84,6 +84,7 @@ jobs:
       - name: Prepare host cryptographic interoperability tools
         if: github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'
         run: |
+          bash .github/scripts/gradle-plugin-preflight.sh
           bash .github/scripts/install-host-tools.sh
           openssl version -a
           dpkg-query -W libssl-dev jose
@@ -91,7 +92,6 @@ jobs:
       - name: Verify HTTP protocol and Debian 13 Clevis interoperability
         if: github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'
         run: |
-          bash .github/scripts/gradle-plugin-preflight.sh
           gradle --no-daemon --no-build-cache --stacktrace :tang-server:test :security:test :transport-netty:test :transport-qualification:test :interop-tests:installDist
           python3 interop-tests/test_physical_smoke.py
           bash interop-tests/test-clevis.sh
