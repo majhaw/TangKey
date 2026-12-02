@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.CurrentWifiProfile
@@ -32,7 +34,7 @@ import kotlinx.coroutines.withContext
 
 /** Persistent preferences only; never starts a listener or authorizes recovery. */
 @Composable
-internal fun SettingsPanel() {
+internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadComplete: (Boolean) -> Unit = {}) {
     val app = LocalContext.current.applicationContext
     val recovery by TangRecoveryService.state.collectAsState()
     val mutationAllowed = recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED
@@ -89,7 +91,8 @@ internal fun SettingsPanel() {
         }
     }
 
-    Text("Experimental server settings", style = MaterialTheme.typography.titleLarge)
+    SideEffect { onInitialReadComplete(observed != null || !busy) }
+    Text("Experimental server settings", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
     Text("Preferences only. Saving does not start a server or enable recovery.")
     Text(when (observed) {
         null -> "Checking settings..."

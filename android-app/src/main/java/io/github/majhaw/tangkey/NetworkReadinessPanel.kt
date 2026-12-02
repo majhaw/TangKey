@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import io.github.majhaw.tangkey.security.DebugActivityJournal
@@ -35,7 +36,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun NetworkReadinessPanel() {
+internal fun NetworkReadinessPanel(headingModifier: Modifier = Modifier) {
     val context = LocalContext.current
     val app = context.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
@@ -91,7 +92,7 @@ internal fun NetworkReadinessPanel() {
         catch (_: Exception) { message = "Android settings could not be opened." }
     }
     val enabled = resumed && !busy
-    Text("Network readiness", style = MaterialTheme.typography.titleLarge)
+    Text("Network readiness", modifier = headingModifier, style = MaterialTheme.typography.titleLarge)
     Text("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
     Text("Foreground checks only. Precise location is required to identify the Wi-Fi access point; no location is stored or transmitted.")
     Text("Network state: ${if (prerequisites.networkState && prerequisites.wifiState) "Available" else "Unavailable"}")

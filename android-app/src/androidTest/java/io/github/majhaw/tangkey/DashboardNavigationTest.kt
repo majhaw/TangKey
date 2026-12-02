@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -58,19 +59,33 @@ class DashboardNavigationTest {
         navigate("Home", "Recovery overview")
     }
 
+    private fun assertSettingsTargetTop(label: String) {
+        val tolerance = 8f * compose.activity.resources.displayMetrics.density
+        compose.waitUntil(5_000) {
+            runCatching {
+                val top = compose.onNodeWithTag("settings-scroll-viewport").fetchSemanticsNode().boundsInRoot.top
+                val target = compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.top
+                kotlin.math.abs(top - target) <= tolerance &&
+                    compose.onNodeWithText(label).fetchSemanticsNode().boundsInRoot.height > 0f
+            }.getOrDefault(false)
+        }
+        compose.onNodeWithText(label).assertIsDisplayed()
+    }
+
     @Test fun guideCategoryReturnsWithAndroidBack() {
         compose.onNodeWithText("Setup guide").performClick()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
-        compose.onNodeWithText("Advanced key management").assertIsDisplayed()
+        assertSettingsTargetTop("Advanced key management")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Review Android permissions").performScrollTo().performClick()
-        compose.onNodeWithText("Network readiness").assertIsDisplayed()
+        assertSettingsTargetTop("Network readiness")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Configure network").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        assertSettingsTargetTop("Experimental server settings")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Close").performClick()
@@ -332,7 +347,12 @@ class DashboardNavigationTest {
 
     @Test fun backupChildrenReturnToParentAndSettingsKeepsBackupAnchor() {
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Backup & restore").performScrollTo().performClick()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Checking settings...").fetchSemanticsNodes().isEmpty()
+        }
+        val opening = compose.onNodeWithText("Backup & restore").performScrollTo()
+        val previousTop = opening.fetchSemanticsNode().boundsInRoot.top
+        opening.performClick()
         visitNative(KeyManagementAction.EXPORT.label, SecureBackupActivity::class.java)
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
         visitNative(KeyManagementAction.VERIFY.label, SecureRestoreActivity::class.java)
@@ -341,8 +361,22 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
         compose.onNodeWithText("Close").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
+        val tolerance = 8f * compose.activity.resources.displayMetrics.density
+        compose.waitUntil(5_000) {
+            runCatching {
+                kotlin.math.abs(compose.onNodeWithText("Backup & restore").fetchSemanticsNode().boundsInRoot.top - previousTop) <= tolerance
+            }.getOrDefault(false)
+        }
         compose.onNodeWithText("Backup & restore").assertIsDisplayed()
         assertRecoveryInactive()
+    }
+
+    @Test fun settingsAnchorGeometrySupportsTopAndPreservedOffsets() {
+        assertEquals(850, settingsScrollTarget(1000, 150, 0))
+        assertEquals(600, settingsScrollTarget(1000, 150, 250))
+        assertEquals(0, settingsScrollTarget(100, 150, 0))
+        assertEquals(150, settingsScrollTail(850, 500, 1200))
+        assertEquals(0, settingsScrollTail(600, 500, 1200))
     }
 
     @Test fun screenshotSessionGateAndActualWindowsAreFailClosedByDefault() {

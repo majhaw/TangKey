@@ -10,10 +10,14 @@ import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.flow.collect
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -83,10 +87,15 @@ private fun TabIcon(destination: Destination) {
     }
 }
 
-private enum class SettingsAnchor { IDENTITY, BACKUP, PERMISSIONS, NETWORK }
+private enum class SettingsAnchor { IDENTITY, BACKUP, PERMISSIONS, NETWORK, ADVANCED_MENU }
+
+internal fun settingsScrollTarget(anchorAtZero: Int, viewportTop: Int, desiredOffset: Int): Int =
+    (anchorAtZero - viewportTop - desiredOffset).coerceAtLeast(0)
+
+internal fun settingsScrollTail(target: Int, viewportHeight: Int, baseHeight: Int): Int =
+    (target + viewportHeight - baseHeight).coerceAtLeast(0)
 
 /** Retain each tab's scroll state outside the conditional menu composition. */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged: (AppearanceMode) -> Unit) {
     var destination by rememberSaveable { mutableStateOf(Destination.HOME.name) }
@@ -96,6 +105,17 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var backupOnly by rememberSaveable { mutableStateOf(true) }
     var menuChildInFlight by rememberSaveable { mutableStateOf(false) }
     var pendingAnchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingOffset by rememberSaveable { mutableStateOf(0) }
+    var menuOriginAnchor by rememberSaveable { mutableStateOf<String?>(null) }
+    var menuOriginOffset by rememberSaveable { mutableStateOf<Int?>(null) }
+    var settingsTail by rememberSaveable { mutableStateOf(0) }
+    var settingsViewportTop by remember { mutableStateOf<Int?>(null) }
+    var settingsViewportHeight by remember { mutableStateOf(0) }
+    var settingsContentHeight by remember { mutableStateOf(0) }
+    var settingsLoaded by remember { mutableStateOf(false) }
+    val settingsAnchors = remember { mutableStateMapOf<String, Int>() }
+    val density = LocalDensity.current
+    val settingsBottomPadding = with(density) { 20.dp.roundToPx() }
     val homeScroll = rememberScrollState()
     val settingsScroll = rememberScrollState()
     val activityScroll = rememberScrollState()
@@ -131,21 +151,74 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             if (startup == IdentityStartup.READY) initializationMessage = null
         }
     }
-    fun openBackupMenu() {
-        backupOnly = true
+    fun resetSettingsGeometry() {
+        settingsViewportTop = null
+        settingsViewportHeight = 0
+        settingsContentHeight = 0
+        settingsLoaded = false
+        settingsAnchors.clear()
+    }
+    fun anchorModifier(anchor: SettingsAnchor): Modifier =
+        Modifier.onGloballyPositioned { coordinates ->
+            // Root position plus the current scroll value is independent of
+            // scroll movement and captures real layout rather than a guessed height.
+            settingsAnchors[anchor.name] = coordinates.positionInRoot().y.roundToInt() + settingsScroll.value
+        }
+    fun openKeyMenu(backup: Boolean) {
+        val anchor = if (backup) SettingsAnchor.BACKUP else SettingsAnchor.ADVANCED_MENU
+        val top = settingsViewportTop
+        val target = settingsAnchors[anchor.name]
+        menuOriginAnchor = anchor.name
+        menuOriginOffset = if (top != null && target != null) target - top - settingsScroll.value else null
+        pendingAnchor = null
+        resetSettingsGeometry()
+        backupOnly = backup
         keyMenuOpen = true
     }
     fun showSettings(anchor: SettingsAnchor, fromGuide: Boolean = false) {
         if (anchor == SettingsAnchor.IDENTITY) advancedOpen = true
         guideOpen = false
         returnToGuide = fromGuide
+        if (selected != Destination.SETTINGS) resetSettingsGeometry()
+        pendingOffset = 0
         pendingAnchor = anchor.name
         destination = Destination.SETTINGS.name
+    }
+    LaunchedEffect(settingsScroll) {
+        settingsScroll.interactionSource.interactions.collect {
+            if (it is DragInteraction.Start) pendingAnchor = null
+        }
+    }
+    val requestedAnchorY = pendingAnchor?.let { settingsAnchors[it] }
+    LaunchedEffect(selected, keyMenuOpen, pendingAnchor, pendingOffset, requestedAnchorY,
+        settingsViewportTop, settingsViewportHeight, settingsContentHeight, settingsLoaded,
+        settingsScroll.maxValue, settingsTail) {
+        val request = pendingAnchor ?: return@LaunchedEffect
+        if (selected != Destination.SETTINGS || keyMenuOpen || !settingsLoaded) return@LaunchedEffect
+        // Wait for the loaded settings composition to be measured; recomposition
+        // or a changed anchor restarts this effect, never a fixed delay.
+        withFrameNanos { }
+        val anchor = settingsAnchors[request] ?: return@LaunchedEffect
+        val viewportTop = settingsViewportTop ?: return@LaunchedEffect
+        if (settingsViewportHeight <= 0 || settingsContentHeight <= 0) return@LaunchedEffect
+        val target = settingsScrollTarget(anchor, viewportTop, pendingOffset)
+        val tail = settingsScrollTail(target, settingsViewportHeight, settingsContentHeight + settingsBottomPadding)
+        if (settingsTail != tail) {
+            settingsTail = tail
+            return@LaunchedEffect
+        }
+        if (settingsScroll.maxValue == Int.MAX_VALUE || settingsScroll.maxValue < target) return@LaunchedEffect
+        settingsScroll.scrollTo(target)
+        withFrameNanos { }
+        if (pendingAnchor == request && settingsAnchors[request] == anchor && settingsScroll.value == target)
+            pendingAnchor = null
     }
     val state by TangRecoveryService.state.collectAsState()
     val reserved by RecoveryServiceInterlock.reserved.collectAsState()
     val recoveryActive = reserved || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED)
     fun reopenGuide() {
+        pendingAnchor = null
+        resetSettingsGeometry()
         destination = Destination.HOME.name
         returnToGuide = false
         keyMenuOpen = false
@@ -175,8 +248,13 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     fun closeKeyMenu() {
         if (menuChildInFlight) return
-        // Keep the existing tab ScrollState rather than forcing an anchor jump.
-        pendingAnchor = null
+        // Restore the exact previous screen position of the opening control,
+        // even if refreshed content above it changed height while the menu was open.
+        val offset = menuOriginOffset
+        pendingOffset = offset ?: 0
+        pendingAnchor = if (selected == Destination.SETTINGS && offset != null) menuOriginAnchor else null
+        menuOriginAnchor = null
+        menuOriginOffset = null
         keyMenuOpen = false
     }
     BackHandler(enabled = keyMenuOpen || (returnToGuide && selected != Destination.HOME)) {
@@ -226,7 +304,13 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         bottomBar = {
             NavigationBar {
                 Destination.entries.forEach { tab ->
-                    NavigationBarItem(selected = selected == tab, onClick = { returnToGuide = false; guideOpen = false; pendingAnchor = null; destination = tab.name },
+                    NavigationBarItem(selected = selected == tab, onClick = {
+                        returnToGuide = false
+                        guideOpen = false
+                        pendingAnchor = null
+                        if (selected != tab) resetSettingsGeometry()
+                        destination = tab.name
+                    },
                         icon = { TabIcon(tab) }, label = { Text(tab.label) })
                 }
             }
@@ -246,7 +330,18 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                     Destination.SETTINGS -> settingsScroll
                     Destination.ACTIVITY -> activityScroll
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 20.dp),
+                val viewportModifier = Modifier.weight(1f).fillMaxWidth().then(
+                    if (selected == Destination.SETTINGS)
+                        Modifier.testTag("settings-scroll-viewport").onGloballyPositioned { coordinates ->
+                            settingsViewportTop = coordinates.positionInRoot().y.roundToInt()
+                            settingsViewportHeight = coordinates.size.height
+                        }
+                    else Modifier)
+                Box(viewportModifier) {
+                val trailing = if (selected == Destination.SETTINGS) with(density) { settingsTail.toDp() } else 0.dp
+                Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = 20.dp + trailing)
+                    .then(if (selected == Destination.SETTINGS)
+                        Modifier.onSizeChanged { settingsContentHeight = it.height } else Modifier),
                     verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (selected) {
                         Destination.HOME -> {
@@ -296,30 +391,27 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             RecoveryServicePanel(identityRevision = identityRevision, identityReady = startup == IdentityStartup.READY)
                         }
                         Destination.SETTINGS -> {
-                            SettingsTarget(SettingsAnchor.PERMISSIONS, pendingAnchor, { pendingAnchor = null }) { NetworkReadinessPanel() }
+                            DashboardCard { NetworkReadinessPanel(headingModifier = anchorModifier(SettingsAnchor.PERMISSIONS)) }
                             DashboardCard { AppearancePanel(appearance, onAppearanceChanged) }
                             DashboardCard { ScreenshotPrivacyPanel() }
-                            SettingsTarget(SettingsAnchor.NETWORK, pendingAnchor, { pendingAnchor = null }) { SettingsPanel() }
+                            DashboardCard {
+                                SettingsPanel(headingModifier = anchorModifier(SettingsAnchor.NETWORK),
+                                    onInitialReadComplete = { settingsLoaded = it })
+                            }
                             DashboardCard { RecoveryOptionsPanel() }
-                            SettingsTarget(SettingsAnchor.BACKUP, pendingAnchor, { pendingAnchor = null }) {
-                                Button(enabled = !initializing, onClick = { openBackupMenu() }) { Text("Backup & restore") }
+                            DashboardCard {
+                                Button(modifier = anchorModifier(SettingsAnchor.BACKUP), enabled = !initializing,
+                                    onClick = { openKeyMenu(true) }) { Text("Backup & restore") }
                             }
                             DashboardCard {
-                                val requester = remember { BringIntoViewRequester() }
-                                var placed by remember { mutableStateOf(false) }
-                                LaunchedEffect(pendingAnchor, placed) {
-                                    if (placed && pendingAnchor == SettingsAnchor.IDENTITY.name) {
-                                        requester.bringIntoView()
-                                        pendingAnchor = null
-                                    }
-                                }
-                                OutlinedButton(modifier = Modifier.bringIntoViewRequester(requester).onGloballyPositioned { placed = true }, enabled = !initializing, onClick = { advancedOpen = !advancedOpen }) {
+                                OutlinedButton(modifier = anchorModifier(SettingsAnchor.IDENTITY), enabled = !initializing, onClick = { advancedOpen = !advancedOpen }) {
                                     Text("Advanced key management")
                                 }
                                 if (advancedOpen) {
                                     IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
                                         onIdentityChanged = { identityRevision++ })
-                                    Button(enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
+                                    Button(modifier = anchorModifier(SettingsAnchor.ADVANCED_MENU), enabled = !initializing,
+                                        onClick = { openKeyMenu(false) }) {
                                         Text("Open secure key management")
                                     }
                                 }
@@ -334,6 +426,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -347,25 +440,6 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             openPermissions = { showSettings(SettingsAnchor.PERMISSIONS, true) },
             openBackup = { showSettings(SettingsAnchor.BACKUP, true) }
         )
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun SettingsTarget(anchor: SettingsAnchor, pending: String?, arrived: () -> Unit,
-                           content: @Composable ColumnScope.() -> Unit) {
-    val requester = remember { BringIntoViewRequester() }
-    var size by remember { mutableStateOf(androidx.compose.ui.unit.IntSize.Zero) }
-    val headerHeight = with(androidx.compose.ui.platform.LocalDensity.current) { 120.dp.toPx() }
-    LaunchedEffect(pending, size) {
-        if (size.height > 0 && pending == anchor.name) {
-            val height = if (anchor == SettingsAnchor.BACKUP) size.height.toFloat() else minOf(size.height.toFloat(), headerHeight)
-            requester.bringIntoView(androidx.compose.ui.geometry.Rect(0f, 0f, size.width.toFloat(), height))
-            arrived()
-        }
-    }
-    Box(Modifier.bringIntoViewRequester(requester).onGloballyPositioned { size = it.size }) {
-        DashboardCard(content = content)
     }
 }
 
