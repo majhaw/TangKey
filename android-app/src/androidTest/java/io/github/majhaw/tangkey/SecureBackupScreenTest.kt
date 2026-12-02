@@ -247,6 +247,22 @@ class SecureBackupScreenTest {
     @Test fun exportDestinationsRequireFinalSeparateFilesBeforeWriting() {
         val archive = android.net.Uri.parse("content://test/document/archive")
         val credential = android.net.Uri.parse("content://test/document/credential")
+        val read = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        val write = android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        for (isArchive in listOf(true, false)) {
+            val create = exportDocumentIntent(isArchive, false)
+            assertEquals(android.content.Intent.ACTION_CREATE_DOCUMENT, create.action)
+            assertTrue(create.hasExtra(android.content.Intent.EXTRA_TITLE))
+            val replace = exportDocumentIntent(isArchive, true)
+            assertEquals(android.content.Intent.ACTION_OPEN_DOCUMENT, replace.action)
+            assertFalse(replace.hasExtra(android.content.Intent.EXTRA_TITLE))
+            assertTrue(hasReplacementGrant(replace.flags))
+            assertEquals(if (isArchive) "application/octet-stream" else "text/plain", replace.type)
+        }
+        assertFalse(hasReplacementGrant(0))
+        assertFalse(hasReplacementGrant(read))
+        assertFalse(hasReplacementGrant(write))
+        assertTrue(hasReplacementGrant(read or write))
         assertTrue(resolveExportDestinations(null, archive) is ExportDestinations.Rejected)
         assertTrue(resolveExportDestinations(BackupExportMethod.CLIPBOARD, null) is ExportDestinations.Rejected)
         assertEquals(ExportDestinations.Ready(archive, null),

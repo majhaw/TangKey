@@ -89,3 +89,6 @@ RC3 maintainer explicitly authorizes all-app capture opt-in, including secret di
 
 
 Post-RC3 export flow: no secret before both required final destinations; one explicit clipboard publication only after authenticated archive reread, foreground focus and epoch check, immediate matching clipboard readback before completion. User-visible secret display and redundant reentry removed from export, restore unchanged. Clipboard/provider/IME copies, provider placeholders/partial output, and already-dispatched writes on background remain residual risks. No guaranteed persistence, atomic pair write, or independent recovery. No new capture authorization or Recovery grant in this increment.
+
+
+Explicit existing-file replacement requires user opt-in and final picker, warns of destruction of previous contents, and verifies transient read/write flags before data writes. Flags do not establish provider durability, write success, atomicity or independent storage. A failed/interrupted replacement may destroy an existing backup; recommend creating new documents and never replacing the only usable copy. No auto-delete/retry or persisted URI grant.
