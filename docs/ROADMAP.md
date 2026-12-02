@@ -283,3 +283,6 @@ Fresh qualification justified by cumulative security-sensitive runtime, Android 
 
 ## RC3 correction batch — 2026-12-02
 RC2 physical campaign complete 7 PASS/2 FAIL; RC3 grouped C01–C20 source implemented, preflight and exact qualification pending. No new cryptographic provider or dependency revision. Target one verified Release-test APK and differential physical cases, one at a time; no unnecessary reset/profile or repeated Pi boot. Production gates remain separate.
+
+
+RC3 1052 engineering qualification, protected merge, exact noncompiling reuse and independent Release-test signature verification complete. Single physical differential campaign pending (see RC3_ACCEPTANCE.md and latest DEVELOPMENT_STATE.md). SR-101/SR-203 and actual Pi boot remain separate open production gates. No production approval or new compile.
