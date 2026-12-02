@@ -211,9 +211,16 @@ class SecureBackupScreenTest {
 
     @Test fun fileExportReadbackAuthenticatesArchiveAndCompletesSingleUseSession() {
         val payload = IdentityMaterial.generate()
+        var initial: ByteArray? = null
+        var ring: ByteArray? = null
         try {
-            val identity = io.github.majhaw.tangkey.security.IdentityState.Ready(IdentityMaterial.metadata(payload), false)
-            BackupExportSession(IdentityBackup.seal(payload), { 0L }).use { session ->
+            val first = io.github.majhaw.tangkey.core.IdentityKeyring.fromIdentity(payload)
+            initial = first
+            val rotated = io.github.majhaw.tangkey.core.IdentityKeyring.rotate(first)
+            ring = rotated
+            val metadata = io.github.majhaw.tangkey.core.IdentityKeyring.metadata(rotated)
+            val identity = io.github.majhaw.tangkey.security.IdentityState.Ready(metadata.active, false, metadata.retained)
+            BackupExportSession(IdentityBackup.sealKeyring(rotated), { 0L }).use { session ->
                 var envelope = byteArrayOf()
                 assertTrue(session.writeArchive { envelope = it.copyOf(); true })
                 val chars = requireNotNull(session.credentialForDisplay())
@@ -223,13 +230,18 @@ class SecureBackupScreenTest {
                     val readback = requireNotNull(CredentialTransfer.writeVerified(chars, { out },
                         { java.io.ByteArrayInputStream(out.toByteArray()) }))
                     checked = readback
+                    assertThrows(io.github.majhaw.tangkey.security.IdentityUnavailableException::class.java) {
+                        io.github.majhaw.tangkey.security.verifyCurrentArchive(envelope, readback.copyOf()) {
+                            identity.copy(retained = emptyList())
+                        }
+                    }
                     io.github.majhaw.tangkey.security.verifyCurrentArchive(envelope, readback.copyOf()) { identity }
                     assertTrue(session.confirmCredential(readback))
                     assertEquals(BackupExportSession.State.COMPLETED, session.state())
                     assertNull(session.credentialForDisplay())
                 } finally { chars.fill('\u0000'); checked?.fill('\u0000'); envelope.fill(0) }
             }
-        } finally { payload.fill(0) }
+        } finally { payload.fill(0); initial?.fill(0); ring?.fill(0) }
     }
 
     @Test fun generationLabelsCapacityAndActiveDeletionSelectionAreConsistent() {

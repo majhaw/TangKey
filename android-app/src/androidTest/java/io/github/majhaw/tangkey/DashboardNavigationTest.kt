@@ -362,6 +362,8 @@ class DashboardNavigationTest {
                 assertEquals(0, main.window.attributes.flags and flag)
             }
             compose.onNodeWithContentDescription("Allow screenshots").assertIsOn()
+            compose.activityRule.scenario.recreate()
+            compose.onNodeWithContentDescription("Allow screenshots").performScrollTo().assertIsOn()
             for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java, SecureIdentityActivity::class.java)) {
                 val child = instrumentation.startActivitySync(Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 try {
