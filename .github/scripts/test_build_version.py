@@ -9,23 +9,23 @@ from build_version import BASE, WORKFLOW_ID, WORKFLOW_PATH, REPO, MAX_CODE, OFFS
 class BuildVersionTests(unittest.TestCase):
     def env(self):
         return {"GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": REPO, "GITHUB_WORKFLOW_REF": f"{REPO}/{WORKFLOW_PATH}@refs/pull/42/merge",
-                "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_NUMBER": "142"}
+                "GITHUB_RUN_ATTEMPT": "1", "GITHUB_EVENT_NAME": "pull_request", "GITHUB_RUN_NUMBER": "145"}
 
     def test_increasing_and_local(self):
-        self.assertEqual((1042, BASE + ".1042"), version(142))
-        self.assertGreater(version(143)[0], version(142)[0])
+        self.assertEqual((1045, BASE + ".1045"), version(145))
+        self.assertGreater(version(146)[0], version(145)[0])
         self.assertEqual((900, BASE + ".local"), from_env({}))
 
     def test_delivered_floor(self):
-        self.assertEqual(1041, FLOOR)
-        for previous in (1, 100, 137, 138, 139, 140, 141):
+        self.assertEqual(1044, FLOOR)
+        for previous in (1, 100, 137, 138, 139, 140, 141, 142, 143, 144):
             with self.subTest(previous=previous), self.assertRaises(ValueError):
                 version(previous)
         env = self.env()
-        env["GITHUB_RUN_NUMBER"] = "141"
+        env["GITHUB_RUN_NUMBER"] = "144"
         with self.assertRaises(ValueError):
             from_env(env)
-        self.assertEqual(FLOOR + 1, version(142)[0])
+        self.assertEqual(FLOOR + 1, version(145)[0])
 
     def test_invalid_and_overflow(self):
         for x in ("0", "-1", "01", "", "1.5", True, MAX_CODE - OFFSET + 1):
@@ -35,30 +35,30 @@ class BuildVersionTests(unittest.TestCase):
 
     def test_ci_context_and_retry(self):
         env = self.env()
-        self.assertEqual(version(142), from_env(env))
+        self.assertEqual(version(145), from_env(env))
         for key, value in (("GITHUB_RUN_ATTEMPT","2"),("GITHUB_EVENT_NAME","push"),("GITHUB_WORKFLOW_REF","other"),("GITHUB_REPOSITORY","other"),("GITHUB_RUN_NUMBER","")):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 from_env(env | {key:value})
 
     def test_source_run_namespace(self):
-        run = {"workflow_id":WORKFLOW_ID,"path":WORKFLOW_PATH,"run_attempt":1,"event":"pull_request","head_repository":{"full_name":REPO},"run_number":142}
-        self.assertEqual(version(142), from_run(run))
-        for key,value in (("workflow_id",1),("path","other"),("run_attempt",2),("event","push"),("head_repository",{}),("run_number",141)):
+        run = {"workflow_id":WORKFLOW_ID,"path":WORKFLOW_PATH,"run_attempt":1,"event":"pull_request","head_repository":{"full_name":REPO},"run_number":145}
+        self.assertEqual(version(145), from_run(run))
+        for key,value in (("workflow_id",1),("path","other"),("run_attempt",2),("event","push"),("head_repository",{}),("run_number",144)):
             with self.subTest(key=key), self.assertRaises(ValueError):
                 from_run(run | {key:value})
 
     def test_actual_manifest(self):
-        expected = version(142)
-        debug = "package: name='io.github.majhaw.tangkey.debug' versionCode='1042' versionName='1.0.0-rc.1.1042-debug' platformBuildVersionName='16'"
-        release = "package: name='io.github.majhaw.tangkey' versionCode='1042' versionName='1.0.0-rc.1.1042'"
+        expected = version(145)
+        debug = "package: name='io.github.majhaw.tangkey.debug' versionCode='1045' versionName='1.0.0-rc.2.1045-debug' platformBuildVersionName='16'"
+        release = "package: name='io.github.majhaw.tangkey' versionCode='1045' versionName='1.0.0-rc.2.1045'"
         verify_manifest(debug, "debug", expected)
         verify_manifest(release, "release", expected)
-        for bad_name in ("1.0.0", "1.0.0-rc.1.local", "1.0.0-rc.2.1042", "0.9.0-dev.1042", "1.0.0-rc.1.1043"):
+        for bad_name in ("1.0.0", "1.0.0-rc.2.local", "1.0.0-rc.1.1045", "0.9.0-dev.1045", "1.0.0-rc.2.1046"):
             with self.subTest(bad_name=bad_name), self.assertRaises(ValueError):
-                verify_manifest(release.replace("1.0.0-rc.1.1042", bad_name), "release", expected)
+                verify_manifest(release.replace("1.0.0-rc.2.1045", bad_name), "release", expected)
         with self.assertRaises(ValueError):
             verify_manifest(release, "production", expected)
-        for bad in (debug.replace("1042","900"),debug.replace("-debug",""),debug.replace("1.0.0-rc.1", "0.9.0-dev"),debug+"\n"+debug,""):
+        for bad in (debug.replace("1045","900"),debug.replace("-debug",""),debug.replace("1.0.0-rc.2", "0.9.0-dev"),debug+"\n"+debug,""):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 verify_manifest(bad, "debug", expected)
         with self.assertRaises(ValueError):
@@ -74,11 +74,11 @@ class BuildVersionTests(unittest.TestCase):
         match = re.fullmatch(r'grep -E "([^"]+)" "\$RUNNER_TEMP/release-badging.txt"', guards[0])
         self.assertIsNotNone(match)
         pattern = match.group(1)
-        code, expected = version(142)
+        code, expected = version(145)
         for label, allowed in ((expected, True), ("1.0.0", False),
-                ("1.0.0-rc.1.local", False), ("1.0.0-rc.2.1042", False),
-                ("0.9.0-dev.1041", False), (expected + "-debug", False),
-                ("1.0.0-rc.1.0", False), ("1.0.0-rc.1.01042", False)):
+                ("1.0.0-rc.2.local", False), ("1.0.0-rc.1.1045", False), ("1.0.0-rc.3.1045", False),
+                ("0.9.0-dev.1044", False), (expected + "-debug", False),
+                ("1.0.0-rc.2.0", False), ("1.0.0-rc.2.01045", False)):
             with self.subTest(label=label):
                 line = f"package: name='io.github.majhaw.tangkey' versionCode='{code}' versionName='{label}'\n"
                 result = subprocess.run(["grep", "-Eq", pattern], input=line, text=True)

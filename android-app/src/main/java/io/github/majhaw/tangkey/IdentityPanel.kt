@@ -30,18 +30,20 @@ import androidx.compose.ui.platform.LocalContext
 import io.github.majhaw.tangkey.security.DebugActivityJournal
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
+import io.github.majhaw.tangkey.security.RecoveryServiceInterlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Experimental local identity management. No network or recovery activation. */
+/** Advanced identity metadata and explicit re-creation after intentional deletion. */
 @Composable
-internal fun IdentityPanel() {
+internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChanged: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
     val recovery by TangRecoveryService.state.collectAsState()
-    val mutationAllowed = recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED
+    val reserved by RecoveryServiceInterlock.reserved.collectAsState()
+    val mutationAllowed = !reserved && (recovery == TangRecoveryService.State.STOPPED || recovery == TangRecoveryService.State.FAILED)
     val actions = remember(app) { IdentityPanelActions.forContext(app) }
     val scope = rememberCoroutineScope()
     var state by remember { mutableStateOf<IdentityState?>(null) }
@@ -80,6 +82,7 @@ internal fun IdentityPanel() {
                     }
                 }
                 if (operation == null) DebugActivityJournal.identity(provision, state)
+                if (provision || operation != null) onIdentityChanged()
             } finally {
                 busy = false
             }
@@ -96,11 +99,17 @@ internal fun IdentityPanel() {
     }
 
     Text("Cryptographic identity", style = MaterialTheme.typography.titleLarge)
-    Text("Stop recovery before changing identity. Candidate build: use disposable test data only.")
+    Text("Candidate build: use disposable test data only.")
+    if (!mutationAllowed) {
+        Text("Stop Recovery before modifying the identity.", color = MaterialTheme.colorScheme.error)
+        TextButton(onClick = { requestRecoveryStop(context) }) { Text("Stop Recovery") }
+    }
     when (val observed = state) {
         null -> Text(if (busy || refreshPending) "Checking identity..." else "Identity not checked.")
-        IdentityState.Uninitialized -> Text("Identity not initialized. No keys have been generated.")
-        IdentityState.Unavailable -> Text("Identity unavailable. Existing keys will not be replaced. Do not clear app data to repair an identity.",
+        IdentityState.Uninitialized -> Text(if (allowExplicitInitialization)
+            "Identity intentionally deleted. Create a new identity explicitly or import a backup."
+            else "Identity not initialized. Continue the first-time setup or import an identity.")
+        IdentityState.Unavailable -> Text("Identity unavailable. No automatic repair. Explicit deletion is available in secure key management; it permanently removes local keys.",
             color = MaterialTheme.colorScheme.error)
         is IdentityState.Ready -> {
             Text("Identity available (last local check).")
@@ -116,12 +125,14 @@ internal fun IdentityPanel() {
                 SelectionContainer { Text("Signing SHA-256:\n${retained.signingKid}") }
                 SelectionContainer { Text("Exchange SHA-256:\n${retained.exchangeKid}") }
             }
-            Text("Encrypted export, pristine-target restore, rotation and retained-key retirement are available in secure key management. Changes require a complete verified backup.")
+            Text("Export, import, rotation, active-generation selection and deletion are available in secure key management. Keep a verified independent backup; destructive changes require explicit confirmation.")
         }
     }
     Button(enabled = !busy && !refreshPending && !confirm, onClick = { run(false) }) { Text("Refresh identity status") }
-    Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
-        onClick = { confirm = true }) { Text("Initialize identity") }
+    if (allowExplicitInitialization) {
+        Button(enabled = !busy && !refreshPending && !confirm && mutationAllowed && state == IdentityState.Uninitialized,
+            onClick = { confirm = true }) { Text("Create new identity") }
+    }
 
     VariantIdentityReset(state as? IdentityState.Ready,
         !busy && !refreshPending && !confirm && mutationAllowed, actions) { action -> run(operation = action) }

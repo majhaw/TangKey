@@ -377,7 +377,7 @@ internal class TangRecoveryService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return Notification.Builder(this, RecoveryNotifications.CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
-            .setContentTitle("TangKey experimental recovery")
+            .setContentTitle("TangKey Recovery")
             .setContentText(if (vpn) "Only the confirmed VPN session. Tap Stop to revoke."
                 else "Only verified trusted Wi-Fi. Tap Stop to revoke.")
             .setContentIntent(open)

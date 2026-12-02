@@ -27,13 +27,29 @@ fun main(args: Array<String>) {
     val initial = keys.active()
     val signingKid = initial.signingKid
     val exchangeKid = initial.exchangeKid
-    // One local stdin command, never an HTTP administration endpoint.
+    // Fixed local test commands, never an HTTP administration endpoint.
     fun startRotationControl() {
         Thread({
-            if (System.`in`.bufferedReader().readLine() == "rotate") {
-                val rotated = keys.rotate()
-                println("ROTATED_SIGNING_KID=${rotated.signingKid}")
-                println("ROTATED_EXCHANGE_KID=${rotated.exchangeKid}")
+            val control = System.`in`.bufferedReader()
+            var rotated: PublicIdentity? = null
+            while (true) {
+                val command = control.readLine() ?: break
+                val prefix = when (command) {
+                    "rotate" -> {
+                        check(rotated == null)
+                        rotated = keys.rotate()
+                        "ROTATED"
+                    }
+                    "promote-original" -> { keys.promote(initial); "PROMOTED" }
+                    "delete-rotated" -> {
+                        keys.delete(requireNotNull(rotated))
+                        "DELETED"
+                    }
+                    else -> error("Invalid fixture command")
+                }
+                val active = keys.active()
+                println("${prefix}_SIGNING_KID=${active.signingKid}")
+                println("${prefix}_EXCHANGE_KID=${active.exchangeKid}")
                 System.out.flush()
             }
         }, "disposable-rotation-control").apply { isDaemon = true; start() }
@@ -120,8 +136,13 @@ private class RotatingFixture : TangKeyOperations, AutoCloseable {
 
     @Synchronized fun active(): PublicIdentity = IdentityKeyring.metadata(ring).active
 
-    @Synchronized fun rotate(): PublicIdentity {
-        val next = IdentityKeyring.rotate(ring)
+    @Synchronized fun rotate(): PublicIdentity = replace(IdentityKeyring.rotate(ring))
+
+    @Synchronized fun promote(selected: PublicIdentity): PublicIdentity = replace(IdentityKeyring.makeActive(ring, selected))
+
+    @Synchronized fun delete(selected: PublicIdentity): PublicIdentity = replace(IdentityKeyring.remove(ring, selected, null))
+
+    private fun replace(next: ByteArray): PublicIdentity {
         try {
             val cached = advertisements(next)
             val active = IdentityKeyring.metadata(next).active

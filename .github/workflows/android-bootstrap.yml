@@ -38,6 +38,10 @@ jobs:
           python3 .github/scripts/test_build_version.py
           python3 .github/scripts/test_check_requirements_traceability.py
           python3 .github/scripts/check_requirements_traceability.py
+          bash -n .github/scripts/gradle-plugin-preflight.sh
+          bash .github/scripts/test-gradle-plugin-preflight.sh
+          python3 .github/scripts/test_check_android_test_inventory.py
+          python3 .github/scripts/check_android_test_inventory.py
           bash -n tang-core/native/test-android.sh
           bash -n tang-core/native/stop-android-emulator.sh
           python3 tang-core/native/test_stop_android_emulator.py
@@ -80,6 +84,7 @@ jobs:
       - name: Prepare host cryptographic interoperability tools
         if: github.event_name == 'pull_request' && github.run_attempt == 1 && steps.plan.outputs.mode == 'full'
         run: |
+          bash .github/scripts/gradle-plugin-preflight.sh
           bash .github/scripts/install-host-tools.sh
           openssl version -a
           dpkg-query -W libssl-dev jose

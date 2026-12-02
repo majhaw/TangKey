@@ -25,6 +25,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import io.github.majhaw.tangkey.security.IdentityPanelActions
 import io.github.majhaw.tangkey.security.IdentityState
+import io.github.majhaw.tangkey.security.IdentityStartup
+import io.github.majhaw.tangkey.security.DebugActivityJournal
+import kotlinx.coroutines.launch
+import io.github.majhaw.tangkey.security.RecoveryServiceInterlock
 import io.github.majhaw.tangkey.security.SettingsPanelActions
 import io.github.majhaw.tangkey.security.SettingsState
 import io.github.majhaw.tangkey.security.NetworkPrerequisites
@@ -32,7 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private enum class Destination(val label: String) {
-    HOME("Home"), KEYS("Keys"), SETTINGS("Settings"), ACTIVITY("Activity")
+    HOME("Home"), SETTINGS("Settings"), ACTIVITY("Activity")
 }
 
 @Composable
@@ -62,10 +66,6 @@ private fun TabIcon(destination: Destination) {
                 drawPath(path,color,style=stroke)
                 line(8f,12f,11f,15f); line(11f,15f,16f,9f)
             }
-            Destination.KEYS -> {
-                drawCircle(color,4.5f*u,Offset(7*u,8*u),style=stroke)
-                line(10f,11f,21f,22f); line(16f,17f,19f,14f); line(18f,19f,21f,16f)
-            }
             Destination.SETTINGS -> {
                 line(3f,6f,21f,6f); line(3f,12f,21f,12f); line(3f,18f,21f,18f)
                 for ((x,y) in listOf(8f to 6f,16f to 12f,10f to 18f))
@@ -85,9 +85,46 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var returnToGuide by rememberSaveable { mutableStateOf(false) }
     var guideOpen by remember { mutableStateOf(false) }
     var keyMenuOpen by remember { mutableStateOf(false) }
-    val selected = Destination.valueOf(destination)
+    var backupOnly by remember { mutableStateOf(true) }
+    var advancedOpen by rememberSaveable { mutableStateOf(false) }
+    // A saved navigation state from RC1 may still refer to the removed Keys tab.
+    val selected = Destination.entries.firstOrNull { it.name == destination } ?: Destination.SETTINGS
     val context = LocalContext.current
+    val app = context.applicationContext
+    val activity = LocalActivity.current as? ComponentActivity
+    val scope = rememberCoroutineScope()
+    var resumed by remember(activity) {
+        mutableStateOf(activity?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true)
+    }
+    var startup by remember { mutableStateOf<IdentityStartup?>(null) }
+    var identityRevision by remember { mutableStateOf(0) }
+    var initializing by remember { mutableStateOf(false) }
+    var initializationMessage by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(activity) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> { resumed = true; identityRevision++ }
+                Lifecycle.Event.ON_PAUSE -> { resumed = false; startup = null }
+                else -> Unit
+            }
+        }
+        activity?.lifecycle?.addObserver(observer)
+        onDispose { activity?.lifecycle?.removeObserver(observer) }
+    }
+    LaunchedEffect(app, resumed, identityRevision, initializing) {
+        if (resumed && !initializing) {
+            startup = null
+            startup = withContext(Dispatchers.IO) { IdentityPanelActions.startup(app) }
+            if (startup == IdentityStartup.READY) initializationMessage = null
+        }
+    }
+    fun openBackupMenu() {
+        backupOnly = true
+        keyMenuOpen = true
+    }
     val state by TangRecoveryService.state.collectAsState()
+    val reserved by RecoveryServiceInterlock.reserved.collectAsState()
+    val recoveryActive = reserved || (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED)
     fun reopenGuide() {
         destination = Destination.HOME.name
         returnToGuide = false
@@ -95,7 +132,24 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
         guideOpen = true
     }
     val backupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        identityRevision++
         if (returnToGuide) reopenGuide()
+    }
+    fun continueSetup() {
+        if (!resumed || initializing || keyMenuOpen || recoveryActive || startup != IdentityStartup.FRESH) return
+        initializing = true
+        initializationMessage = null
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { IdentityPanelActions.continueFirstUse(app) }
+                DebugActivityJournal.identity(true, result)
+                initializationMessage = if (result is IdentityState.Ready) null
+                    else "Identity initialization did not complete. Review identity status before retrying."
+            } finally {
+                initializing = false
+                identityRevision++
+            }
+        }
     }
     fun closeKeyMenu() {
         keyMenuOpen = false
@@ -106,7 +160,8 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     if (keyMenuOpen) {
         PublicKeyManagementMenu(close = { closeKeyMenu() },
-            recoveryActive = state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED,
+            backupOnly = backupOnly,
+            recoveryActive = recoveryActive,
             stop = { requestRecoveryStop(context) }, open = { action ->
             keyMenuOpen = false
             val intent = when (action) {
@@ -115,10 +170,10 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 KeyManagementAction.VERIFY -> Intent(context, SecureRestoreActivity::class.java)
                     .putExtra(SecureRestoreActivity.VERIFY_ONLY, true)
                 KeyManagementAction.RESTORE -> Intent(context, SecureRestoreActivity::class.java)
-                KeyManagementAction.ROTATE -> Intent(context, SecureRestoreActivity::class.java)
-                    .putExtra(SecureRestoreActivity.ROTATION_ONLY, true)
-                KeyManagementAction.RETIRE -> Intent(context, SecureRestoreActivity::class.java)
-                    .putExtra(SecureRestoreActivity.RETIREMENT_ONLY, true)
+                KeyManagementAction.ROTATE, KeyManagementAction.RETIRE,
+                KeyManagementAction.PROMOTE, KeyManagementAction.DELETE_IDENTITY ->
+                    Intent(context, SecureIdentityActivity::class.java)
+                        .putExtra(SecureIdentityActivity.ACTION, action.name)
             }
             try { backupLauncher.launch(intent) }
             catch (_: Exception) {
@@ -144,7 +199,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { TabIcon(Destination.HOME) }
                 Spacer(Modifier.width(10.dp))
                 Text("TangKey", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (state != TangRecoveryService.State.STOPPED && state != TangRecoveryService.State.FAILED)
+                if (recoveryActive)
                     TextButton(onClick = { requestRecoveryStop(context) }) { Text("Stop") }
             }
             key(selected) {
@@ -157,23 +212,64 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                                     modifier = Modifier.weight(1f))
                                 TextButton(onClick = { guideOpen = true }) { Text("Setup guide") }
                             }
-                            RecoveryServicePanel()
-                        }
-                        Destination.KEYS -> {
-                            DashboardCard { IdentityPanel() }
-                            DashboardCard {
-                                Text("Encrypted backup & recovery", style = MaterialTheme.typography.titleMedium)
-                                Text("Export, verify, restore, rotate or retire keys in the protected identity workflow.")
-                                Button(onClick = { keyMenuOpen = true }) {
-                                    Text("Open secure key management")
+                            if (startup == IdentityStartup.FRESH || initializing || initializationMessage != null ||
+                                startup == IdentityStartup.DELETED || startup == IdentityStartup.UNAVAILABLE) {
+                                DashboardCard {
+                                    when (startup) {
+                                        IdentityStartup.FRESH -> {
+                                            Text("First-time setup", style = MaterialTheme.typography.titleMedium)
+                                            Text("Continue setup to create your identity automatically, or import an existing encrypted identity first.")
+                                            Button(enabled = resumed && !initializing && !recoveryActive, onClick = { continueSetup() }) {
+                                                Text("Continue setup")
+                                            }
+                                            OutlinedButton(enabled = !initializing, onClick = { openBackupMenu() }) {
+                                                Text("Import or restore an identity")
+                                            }
+                                        }
+                                        IdentityStartup.DELETED -> {
+                                            Text("Identity intentionally deleted. No keys will be generated automatically.")
+                                            OutlinedButton(onClick = {
+                                                advancedOpen = true; destination = Destination.SETTINGS.name
+                                            }) { Text("Advanced key management") }
+                                        }
+                                        IdentityStartup.UNAVAILABLE -> {
+                                            Text("Identity unavailable. Recovery is blocked; no automatic replacement.",
+                                                color = MaterialTheme.colorScheme.error)
+                                            OutlinedButton(onClick = {
+                                                advancedOpen = true; destination = Destination.SETTINGS.name
+                                            }) { Text("Advanced key management") }
+                                        }
+                                        else -> Unit
+                                    }
+                                    if (initializing) Text("Preparing identity...")
+                                    initializationMessage?.let { Text(it) }
                                 }
                             }
+                            DashboardCard {
+                                Button(enabled = !initializing, onClick = { openBackupMenu() }) { Text("Backup & restore") }
+                            }
+                            RecoveryServicePanel(identityRevision = identityRevision, identityReady = startup == IdentityStartup.READY)
                         }
                         Destination.SETTINGS -> {
                             DashboardCard { NetworkReadinessPanel() }
                             DashboardCard { AppearancePanel(appearance, onAppearanceChanged) }
                             DashboardCard { SettingsPanel() }
                             DashboardCard { RecoveryOptionsPanel() }
+                            DashboardCard {
+                                Button(enabled = !initializing, onClick = { openBackupMenu() }) { Text("Backup & restore") }
+                            }
+                            DashboardCard {
+                                OutlinedButton(enabled = !initializing, onClick = { advancedOpen = !advancedOpen }) {
+                                    Text("Advanced key management")
+                                }
+                                if (advancedOpen) {
+                                    IdentityPanel(allowExplicitInitialization = startup == IdentityStartup.DELETED,
+                                        onIdentityChanged = { identityRevision++ })
+                                    Button(enabled = !initializing, onClick = { backupOnly = false; keyMenuOpen = true }) {
+                                        Text("Open secure key management")
+                                    }
+                                }
+                            }
                             DashboardCard { AboutPanel() }
                             DashboardCard { ProviderSelfCheckPanel() }
                             DashboardCard { LicensePanel() }
@@ -190,23 +286,27 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     if (guideOpen && selected == Destination.HOME) {
         SetupGuide(
             dismiss = { guideOpen = false },
-            openKeys = { guideOpen = false; returnToGuide = true; destination = Destination.KEYS.name },
+            openKeys = { guideOpen = false; returnToGuide = true; advancedOpen = true; destination = Destination.SETTINGS.name },
+            startup = startup,
+            continueSetup = { guideOpen = false; continueSetup() },
             openSettings = { guideOpen = false; returnToGuide = true; destination = Destination.SETTINGS.name },
             openBackup = {
                 guideOpen = false
                 returnToGuide = true
-                keyMenuOpen = true
+                openBackupMenu()
             }
         )
     }
 }
 
-internal enum class KeyManagementAction(val label: String) {
-    EXPORT("Review identity for export"),
-    VERIFY("Verify current identity backup"),
-    RESTORE("Restore encrypted identity"),
-    ROTATE("Rotate experimental identity"),
-    RETIRE("Retire retained experimental keys")
+internal enum class KeyManagementAction(val label: String, val mutation: Boolean = true) {
+    EXPORT("Review identity for export", false),
+    VERIFY("Verify current identity backup", false),
+    RESTORE("Import encrypted identity"),
+    ROTATE("Rotate identity"),
+    PROMOTE("Choose active generation"),
+    RETIRE("Delete a generation"),
+    DELETE_IDENTITY("Delete entire identity")
 }
 
 /** Static public action menu, no repository/URI/credential/session inputs.
@@ -215,27 +315,32 @@ internal enum class KeyManagementAction(val label: String) {
  */
 @Composable
 internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
-                                     stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
+                                     backupOnly: Boolean, stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (recoveryActive) TextButton(onClick = stop) { Text("Stop") }
+                Text(if (backupOnly) "Backup & restore" else "Advanced key management", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                if (recoveryActive) TextButton(onClick = stop) { Text("Stop Recovery") }
             }
             Text("Keep the encrypted archive and recovery credential separately. Together they can clone the identity. Keep a separate tested LUKS passphrase. Use disposable test data only.")
             Text("Identity details and credentials open in protected windows.")
-            KeyManagementAction.entries.forEach { action ->
-                Button(onClick = { open(action) }, modifier = Modifier.fillMaxWidth()) { Text(action.label) }
+            if (recoveryActive) Text("Stop Recovery before modifying the identity.",
+                color = MaterialTheme.colorScheme.error)
+            val backupActions = setOf(KeyManagementAction.EXPORT, KeyManagementAction.VERIFY, KeyManagementAction.RESTORE)
+            KeyManagementAction.entries.filter { (it in backupActions) == backupOnly }.forEach { action ->
+                Button(enabled = !recoveryActive || !action.mutation, onClick = { open(action) },
+                    modifier = Modifier.fillMaxWidth()) { Text(action.label) }
             }
             OutlinedButton(onClick = close, modifier = Modifier.fillMaxWidth()) { Text("Close") }
         }
     }
 }
 
-/** Guided, read-only setup. No setup action can create a grant or start a listener. */
+/** Guided setup. No setup action can create a Recovery grant or start a listener. */
 @Composable
-private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: () -> Unit, openBackup: () -> Unit) {
+private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: () -> Unit, openBackup: () -> Unit,
+                       startup: IdentityStartup?, continueSetup: () -> Unit) {
     val app = LocalContext.current.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
     var resumed by remember(activity) {
@@ -281,15 +386,18 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                 Text("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
                 Text(when (identity) {
                     is IdentityState.Ready -> "Available at last check."
-                    IdentityState.Uninitialized -> "Initialize or restore a complete identity."
-                    IdentityState.Unavailable -> "Unavailable. Do not erase or replace existing keys."
+                    IdentityState.Uninitialized -> if (startup == IdentityStartup.DELETED) "Identity intentionally deleted. Create explicitly or import." else "Continue setup for automatic initialization, or import first."
+                    IdentityState.Unavailable -> "Unavailable. No automatic repair. Review advanced key management."
                     null -> "Checking identity…"
                 })
-                OutlinedButton(onClick = openKeys) { Text("Manage keys") }
+                if (startup == IdentityStartup.FRESH) {
+                    OutlinedButton(onClick = continueSetup) { Text("Continue setup") }
+                }
+                OutlinedButton(onClick = openKeys) { Text("Advanced key management") }
                 HorizontalDivider()
                 Text("2. Encrypted backup", style = MaterialTheme.typography.titleMedium)
                 Text("Export the complete identity, keep its credential separately and verify an independent restore. Backup recoverability is never inferred by this guide.")
-                OutlinedButton(onClick = openBackup) { Text("Open secure key management") }
+                OutlinedButton(onClick = openBackup) { Text("Backup & restore") }
                 HorizontalDivider()
                 Text("3. Android permissions", style = MaterialTheme.typography.titleMedium)
                 Text(when (permissions) {

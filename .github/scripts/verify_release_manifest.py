@@ -28,6 +28,7 @@ COMPONENTS = {
     ("activity", PACKAGE + ".MainActivity"): True,
     ("activity", PACKAGE + ".SecureRestoreActivity"): False,
     ("activity", PACKAGE + ".SecureBackupActivity"): False,
+    ("activity", PACKAGE + ".SecureIdentityActivity"): False,
     ("service", PACKAGE + ".TangRecoveryService"): False,
     ("receiver", PACKAGE + ".RecoveryBootReceiver"): False,
 }
@@ -187,7 +188,7 @@ def check_manifest(root, resource_table=None, apk_names=None):
             set(foreground.split("|")) == {"connectedDevice", "location"},
             "Unexpected foreground-service types")
     require(service.get(A + "stopWithTask") == "false", "Unexpected service task lifecycle")
-    for name in ("SecureRestoreActivity", "SecureBackupActivity"):
+    for name in ("SecureRestoreActivity", "SecureBackupActivity", "SecureIdentityActivity"):
         require(found[("activity", PACKAGE + "." + name)].get(A + "excludeFromRecents") == "true",
                 "Sensitive activity exposed to recents")
     receiver = found[("receiver", PACKAGE + ".RecoveryBootReceiver")]

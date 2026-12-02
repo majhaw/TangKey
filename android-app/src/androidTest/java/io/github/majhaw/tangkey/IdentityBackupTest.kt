@@ -29,6 +29,7 @@ class IdentityBackupTest {
         for (name in listOf(sourceName, targetName)) {
             keystore.deleteEntry("io.github.majhaw.tangkey.identity.v1.$name")
             File(app.noBackupFilesDir, "tangkey-identity-$name").deleteRecursively()
+            android.util.AtomicFile(AndroidIdentityStore(app, name).historyFile).delete()
         }
     }
 

@@ -133,7 +133,7 @@ internal object ProviderSelfCheck {
                 appendLine("OpenSSL: ${OpenSslEcmrCandidate.providerVersion()}")
                 appendLine("JCA probe: keygen=${generation.provider.name} keyfactory=${factory.provider.name} sign=$signProvider verify=$verifyProvider")
                 appendLine("P-521 full-point vectors, scalar boundaries, ES512 and JWK: PASS")
-                appendLine("Timing: complete Kotlin/JNI recovery wrapper; fixed vs random synthetic valid scalars; exploratory only.")
+                appendLine("Timing: complete Kotlin/JNI recovery wrapper; fixed vs random and 256/520-bit synthetic valid scalars; exploratory only.")
                 val fixedScalar = randomScalar(random, order)
                 try {
                     repeat(16) {
@@ -164,6 +164,31 @@ internal object ProviderSelfCheck {
                             }
                             appendLine("Round ${round + 1} fixed: ${summary(fixedTimes)}")
                             appendLine("Round ${round + 1} random: ${summary(randomTimes)}")
+                            // Public-width input is always 66 bytes. These deliberately
+                            // extreme synthetic scalar widths probe surrounding import and
+                            // comparison work, not the distribution of deployed keys.
+                            val widthSamples = minOf(samples, 64)
+                            val shortTimes = LongArray(widthSamples)
+                            val wideTimes = LongArray(widthSamples)
+                            val paired = LongArray(widthSamples)
+                            repeat(widthSamples) { i ->
+                                checkpoint()
+                                val short = fixed(BigInteger(256, random).setBit(255))
+                                val wide = fixed(BigInteger(520, random).setBit(519))
+                                try {
+                                    if (random.nextBoolean()) {
+                                        shortTimes[i] = measure(short)
+                                        wideTimes[i] = measure(wide)
+                                    } else {
+                                        wideTimes[i] = measure(wide)
+                                        shortTimes[i] = measure(short)
+                                    }
+                                    paired[i] = wideTimes[i] - shortTimes[i]
+                                } finally { short.fill(0); wide.fill(0) }
+                            }
+                            appendLine("Round ${round + 1} 256-bit: ${summary(shortTimes)}")
+                            appendLine("Round ${round + 1} 520-bit: ${summary(wideTimes)}")
+                            appendLine("Round ${round + 1} paired wide-minus-short: ${summary(paired)}")
                         } finally { inputs.forEach { it.fill(0) } }
                     }
                 } finally { fixedScalar.fill(0) }

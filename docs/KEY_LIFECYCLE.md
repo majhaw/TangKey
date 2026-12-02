@@ -1,5 +1,19 @@
 # Key lifecycle and backup evolution
 
+## RC2 first-use and intentional-deletion evolution (maintainer-approved)
+
+First-use generation is automatic within the explicit Continue setup choice after Android unlock; import is available before generation. Read-only refresh never generates keys. Existing authenticated RC1 records and aliases are reused unchanged. A nonsecret, versioned local AtomicFile history outside the identity directory records USED before reservation/creation or destructive deletion and DELETED only after confirmed completion. It is not a second private-key store or a backup indicator. Legacy existing evidence is registered during foreground startup; a known initialized namespace lacking both directory and alias remains unavailable. Invalid or interrupted history fails closed. An explicitly deleted namespace remains empty across launches; only a separate explicit creation or authenticated import can populate it. Local history is not rollback protection and cannot distinguish a fresh installation from complete removal of all application storage/Keystore evidence, including before legacy enrollment. No rotation, deletion or Recovery authorization occurs automatically.
+
+Remove Keys tab; Home/Settings/Activity, optional advanced identity metadata/actions in Settings, separate Backup & restore access, no persistent backup availability/verification indicator, no backup URI or verification history. Manual verification remains a point-in-time comparison. M23–M25/M27 source pending qualification; M26 rejected.
+
+## RC2 authorized lifecycle changes — source only, qualification pending
+
+This section supersedes earlier product UI rules requiring a verified backup before every rotation or retirement and restricting restore to an empty target. The recommendation to preserve an independently verified backup and independent LUKS fallback remains. All mutations require explicit confirmation and a stopped Recovery lease, including after a close failure. Rotation creates a generation; promotion only reorders existing generations; deletion of an active generation selects an explicit existing successor or deletes the last generation as a whole identity. Delete all removes only the scoped identity record, marker and wrapping alias; settings and unknown files are preserved. Missing/corrupt state never triggers generation; an explicit deletion tombstone denies protocol use before irreversible alias deletion. Interruption can require explicit retry, not automatic repair or a guarantee of absolute erasure.
+
+Import authenticates a bounded archive snapshot, displays all old/new public fingerprints, and replaces a readable target only with exact snapshot confirmation and revalidation under the mutation lock. An unavailable target first needs a separate explicit deletion. The short-lived foreground session retains encrypted bytes and a mutable credential, no private plaintext cache; close/expiry wipe owned buffers, provider/JVM copies may remain. Default advertisement exposes only active keys; targeted retained-signing advertisement includes that retained verification key and the active signing/exchange keys, never retained exchange keys, allowing pinned Clevis enrollment without bypass. All retained exchange generations remain recoverable until explicit deletion. Four-generation maximum retained: ring 1589 bytes, encrypted backup envelope up to 1621 bytes; no demonstrated need to increase validation/response work. Existing formats unchanged.
+
+Historical lifecycle text below remains evidence of the original implementation, not the current RC2 product policy.
+
 Status: experimental single-identity backup boundary implemented on develop, unqualified; isolated keyring codec and operations implemented; durable V2 keyring migration and all-generation backup implemented; rotation UI and retirement design only. FR-204/205, SR-201/203. No real disk binding or recovery.
 
 ## Reference behavior

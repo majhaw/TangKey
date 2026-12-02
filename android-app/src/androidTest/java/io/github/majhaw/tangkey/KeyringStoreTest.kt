@@ -32,6 +32,7 @@ class KeyringStoreTest {
         for (name in listOf(sourceName, targetName)) {
             ks.deleteEntry("io.github.majhaw.tangkey.identity.v1.$name")
             File(app.noBackupFilesDir, "tangkey-identity-$name").deleteRecursively()
+            android.util.AtomicFile(AndroidIdentityStore(app, name).historyFile).delete()
         }
     }
 
@@ -247,6 +248,159 @@ class KeyringStoreTest {
             assertEquals(IdentityState.Unavailable, source.state())
             assertArrayEquals(invalid, file.readBytes())
         } finally { payload.fill(0) }
+    }
+
+    @Test fun promoteThenDeleteNewGenerationWithoutBackup() {
+        val first = source.initialize()
+        val second = source.rotate(true, first)
+        val request = peer()
+        val oldRecovery = source.recover(first.identity.exchangeKid, request)
+        val newRecovery = source.recover(second.identity.exchangeKid, request)
+        val raw = file.readBytes()
+        assertThrows(IllegalStateException::class.java) { source.makeActive(false, second, first.identity) }
+        assertThrows(IdentityUnavailableException::class.java) { source.makeActive(true, first, first.identity) }
+        assertArrayEquals(raw, file.readBytes())
+        val promoted = source.makeActive(true, second, first.identity)
+        assertEquals(first.identity, promoted.identity)
+        assertEquals(listOf(second.identity), promoted.retained)
+        assertEquals(oldRecovery, source.recover(first.identity.exchangeKid, request))
+        assertEquals(newRecovery, source.recover(second.identity.exchangeKid, request))
+        assertThrows(IdentityUnavailableException::class.java) { source.advertisementFor(second, null) }
+        val promotedRaw = file.readBytes()
+        assertThrows(IdentityUnavailableException::class.java) {
+            source.removeGeneration(true, promoted, promoted.identity, null)
+        }
+        assertArrayEquals(promotedRaw, file.readBytes())
+        val deleted = source.removeGeneration(true, promoted, second.identity, null)
+        assertEquals(first.identity, deleted.identity)
+        assertTrue(deleted.retained.isEmpty())
+        assertNull(source.recover(second.identity.exchangeKid, request))
+        assertEquals(oldRecovery, source.recover(first.identity.exchangeKid, request))
+        assertEquals(deleted, source.state())
+    }
+
+    @Test fun activeDeletionAndReplacementAreSingleRingMutation() {
+        val first = source.initialize()
+        val second = source.rotate(true, first)
+        val third = source.rotate(true, second)
+        val request = peer()
+        val expected = source.recover(first.identity.exchangeKid, request)
+        val result = source.removeGeneration(true, third, third.identity, first.identity)
+        assertEquals(first.identity, result.identity)
+        assertEquals(listOf(second.identity), result.retained)
+        assertNull(source.advertisement(third.identity.signingKid))
+        assertNull(source.recover(third.identity.exchangeKid, request))
+        assertEquals(expected, source.recover(first.identity.exchangeKid, request))
+        assertEquals(result, source.state())
+    }
+
+    @Test fun authenticatedImportReplacesReadableIdentityOnlyAfterConfirmation() {
+        val initial = source.initialize()
+        val archived = source.rotate(true, initial)
+        val existing = target.initialize()
+        val targetFile = File(app.noBackupFilesDir, "tangkey-identity-$targetName/identity.enc")
+        val before = targetFile.readBytes()
+        source.exportBackup(true, archived).use { backup ->
+            assertThrows(IllegalStateException::class.java) {
+                target.importBackup(false, existing, backup.envelope, backup.credential)
+            }
+            assertThrows(IdentityUnavailableException::class.java) {
+                target.importBackup(true, IdentityState.Uninitialized, backup.envelope, backup.credential)
+            }
+            val wrong = backup.credential.copyOf().also { it[0] = (it[0].toInt() xor 1).toByte() }
+            try {
+                assertThrows(IdentityUnavailableException::class.java) {
+                    target.importBackup(true, existing, backup.envelope, wrong)
+                }
+            } finally { wrong.fill(0) }
+            assertArrayEquals(before, targetFile.readBytes())
+            assertEquals(existing, target.state())
+            val replaced = target.importBackup(true, existing, backup.envelope, backup.credential)
+            assertEquals(archived.identity, replaced.identity)
+            assertEquals(archived.retained, replaced.retained)
+            assertEquals(replaced, target.state())
+            val request = peer()
+            for (id in listOf(archived.identity) + archived.retained)
+                assertEquals(source.recover(id.exchangeKid, request), target.recover(id.exchangeKid, request))
+            assertNull(target.recover(existing.identity.exchangeKid, request))
+        }
+    }
+
+    @Test fun importSessionUsesExactSnapshotAndIsSingleUse() {
+        val archived = source.initialize()
+        val existing = target.initialize()
+        source.exportBackup(true, archived).use { backup ->
+            val input = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+            val snapshot = backup.envelope.copyOf()
+            val session = io.github.majhaw.tangkey.security.IdentityImportSession.prepare(existing, snapshot, input)
+            session.use {
+                assertTrue(input.all { it == '\u0000' })
+                snapshot.fill(0)
+                assertEquals(listOf(archived.identity), it.generations)
+                assertEquals(existing, target.state())
+                val result = it.commit(true, target)
+                assertEquals(archived.identity, result.identity)
+                assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
+            }
+        }
+    }
+
+    @Test fun importSessionExpiresAndRejectsChangedTargetWithoutWriting() {
+        val archived = source.initialize()
+        val existing = target.initialize()
+        source.exportBackup(true, archived).use { backup ->
+            fun prepare(clock: () -> Long) = io.github.majhaw.tangkey.security.IdentityImportSession.prepare(
+                existing, backup.envelope, io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential), clock)
+            var now = 0L
+            prepare { now }.use {
+                now = 300_000L
+                assertTrue(it.expired())
+                assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
+                assertEquals(existing, target.state())
+            }
+            prepare { now }.use {
+                val rotated = target.rotate(true, existing)
+                assertThrows(IdentityUnavailableException::class.java) { it.commit(true, target) }
+                assertEquals(rotated, target.state())
+            }
+        }
+    }
+
+    @Test fun firstUseImportPrecedesAutomaticGeneration() {
+        val initial = source.initialize()
+        val archived = source.rotateConfirmed(true, initial)
+        assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.FRESH, target.startupState())
+        source.exportBackup(true, archived).use { backup ->
+            val restored = target.importBackup(true, IdentityState.Uninitialized, backup.envelope, backup.credential)
+            assertEquals(archived.identity, restored.identity)
+            assertEquals(archived.retained, restored.retained)
+            assertEquals(restored, target.initializeFirstUse())
+            assertEquals(io.github.majhaw.tangkey.security.IdentityStartup.READY, target.startupState())
+        }
+    }
+
+    @Test fun verifiedArchiveMismatchAndWrongCredentialHaveDistinctSanitizedOutcomes() {
+        val archived = source.initialize()
+        val existing = target.initialize()
+        source.exportBackup(true, archived).use { backup ->
+            val input = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+            val mismatch = assertThrows(IdentityUnavailableException::class.java) {
+                io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope, input, target::state)
+            }
+            assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.ARCHIVE_MISMATCH, mismatch.reason)
+            assertTrue(input.all { it == '\u0000' })
+            val wrong = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+            wrong[0] = if (wrong[0] == '0') '1' else '0'
+            val auth = assertThrows(IdentityUnavailableException::class.java) {
+                io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope, wrong, target::state)
+            }
+            assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.ARCHIVE_AUTHENTICATION, auth.reason)
+            assertTrue(wrong.all { it == '\u0000' })
+            assertEquals(existing, target.state())
+            io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope,
+                io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential), source::state)
+            assertEquals(archived, source.state())
+        }
     }
 
     @Test fun corruptV2BackupRejectedBeforeReservation() {
