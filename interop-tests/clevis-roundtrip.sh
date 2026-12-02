@@ -102,7 +102,9 @@ rotated)
     echo 'LUKS2 rotation retained old keyslot 1, new keyslot 2 and fallback keyslot 0 passed'
     ;;
 promoted)
-    : "NEW_SIGNING_KID:?" "NEW_EXCHANGE_KID:?"
+    : "${NEW_SIGNING_KID:?}" "${NEW_EXCHANGE_KID:?}"
+    [[ "$NEW_SIGNING_KID" =~ ^[A-Za-z0-9_-]{43}$ && "$NEW_EXCHANGE_KID" =~ ^[A-Za-z0-9_-]{43}$ ]]
+    [[ "$NEW_SIGNING_KID" != "$SIGNING_KID" && "$NEW_EXCHANGE_KID" != "$EXCHANGE_KID" ]]
     [[ -f "$volume" && ! -L "$volume" && ! -b "$volume" ]]
     curl -fsS --max-time 10 "$url/adv" > "$work/promoted-adv"
     curl -fsS --max-time 10 "$url/adv/$SIGNING_KID" > "$work/promoted-pinned"
@@ -129,7 +131,9 @@ promoted)
     echo 'Original generation promoted, both pins use original exchange, both existing LUKS slots recover'
     ;;
 deleted)
-    : "NEW_SIGNING_KID:?" "NEW_EXCHANGE_KID:?"
+    : "${NEW_SIGNING_KID:?}" "${NEW_EXCHANGE_KID:?}"
+    [[ "$NEW_SIGNING_KID" =~ ^[A-Za-z0-9_-]{43}$ && "$NEW_EXCHANGE_KID" =~ ^[A-Za-z0-9_-]{43}$ ]]
+    [[ "$NEW_SIGNING_KID" != "$SIGNING_KID" && "$NEW_EXCHANGE_KID" != "$EXCHANGE_KID" ]]
     [[ -f "$volume" && ! -L "$volume" && ! -b "$volume" ]]
     test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$url/adv/$NEW_SIGNING_KID")" = 404
     for jwe in jwe "promoted-$SIGNING_KID.jwe" "promoted-$NEW_SIGNING_KID.jwe"; do

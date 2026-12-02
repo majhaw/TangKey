@@ -59,13 +59,18 @@ for phase in promoted deleted; do
         deleted) command=delete-rotated; marker=DELETED ;;
     esac
     printf '%s\n' "$command" >&3
+    echo "Waiting for fixture phase: $phase"
     for ((i=0;i<30;i++)); do
         kill -0 "$pid" || exit 1
-        if grep -q "^marker_EXCHANGE_KID=" "$work/server.log"; then break; fi
+        if grep -q "^${marker}_EXCHANGE_KID=" "$work/server.log"; then break; fi
         sleep 1
     done
-    test "$(sed -n "s/^marker_SIGNING_KID=//p" "$work/server.log")" = "$signing"
-    test "$(sed -n "s/^marker_EXCHANGE_KID=//p" "$work/server.log")" = "$exchange"
+    observed_signing="$(sed -n "s/^${marker}_SIGNING_KID=//p" "$work/server.log")"
+    observed_exchange="$(sed -n "s/^${marker}_EXCHANGE_KID=//p" "$work/server.log")"
+    if [[ "$observed_signing" != "$signing" || "$observed_exchange" != "$exchange" ]]; then
+        echo "Fixture $phase did not confirm the original active identity" >&2
+        exit 1
+    fi
     timeout 180 docker exec -e "NEW_SIGNING_KID=$new_signing" -e "NEW_EXCHANGE_KID=$new_exchange" "$client" /bin/bash /usr/local/bin/clevis-roundtrip "$phase"
 done
 exec 3>&-
