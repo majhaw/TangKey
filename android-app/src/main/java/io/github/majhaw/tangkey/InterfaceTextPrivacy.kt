@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package io.github.majhaw.tangkey
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
+import android.widget.TextView
+import android.widget.Toast
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.ClipboardManager as ComposeClipboardManager
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import java.lang.ref.WeakReference
+
+/** The grant is checked at publication, not just at UI rendering. */
+internal fun publishInterfaceText(value: String, publish: (String) -> Unit): Boolean {
+    if (!ScreenshotPolicy.allowed.value) return false
+    return try { publish(value); true } catch (_: Exception) { false }
+}
+
+internal fun copyInterfaceText(context: Context, value: String, label: String = "TangKey interface text"): Boolean =
+    publishInterfaceText(value) {
+        val clip = ClipData.newPlainText(label, it).apply {
+            description.extras = PersistableBundle().apply {
+                putBoolean("android.content.extra.IS_SENSITIVE", true)
+            }
+        }
+        requireNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+    }
+
+/** Scope clipboard wrappers only to read-only interface selection. Editable input,
+ * explicit credential transfer and freshness-checked Clevis command transfer keep
+ * their separate purpose-built behavior. The selection subtree is destroyed on
+ * revocation; stale Compose copy callbacks also check the live grant.
+ */
+@Suppress("DEPRECATION")
+@Composable
+internal fun PrivacyText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = Color.Unspecified,
+    style: TextStyle = LocalTextStyle.current
+) {
+    val allowed by ScreenshotPolicy.allowed.collectAsState()
+    if (!allowed) {
+        Text(text, modifier = modifier, color = color, style = style)
+        return
+    }
+    val clipboard = LocalClipboard.current
+    val legacy = LocalClipboardManager.current
+    val gated = remember(clipboard) {
+        object : Clipboard by clipboard {
+            override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+                if (ScreenshotPolicy.allowed.value) clipboard.setClipEntry(clipEntry)
+            }
+        }
+    }
+    val gatedLegacy = remember(legacy) {
+        object : ComposeClipboardManager by legacy {
+            override fun setText(annotatedString: AnnotatedString) {
+                if (ScreenshotPolicy.allowed.value) legacy.setText(annotatedString)
+            }
+            override fun setClip(clipEntry: ClipEntry?) {
+                if (ScreenshotPolicy.allowed.value) legacy.setClip(clipEntry)
+            }
+        }
+    }
+    CompositionLocalProvider(LocalClipboard provides gated, LocalClipboardManager provides gatedLegacy) {
+        SelectionContainer(modifier = modifier) { Text(text, color = color, style = style) }
+    }
+}
+
+/** Native read-only text. Never use for a credential EditText. The platform
+ * selection menu permits Copy/Select all only, not external text-processing or
+ * sharing actions. Revocation terminates any open action mode.
+ */
+internal class NativePrivacyText(context: Context) : TextView(context) {
+    private var activeMode: WeakReference<ActionMode>? = null
+    init {
+        customSelectionActionModeCallback = object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                if (!ScreenshotPolicy.allowed.value) return false
+                activeMode = WeakReference(mode)
+                return true
+            }
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                if (!ScreenshotPolicy.allowed.value) { mode.finish(); return false }
+                for (i in menu.size() - 1 downTo 0) {
+                    val id = menu.getItem(i).itemId
+                    if (id != android.R.id.copy && id != android.R.id.selectAll) menu.removeItem(id)
+                }
+                return true
+            }
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                if (!ScreenshotPolicy.allowed.value) { mode.finish(); return true }
+                return item.itemId != android.R.id.copy && item.itemId != android.R.id.selectAll
+            }
+            override fun onDestroyActionMode(mode: ActionMode) { activeMode = null }
+        }
+    }
+    fun applyPrivacy(allow: Boolean) {
+        if (!allow) {
+            activeMode?.get()?.finish()
+            activeMode = null
+        }
+        setTextIsSelectable(allow)
+    }
+    override fun onTextContextMenuItem(id: Int): Boolean {
+        if (!ScreenshotPolicy.allowed.value) return true
+        if (id == android.R.id.copy) {
+            val start = selectionStart
+            val end = selectionEnd
+            if (start >= 0 && end >= 0 && start != end) {
+                copyInterfaceText(context, text.subSequence(minOf(start, end), maxOf(start, end)).toString())
+                activeMode?.get()?.finish()
+            }
+            return true
+        }
+        if (id == android.R.id.selectAll) return super.onTextContextMenuItem(id)
+        return true
+    }
+}
+
+/** Do not turn a Button/CheckBox/RadioButton into selectable text, which would
+ * interfere with its action. A permitted long press copies its current label.
+ */
+internal fun applyControlCopy(view: TextView, allow: Boolean) {
+    if (!allow) {
+        view.setOnLongClickListener(null)
+        view.isLongClickable = false
+        return
+    }
+    view.setOnLongClickListener {
+        val copied = copyInterfaceText(view.context, view.text.toString())
+        if (copied) Toast.makeText(view.context, "Text copied.", Toast.LENGTH_SHORT).show()
+        copied
+    }
+    view.isLongClickable = true
+}

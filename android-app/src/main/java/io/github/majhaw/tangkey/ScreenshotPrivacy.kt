@@ -7,6 +7,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.view.WindowManager
+import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Row
@@ -35,6 +36,8 @@ import java.util.WeakHashMap
  */
 internal object ScreenshotPolicy {
     private val activities = WeakHashMap<Activity, Unit>()
+    private val textViews = WeakHashMap<NativePrivacyText, Unit>()
+    private val controlLabels = WeakHashMap<TextView, Unit>()
     private val gate = BiometricGrantGate()
     private var configurationTransfer = false
     private val state = MutableStateFlow(false)
@@ -65,9 +68,21 @@ internal object ScreenshotPolicy {
         else activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
+    fun registerText(view: NativePrivacyText) {
+        textViews[view] = Unit
+        view.applyPrivacy(state.value)
+    }
+
+    fun registerControlLabel(view: TextView) {
+        controlLabels[view] = Unit
+        applyControlCopy(view, state.value)
+    }
+
     private fun publish(allow: Boolean) {
-        activities.keys.toList().forEach { apply(it, allow) }
         state.value = allow
+        activities.keys.toList().forEach { apply(it, allow) }
+        textViews.keys.toList().forEach { it.applyPrivacy(allow) }
+        controlLabels.keys.toList().forEach { applyControlCopy(it, allow) }
     }
 
     fun begin(): Long = gate.begin()
@@ -116,7 +131,7 @@ internal fun ScreenshotPrivacyPanel() {
         val visible = activity ?: return
         if (Build.VERSION.SDK_INT < 30 ||
             !visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
-            message = "Strong biometric authentication is unavailable. Screenshots remain blocked."
+            message = "Strong biometric authentication is unavailable. Screenshots and text copying remain blocked."
             return
         }
         if (pending != null) return
@@ -128,7 +143,7 @@ internal fun ScreenshotPrivacyPanel() {
             if (pending === signal) {
                 ScreenshotPolicy.reject(token)
                 pending = null
-                message = "Biometric authorization failed or was cancelled. Screenshots remain blocked."
+                message = "Biometric authorization failed or was cancelled. Screenshots and text copying remain blocked."
                 signal.cancel()
             }
         }
@@ -137,8 +152,8 @@ internal fun ScreenshotPrivacyPanel() {
             check(manager.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) ==
                 BiometricManager.BIOMETRIC_SUCCESS)
             BiometricPrompt.Builder(visible)
-                .setTitle("Allow screenshots")
-                .setSubtitle("Screenshots can expose recovery credentials and other sensitive information.")
+                .setTitle("Allow screenshots and text copying")
+                .setSubtitle("Captures and copied text can expose sensitive information.")
                 .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
                 .setConfirmationRequired(true)
                 .setNegativeButton("Cancel", visible.mainExecutor) { _, _ -> rejected() }
@@ -149,7 +164,7 @@ internal fun ScreenshotPrivacyPanel() {
                             pending = null
                             if (!ScreenshotPolicy.approve(token,
                                     visible.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)))
-                                message = "Authorization expired. Screenshots remain blocked."
+                                message = "Authorization expired. Screenshots and text copying remain blocked."
                         }
                     }
                     override fun onAuthenticationError(errorCode: Int, errString: CharSequence) = rejected()
@@ -161,10 +176,10 @@ internal fun ScreenshotPrivacyPanel() {
     Text("Privacy & security", style = MaterialTheme.typography.titleLarge)
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text("Allow screenshots")
+            Text("Allow screenshots and text copying")
             Text("Biometric authentication required. Automatically disabled when the application restarts.")
         }
-        Switch(modifier = Modifier.semantics { contentDescription = "Allow screenshots" }, checked = allowed, enabled = pending == null, onCheckedChange = { enable ->
+        Switch(modifier = Modifier.semantics { contentDescription = "Allow screenshots and text copying" }, checked = allowed, enabled = pending == null, onCheckedChange = { enable ->
             if (enable) request()
             else {
                 cancel()
@@ -173,8 +188,8 @@ internal fun ScreenshotPrivacyPanel() {
             }
         })
     }
-    Text(if (allowed) "Screenshots are allowed, including on credential screens."
-        else "Screenshot protection enabled.")
+    Text(if (allowed) "Screenshots and interface text copying are allowed. Keep sensitive information private."
+        else "Screenshot and interface text-copy protection enabled.")
     if (pending != null) Text("Waiting for biometric authentication.")
     message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 }

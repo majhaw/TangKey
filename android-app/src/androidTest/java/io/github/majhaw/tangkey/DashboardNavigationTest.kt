@@ -379,10 +379,38 @@ class DashboardNavigationTest {
         assertEquals(0, settingsScrollTail(600, 500, 1200))
     }
 
+    @Test fun textCopySharesVolatileScreenshotGrantAndRevocation() {
+        compose.activityRule.scenario.onActivity { activity ->
+            val text = NativePrivacyText(activity).apply { this.text = "Public test message" }
+            val label = android.widget.Button(activity).apply { this.text = "Public test action" }
+            ScreenshotPolicy.disable()
+            ScreenshotPolicy.registerText(text)
+            ScreenshotPolicy.registerControlLabel(label)
+            var publications = 0
+            try {
+                assertFalse(text.isTextSelectable)
+                assertFalse(label.isLongClickable)
+                assertFalse(publishInterfaceText("synthetic") { publications++ })
+                assertEquals(0, publications)
+                assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
+                assertTrue(text.isTextSelectable)
+                assertTrue(label.isLongClickable)
+                assertTrue(publishInterfaceText("synthetic") { publications++ })
+                assertEquals(1, publications)
+                ScreenshotPolicy.disable()
+                assertFalse(text.isTextSelectable)
+                assertFalse(label.isLongClickable)
+                assertFalse(publishInterfaceText("synthetic") { publications++ })
+                assertEquals(1, publications)
+            } finally { ScreenshotPolicy.disable() }
+        }
+        assertRecoveryInactive()
+    }
+
     @Test fun screenshotSessionGateAndActualWindowsAreFailClosedByDefault() {
         compose.onNodeWithText("Settings").performClick()
-        compose.onNodeWithText("Allow screenshots").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Allow screenshots").performScrollTo().assertIsOff()
+        compose.onNodeWithText("Allow screenshots and text copying").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Allow screenshots and text copying").performScrollTo().assertIsOff()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         try {
@@ -401,9 +429,9 @@ class DashboardNavigationTest {
                 assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
                 assertEquals(0, main.window.attributes.flags and flag)
             }
-            compose.onNodeWithContentDescription("Allow screenshots").assertIsOn()
+            compose.onNodeWithContentDescription("Allow screenshots and text copying").assertIsOn()
             compose.activityRule.scenario.recreate()
-            compose.onNodeWithContentDescription("Allow screenshots").performScrollTo().assertIsOn()
+            compose.onNodeWithContentDescription("Allow screenshots and text copying").performScrollTo().assertIsOn()
             for (type in listOf(SecureBackupActivity::class.java, SecureRestoreActivity::class.java, SecureIdentityActivity::class.java)) {
                 val child = instrumentation.startActivitySync(Intent(context, type).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 try {

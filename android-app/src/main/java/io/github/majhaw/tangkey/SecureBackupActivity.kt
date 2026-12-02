@@ -239,16 +239,18 @@ class SecureBackupActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-    private fun line(value: String): TextView = TextView(this).apply {
+    private fun line(value: String): TextView = NativePrivacyText(this).apply {
         text = value
         textSize = 16f
         setPadding(0, dp(6), 0, dp(6))
+        ScreenshotPolicy.registerText(this)
         body.addView(this)
     }
     private fun button(label: String, action: () -> Unit): Button = Button(this).apply {
         text = label
         filterTouchesWhenObscured = true
         setOnClickListener { if (activityResumed) action() }
+        ScreenshotPolicy.registerControlLabel(this)
         body.addView(this)
     }
     private fun clearSecrets() {
@@ -328,12 +330,14 @@ class SecureBackupActivity : Activity() {
             isSaveEnabled = false
             filterTouchesWhenObscured = true
             setOnCheckedChangeListener { _, checked -> replaceArchive = checked }
+            ScreenshotPolicy.registerControlLabel(this)
         })
         body.addView(CheckBox(this).apply {
             text = "Replace existing credential file (file export only)"
             isSaveEnabled = false
             filterTouchesWhenObscured = true
             setOnCheckedChangeListener { _, checked -> replaceCredential = checked }
+            ScreenshotPolicy.registerControlLabel(this)
         })
         button("Export to Clipboard") { selectMethod(BackupExportMethod.CLIPBOARD) }
         button("Export to File") { selectMethod(BackupExportMethod.FILE) }
