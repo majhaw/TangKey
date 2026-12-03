@@ -93,7 +93,7 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     }
 
     SideEffect { onInitialReadComplete(observed != null || !busy) }
-    Box(headingModifier) { PrivacyText("Experimental server settings", style = MaterialTheme.typography.titleLarge) }
+    Box(headingModifier) { PrivacyText("Network settings", style = MaterialTheme.typography.titleLarge) }
     PrivacyText("Preferences only. Saving does not start a server or enable recovery.")
     PrivacyText(when (observed) {
         null -> "Checking settings..."
@@ -174,10 +174,10 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     Button(enabled = !busy && !confirm, onClick = { refresh() }) { PrivacyText("Refresh settings (discard edits)") }
     message?.let { PrivacyText(it) }
     if (confirm) {
-        AlertDialog(onDismissRequest = { confirm = false },
+        PrivacyDialogBoundary { AlertDialog(onDismissRequest = { confirm = false },
             title = { PrivacyText("Save server preferences?") },
             text = { PrivacyText("Network profiles and client IPs are not cryptographic identity. Changing the port can invalidate existing Clevis URLs. Recovery remains disabled.") },
             confirmButton = { TextButton(enabled = mutationAllowed, onClick = { confirm = false; save() }) { PrivacyText("Save") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") } })
+            dismissButton = { TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") } }) }
     }
 }

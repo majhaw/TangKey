@@ -36,9 +36,9 @@ internal fun LicensePanel() {
         }
     }
     selected?.let {
-        AlertDialog(onDismissRequest = { selected = null },
+        PrivacyDialogBoundary { AlertDialog(onDismissRequest = { selected = null },
             title = { PrivacyText(documents.first { doc -> doc.second == it }.first) },
             text = { Column(Modifier.verticalScroll(rememberScrollState())) { PrivacyText(content) } },
-            confirmButton = { TextButton(onClick = { selected = null }) { PrivacyText("Close") } })
+            confirmButton = { TextButton(onClick = { selected = null }) { PrivacyText("Close") } }) }
     }
 }

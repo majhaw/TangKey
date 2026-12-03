@@ -10,6 +10,7 @@ import androidx.activity.compose.LocalActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -27,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -101,6 +103,8 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     var destination by rememberSaveable { mutableStateOf(Destination.HOME.name) }
     var returnToGuide by rememberSaveable { mutableStateOf(false) }
     var guideOpen by remember { mutableStateOf(false) }
+    var guideReturnOffset by rememberSaveable { mutableStateOf<Int?>(null) }
+    val guideScroll = rememberScrollState()
     var keyMenuOpen by rememberSaveable { mutableStateOf(false) }
     var backupOnly by rememberSaveable { mutableStateOf(true) }
     var menuChildInFlight by rememberSaveable { mutableStateOf(false) }
@@ -193,12 +197,23 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     fun showSettings(anchor: SettingsAnchor, fromGuide: Boolean = false) {
         if (anchor == SettingsAnchor.IDENTITY) advancedOpen = true
+        if (fromGuide) guideReturnOffset = guideScroll.value
         guideOpen = false
         returnToGuide = fromGuide
         if (selected != Destination.SETTINGS) resetSettingsGeometry()
         pendingOffset = 0
         pendingAnchor = anchor.name
         destination = Destination.SETTINGS.name
+    }
+    fun openGuideBackup() {
+        guideReturnOffset = guideScroll.value
+        guideOpen = false
+        returnToGuide = true
+        pendingAnchor = null
+        menuOriginAnchor = null
+        menuOriginOffset = null
+        backupOnly = true
+        keyMenuOpen = true
     }
     LaunchedEffect(settingsScroll) {
         settingsScroll.interactionSource.interactions.collect {
@@ -265,6 +280,10 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
     }
     fun closeKeyMenu() {
         if (menuChildInFlight) return
+        if (returnToGuide && selected == Destination.HOME) {
+            reopenGuide()
+            return
+        }
         // Restore the exact previous screen position of the opening control,
         // even if refreshed content above it changed height while the menu was open.
         val offset = menuOriginOffset
@@ -324,6 +343,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                     NavigationBarItem(selected = selected == tab, onClick = {
                         returnToGuide = false
                         guideOpen = false
+                        guideReturnOffset = null
                         pendingAnchor = null
                         if (selected != tab) resetSettingsGeometry()
                         destination = tab.name
@@ -333,6 +353,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             }
         }
     ) { padding ->
+        PrivacySelectionScope {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { TabIcon(Destination.HOME) }
@@ -353,10 +374,15 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             settingsViewportHeight = it.height
                         }
                     else Modifier)
-                Box(viewportModifier) {
+                // Measure the loaded screen and restore its scroll before showing it.
+                // Keep layout and anchor callbacks active, but never paint an intermediate position.
+                Box(viewportModifier.then(if (selected == Destination.SETTINGS)
+                    Modifier.drawWithContent { if (pendingAnchor == null) drawContent() }
+                    else Modifier)) {
                 val bottomPadding = if (selected == Destination.SETTINGS)
                     with(density) { (settingsBottomPadding + settingsTail).toDp() } else 20.dp
-                Box(Modifier.fillMaxSize().verticalScroll(scroll).padding(bottom = bottomPadding)) {
+                Box(Modifier.fillMaxSize().then(if (selected == Destination.SETTINGS && pendingAnchor != null)
+                    Modifier.testTag("settings-restoring") else Modifier).verticalScroll(scroll).padding(bottom = bottomPadding)) {
                 Column(Modifier.fillMaxWidth().then(if (selected == Destination.SETTINGS)
                     Modifier.onGloballyPositioned { coordinates ->
                         // An inner unpadded content node measures the actual
@@ -371,7 +397,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 PrivacyText("Recovery overview", style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f))
-                                TextButton(onClick = { guideOpen = true }) { PrivacyText("Setup guide") }
+                                TextButton(onClick = { guideReturnOffset = 0; guideOpen = true }) { PrivacyText("Setup guide") }
                             }
                             if (startup == IdentityStartup.FRESH || initializing || initializationMessage != null ||
                                 startup == IdentityStartup.DELETED || startup == IdentityStartup.UNAVAILABLE) {
@@ -465,16 +491,20 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 }
             }
         }
+        }
     }
     if (guideOpen && selected == Destination.HOME) {
         SetupGuide(
-            dismiss = { guideOpen = false },
+            dismiss = { guideOpen = false; guideReturnOffset = null },
+            scroll = guideScroll,
+            restoreOffset = guideReturnOffset,
+            onRestored = { guideReturnOffset = null },
             openKeys = { showSettings(SettingsAnchor.IDENTITY, true) },
             startup = startup,
             continueSetup = { guideOpen = false; continueSetup() },
             openSettings = { showSettings(SettingsAnchor.NETWORK, true) },
             openPermissions = { showSettings(SettingsAnchor.PERMISSIONS, true) },
-            openBackup = { showSettings(SettingsAnchor.BACKUP, true) }
+            openBackup = { openGuideBackup() }
         )
     }
 }
@@ -498,6 +528,7 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
                                      backupOnly: Boolean, generations: Int? = null, childInFlight: Boolean = false,
                                      stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        PrivacySelectionScope {
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -518,13 +549,15 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
             }
             OutlinedButton(enabled = !childInFlight, onClick = close, modifier = Modifier.fillMaxWidth()) { PrivacyText("Close") }
         }
+        }
     }
 }
 
 /** Guided setup. No setup action can create a Recovery grant or start a listener. */
 @Composable
 private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: () -> Unit, openPermissions: () -> Unit, openBackup: () -> Unit,
-                       startup: IdentityStartup?, continueSetup: () -> Unit) {
+                       startup: IdentityStartup?, continueSetup: () -> Unit,
+                       scroll: ScrollState, restoreOffset: Int?, onRestored: () -> Unit) {
     val app = LocalContext.current.applicationContext
     val activity = LocalActivity.current as? ComponentActivity
     var resumed by remember(activity) {
@@ -560,11 +593,25 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
             permissions = snapshot.third
         }
     }
+    // Keep the offset outside the conditional dialog. Its initial placeholder
+    // content may be shorter, so restore only after the actual snapshot is measured.
+    val snapshotReady = identity != null && settings != null && permissions != null
+    LaunchedEffect(resumed, restoreOffset, snapshotReady, scroll.maxValue) {
+        val offset = restoreOffset ?: return@LaunchedEffect
+        if (!resumed || !snapshotReady || scroll.maxValue == Int.MAX_VALUE) return@LaunchedEffect
+        withFrameNanos { }
+        scroll.scrollTo(offset.coerceIn(0, scroll.maxValue))
+        withFrameNanos { }
+        onRestored()
+    }
     if (resumed) AlertDialog(
         onDismissRequest = dismiss,
         title = { PrivacyText("Set up TangKey") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()),
+            PrivacySelectionScope {
+            Column(Modifier.drawWithContent { if (restoreOffset == null) drawContent() }
+                .then(if (restoreOffset != null) Modifier.testTag("guide-restoring") else Modifier)
+                .verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 PrivacyText("Setup does not start or authorize recovery. Use Home to explicitly control the service.")
                 PrivacyText("1. Cryptographic identity", style = MaterialTheme.typography.titleMedium)
@@ -604,11 +651,12 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                     SettingsState.Unavailable -> "Settings unavailable. Review without replacing identity."
                     null -> "Checking settings…"
                 })
-                OutlinedButton(onClick = openSettings) { PrivacyText("Configure network") }
+                OutlinedButton(onClick = openSettings) { PrivacyText("Network settings") }
                 HorizontalDivider()
                 PrivacyText("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
                 PrivacyText("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
                 TextButton(onClick = { refresh++ }) { PrivacyText("Refresh setup status") }
+            }
             }
         },
         confirmButton = { TextButton(onClick = dismiss) { PrivacyText("Close") } }

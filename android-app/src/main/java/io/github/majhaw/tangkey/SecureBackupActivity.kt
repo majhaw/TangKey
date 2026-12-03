@@ -13,7 +13,6 @@ import android.view.View
 import android.view.WindowManager
 import android.view.contentcapture.ContentCaptureManager
 import android.widget.Button
-import android.widget.CheckBox
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -70,19 +69,14 @@ internal class ExportScreenGate {
 
 internal enum class BackupExportMethod { CLIPBOARD, FILE }
 
-internal fun exportDocumentIntent(archive: Boolean, replace: Boolean): Intent =
-    Intent(if (replace) Intent.ACTION_OPEN_DOCUMENT else Intent.ACTION_CREATE_DOCUMENT).apply {
+/** Preserve the RC3 system picker contract, including provider-native naming and replacement. */
+internal fun exportDocumentIntent(archive: Boolean): Intent =
+    Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
         type = if (archive) "application/octet-stream" else "text/plain"
-        if (!replace) putExtra(Intent.EXTRA_TITLE,
+        putExtra(Intent.EXTRA_TITLE,
             if (archive) "TangKey-identity.tkb" else "TangKey-recovery-credential.txt")
     }
-
-internal fun hasReplacementGrant(flags: Int): Boolean {
-    val required = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-    return flags and required == required
-}
 
 internal sealed interface ExportDestinations {
     data class NeedCredential(val archive: Uri) : ExportDestinations
@@ -110,7 +104,7 @@ internal fun resolveExportDestinations(method: BackupExportMethod?, archive: Uri
     return ExportDestinations.Ready(archive, credential)
 }
 
-/** Local export. Confirm the snapshot and transfer method before final document selection;
+/** Local export. RC3 archive picker precedes the credential transfer choice;
  * no secret crosses a picker and no export data is written before all destinations are selected.
  */
 class SecureBackupActivity : Activity() {
@@ -125,15 +119,12 @@ class SecureBackupActivity : Activity() {
     private var archiveDestination: Uri? = null
     private var exportMethod: BackupExportMethod? = null
     private var clipboardToken: Long? = null
-    private var replaceArchive = false
-    private var replaceCredential = false
     private var writeInFlight = false
     private var interruptedExport = false
     private var completion: String? = null
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
     private var pickerReturned = false
-    private var pickerError: String? = null
     private val workflow by lazy { BackupWorkflow.forContext(applicationContext) }
     private val expiry = object : Runnable {
         override fun run() {
@@ -179,6 +170,7 @@ class SecureBackupActivity : Activity() {
             if (activityResumed) abort("Obscured touch rejected. Export cancelled.")
             return true
         }
+        ScreenshotPolicy.dismissNativeSelectionOutside(this, event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -220,8 +212,6 @@ class SecureBackupActivity : Activity() {
             selected = null
             archiveDestination = null
             exportMethod = null
-            replaceArchive = false
-            replaceCredential = false
         }
         body.removeAllViews()
         super.onPause()
@@ -239,13 +229,9 @@ class SecureBackupActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-    private fun line(value: String): TextView = NativePrivacyText(this).apply {
-        text = value
-        textSize = 16f
-        setPadding(0, dp(6), 0, dp(6))
-        ScreenshotPolicy.registerText(this)
-        body.addView(this)
-    }
+    private fun line(value: String, standalone: Boolean = false): TextView =
+        appendNativePrivacyLine(body, value, dp(6), standalone)
+
     private fun button(label: String, action: () -> Unit): Button = Button(this).apply {
         text = label
         filterTouchesWhenObscured = true
@@ -263,13 +249,10 @@ class SecureBackupActivity : Activity() {
         pickerPending = false
         pickerRequest = 0
         pickerReturned = false
-        pickerError = null
         selected = null
         expected = null
         archiveDestination = null
         exportMethod = null
-        replaceArchive = false
-        replaceCredential = false
         interruptedExport = false
         writeInFlight = false
         completion = null
@@ -307,9 +290,10 @@ class SecureBackupActivity : Activity() {
                             line(generationLabel(index))
                             line("Signing: ${identity.signingKid}\nExchange: ${identity.exchangeKid}")
                         }
-                        button("Confirm identity") {
+                        line("Next, choose where to save the encrypted identity archive. The Android file picker handles file names and replacement.")
+                        button("Confirm identity and choose archive") {
                             expected = state
-                            showExportMethod()
+                            chooseDocument(PICK_ARCHIVE)
                         }
                         button("Cancel") { abort("Cancelled.") }
                     }
@@ -317,37 +301,31 @@ class SecureBackupActivity : Activity() {
             }
         }
     }
-    private fun showExportMethod() {
+    private fun showExportMethod(message: String? = null) {
         body.removeAllViews()
         line("Recovery credential")
-        line("Choose how to export the credential before selecting the final archive destination. Keep the two items separately. Together they can clone your identity.")
-        line("Clipboard contents may be temporary. File export requires two different documents. Android may create empty documents during selection; no export data is written until all required destinations are chosen.")
-        line("New documents are recommended. Replacing an existing document destroys its previous contents. Never replace your only usable backup or credential.")
-        replaceArchive = false
-        replaceCredential = false
-        body.addView(CheckBox(this).apply {
-            text = "Replace existing archive"
-            isSaveEnabled = false
-            filterTouchesWhenObscured = true
-            setOnCheckedChangeListener { _, checked -> replaceArchive = checked }
-            ScreenshotPolicy.registerControlLabel(this)
-        })
-        body.addView(CheckBox(this).apply {
-            text = "Replace existing credential file (file export only)"
-            isSaveEnabled = false
-            filterTouchesWhenObscured = true
-            setOnCheckedChangeListener { _, checked -> replaceCredential = checked }
-            ScreenshotPolicy.registerControlLabel(this)
-        })
+        line("Choose how to export the recovery credential. Keep it separately from the encrypted archive. An archive and its credential together can clone your identity.")
+        line("Export to Clipboard saves the selected archive and copies the recovery credential automatically. Clipboard contents may be temporary.")
+        line("Export to File opens the Android file picker to select a separate recovery credential file.")
+        line("Never replace your only usable backup or credential.")
+        message?.let { line(it) }
         button("Export to Clipboard") { selectMethod(BackupExportMethod.CLIPBOARD) }
         button("Export to File") { selectMethod(BackupExportMethod.FILE) }
-        button("Cancel export") { abort("Cancelled. No export data was written.") }
+        button("Cancel export") { abort("Cancelled. No export data was written. An empty archive document may remain.") }
     }
 
     private fun selectMethod(method: BackupExportMethod) {
-        if (expected == null || pickerPending) return
-        exportMethod = method
-        chooseDocument(PICK_ARCHIVE)
+        val snapshot = expected
+        if (snapshot == null || pickerPending) return
+        val destinations = resolveExportDestinations(method, archiveDestination)
+        when (destinations) {
+            is ExportDestinations.NeedCredential -> {
+                exportMethod = method
+                chooseDocument(PICK_CREDENTIAL)
+            }
+            is ExportDestinations.Ready -> beginWrite(destinations.archive, snapshot, destinations.credential)
+            is ExportDestinations.Rejected -> abort(destinations.message)
+        }
     }
 
     private fun chooseDocument(request: Int) {
@@ -355,17 +333,18 @@ class SecureBackupActivity : Activity() {
         pickerRequest = request
         body.removeAllViews()
         val archive = request == PICK_ARCHIVE
-        val replace = if (archive) replaceArchive else replaceCredential
-        line(if (archive) {
-            if (replace) "Choose the existing encrypted archive to replace."
-            else "Choose the final encrypted archive document."
-        } else {
-            if (replace) "Choose the existing recovery credential file to replace."
-            else "Choose a separate recovery credential document."
-        })
+        line(if (archive) "Choose the encrypted archive document." else "Choose a separate recovery credential document.")
         try {
-            startActivityForResult(exportDocumentIntent(archive, replace), request)
-        } catch (_: Exception) { abort("Document picker unavailable. No export data was written. Empty documents may remain.") }
+            startActivityForResult(exportDocumentIntent(archive), request)
+        } catch (_: Exception) {
+            if (archive) abort("Document picker unavailable. No export data was written.")
+            else {
+                pickerPending = false
+                pickerRequest = 0
+                exportMethod = null
+                showExportMethod("Credential document picker unavailable.")
+            }
+        }
     }
 
     @Deprecated("Uses the platform document picker without persisting URI grants")
@@ -375,23 +354,11 @@ class SecureBackupActivity : Activity() {
         pickerPending = false
         pickerReturned = true
         selected = if (resultCode == RESULT_OK) data?.data else null
-        val replace = if (requestCode == PICK_ARCHIVE) replaceArchive else replaceCredential
-        if (selected != null && replace && !hasReplacementGrant(data?.flags ?: 0)) {
-            // Defer the error until foreground resume; no provider write.
-            pickerError = "Selected replacement document is not writable. No export data was written."
-            selected = null
-        }
         if (activityResumed) consumePicker()
     }
 
     private fun consumePicker() {
         pickerReturned = false
-        val error = pickerError
-        pickerError = null
-        if (error != null) {
-            abort(error)
-            return
-        }
         val request = pickerRequest
         pickerRequest = 0
         val uri = selected
@@ -401,18 +368,25 @@ class SecureBackupActivity : Activity() {
             abort("Export selection expired. No export data was written.")
             return
         }
-        val destinations = when (request) {
-            PICK_ARCHIVE -> resolveExportDestinations(exportMethod, uri)
-            PICK_CREDENTIAL -> resolveExportDestinations(exportMethod, archiveDestination, uri, true)
-            else -> ExportDestinations.Rejected("Unknown document selection. No export data was written.")
-        }
-        when (destinations) {
-            is ExportDestinations.NeedCredential -> {
-                archiveDestination = destinations.archive
-                chooseDocument(PICK_CREDENTIAL)
+        when (request) {
+            PICK_ARCHIVE -> {
+                if (uri?.scheme != "content" || uri.authority.isNullOrBlank()) {
+                    abort("Archive selection cancelled or invalid. No export data was written.")
+                    return
+                }
+                archiveDestination = uri
+                showExportMethod()
             }
-            is ExportDestinations.Ready -> beginWrite(destinations.archive, snapshot, destinations.credential)
-            is ExportDestinations.Rejected -> abort(destinations.message)
+            PICK_CREDENTIAL -> {
+                val destinations = resolveExportDestinations(exportMethod, archiveDestination, uri, true)
+                exportMethod = null
+                when (destinations) {
+                    is ExportDestinations.Ready -> beginWrite(destinations.archive, snapshot, destinations.credential)
+                    is ExportDestinations.Rejected -> showExportMethod(destinations.message)
+                    is ExportDestinations.NeedCredential -> abort("Unexpected document selection. No export data was written.")
+                }
+            }
+            else -> abort("Unknown document selection. No export data was written.")
         }
     }
 
@@ -433,8 +407,6 @@ class SecureBackupActivity : Activity() {
         expected = null
         archiveDestination = null
         exportMethod = null
-        replaceArchive = false
-        replaceCredential = false
         selected = null
         val token = gate.restart()
         writeInFlight = true

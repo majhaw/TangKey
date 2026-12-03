@@ -75,13 +75,11 @@ internal fun AboutPanel() {
     var message by remember { mutableStateOf<String?>(null) }
     PrivacyText("About TangKey", style = MaterialTheme.typography.titleLarge)
     PrivacyText(report ?: "Loading build information…")
-    val copyAllowed by ScreenshotPolicy.allowed.collectAsState()
-    OutlinedButton(enabled = report != null && copyAllowed, onClick = {
+    OutlinedButton(enabled = report != null, onClick = {
         val content = report ?: return@OutlinedButton
-        message = if (copyInterfaceText(context, content, "TangKey build information"))
+        message = if (copyExplicitReport(context, content, "TangKey build information"))
             "Build information copied." else "Build information could not be copied."
     }) { PrivacyText("Copy build information") }
-    if (!copyAllowed) PrivacyText("Enable screenshots and text copying in Settings to copy build information.")
     PrivacyText("Checkout commit identifies the build checkout, which may be a synthetic PR merge. Source tree identifies its tracked contents. This is not a signature or production qualification.")
     message?.let { PrivacyText(it) }
 }

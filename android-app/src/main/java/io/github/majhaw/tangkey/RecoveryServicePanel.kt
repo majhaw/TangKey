@@ -625,9 +625,10 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
         PrivacyText("Use disposable data and a separately verified fallback. No real disk use.")
     }
     vpnReview?.let { approved ->
-        AlertDialog(onDismissRequest = { cancelBiometric() },
+        PrivacyDialogBoundary { AlertDialog(onDismissRequest = { cancelBiometric() },
             title = { PrivacyText("Confirm current VPN session") },
             text = {
+                PrivacySelectionScope {
                 Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState())) {
                     PrivacyText("Confirm that this is the VPN you intend to trust. Android does not disclose its remote peer identity to TangKey.")
                     PrivacyText("Tunnel: ${approved.review.evidence.endpoint.interfaceName}")
@@ -642,16 +643,17 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
                     PrivacyText("Observed bandwidth or signal changes may be tolerated while the selected VPN remains eligible. Other observed security changes revoke authorization. Android cannot disclose every internal VPN property.")
                     PrivacyText("Tang does not authenticate individual clients. Use disposable test data and a verified fallback.")
                 }
+                }
             },
             confirmButton = { TextButton(enabled = resumed && idleService() && preparingVpnMonitor === approved.monitor,
                 onClick = { approveVpn(approved) }) { PrivacyText("Enable VPN test recovery") } },
-            dismissButton = { TextButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel") } })
+            dismissButton = { TextButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel") } }) }
     }
     confirm?.let { action ->
         val approved = review
         val automatic = action == TangRecoveryService.AUTOMATIC
         val millis = if (automatic) duration ?: return@let else approved?.duration ?: return@let
-        AlertDialog(onDismissRequest = { cancelBiometric() },
+        PrivacyDialogBoundary { AlertDialog(onDismissRequest = { cancelBiometric() },
             title = { PrivacyText("Enable test recovery?") },
             text = { PrivacyText(if (automatic)
                 "Allow recovery on trusted Wi-Fi until stopped, including while locked if Android permits it. Tang does not authenticate individual clients."
@@ -664,7 +666,7 @@ internal fun RecoveryServicePanel(identityRevision: Int, identityReady: Boolean)
                         startService(action, millis, discover)
                     } else if (approved != null) approveTemporary(approved)
                 }) { PrivacyText("Enable test recovery") } },
-            dismissButton = { TextButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel") } })
+            dismissButton = { TextButton(onClick = { cancelBiometric() }) { PrivacyText("Cancel") } }) }
     }
     message?.let { PrivacyText(it) }
 }

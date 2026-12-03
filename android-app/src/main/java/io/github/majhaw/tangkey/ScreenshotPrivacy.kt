@@ -7,6 +7,7 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.view.WindowManager
+import android.view.MotionEvent
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.LocalActivity
@@ -70,6 +71,11 @@ internal object ScreenshotPolicy {
     fun registerText(view: NativePrivacyText) {
         textViews[view] = Unit
         view.applyPrivacy(state.value)
+    }
+
+    fun dismissNativeSelectionOutside(activity: Activity, event: MotionEvent) {
+        if (event.actionMasked != MotionEvent.ACTION_DOWN) return
+        textViews.keys.toList().filter { it.context === activity }.forEach { it.dismissSelectionOutside(event) }
     }
 
     fun registerControlLabel(view: TextView) {
