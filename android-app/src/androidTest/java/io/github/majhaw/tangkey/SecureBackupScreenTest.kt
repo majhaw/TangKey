@@ -6,9 +6,7 @@ import io.github.majhaw.tangkey.security.BackupExportSession
 import io.github.majhaw.tangkey.security.IdentityBackup
 import org.junit.Assert.*
 import org.junit.Test
-import android.os.ParcelFileDescriptor
 import androidx.test.platform.app.InstrumentationRegistry
-import java.io.File
 
 class SecureBackupScreenTest {
     @Test fun secureContentPaddingUsesMaximumRatherThanAddingInsets() {
@@ -343,97 +341,40 @@ class SecureBackupScreenTest {
         assertNotNull(deletionSelectionReason(state, null, null))
     }
 
-    @Test fun aliasedRegularDescriptorsNeverTruncateExistingArchive() {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext
-        val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "rc6-alias").toFile()
-        val payload = IdentityMaterial.generate()
-        try {
-            val archive = File(directory, "archive.txt").apply { writeText("existing archive sentinel") }
-            val alias = File(directory, "credential.txt")
-            android.system.Os.link(archive.absolutePath, alias.absolutePath)
-            val before = archive.readBytes()
-            IdentityBackup.seal(payload).use { backup ->
-                for (other in listOf(archive, alias)) {
-                    ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_WRITE).use { a ->
-                        ParcelFileDescriptor.open(other, ParcelFileDescriptor.MODE_READ_WRITE).use { c ->
-                            val files = SeparateExportFiles(a, c)
-                            assertFalse(files.distinct())
-                            assertFalse(files.writeArchive(backup.envelope) { true })
-                            assertNull(files.writeCredential(CharArray(64) { 'a' }, backup.envelope,
-                                { error("must not read") }, { error("must not read") }) { true })
-                        }
-                    }
-                    assertArrayEquals(before, archive.readBytes())
-                    assertArrayEquals(before, alias.readBytes())
-                }
-            }
-        } finally { payload.fill(0); directory.deleteRecursively() }
+    @Test fun exportExtensionsRequireActualTerminalSuffix() {
+        for (valid in listOf("toto.tkb", "backup.TKB", "name.txt.tkb"))
+            assertTrue(CredentialTransfer.hasExportExtension(valid, ".tkb"))
+        for (bad in listOf(null, "", ".tkb", " .tkb", "toto.txt", "toto.tkb.txt", "toto.tkb ", "toto"))
+            assertFalse(CredentialTransfer.hasExportExtension(bad, ".tkb"))
+        for (valid in listOf("toto.txt", "credential.TXT", "name.tkb.txt"))
+            assertTrue(CredentialTransfer.hasExportExtension(valid, ".txt"))
+        for (bad in listOf(null, "", ".txt", "toto.tkb", "toto.txt.tkb", "toto.txt "))
+            assertFalse(CredentialTransfer.hasExportExtension(bad, ".txt"))
     }
 
-    @Test fun fileExportRejectsPipeAndReadOnlyDestinationBeforeWrite() {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext
-        val file = File.createTempFile("rc6-regular", ".txt", app.cacheDir).apply { writeText("untouched") }
-        val other = File.createTempFile("rc6-readonly", ".txt", app.cacheDir)
-        try {
-            val pipe = ParcelFileDescriptor.createPipe()
-            pipe[0].use { input ->
-                pipe[1].use {
-                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { regular ->
-                        assertFalse(SeparateExportFiles(regular, input).distinct())
-                        ParcelFileDescriptor.open(other, ParcelFileDescriptor.MODE_READ_ONLY).use { readonly ->
-                            assertFalse(SeparateExportFiles(regular, readonly).distinct())
-                        }
-                    }
-                }
-            }
-            assertEquals("untouched", file.readText())
-            assertEquals(0L, other.length())
-        } finally { file.delete(); other.delete() }
+    @Test fun exportDestinationsRejectWrongOrUnavailableNamesBeforeWriting() {
+        val archive = android.net.Uri.parse("content://test/document/archive")
+        val credential = android.net.Uri.parse("content://test/document/credential")
+        fun error(a: String?, c: String?, file: Boolean = true) =
+            exportDestinationError(archive, if (file) credential else null) { if (it == archive) a else c }
+        assertNull(error("toto.tkb", "toto.txt"))
+        assertNull(error("toto.TKB", "toto.TXT"))
+        assertNull(error("toto.tkb", null, false))
+        assertTrue(requireNotNull(error("toto.txt", "toto.txt")).contains(".tkb"))
+        assertTrue(requireNotNull(error("toto.tkb", "toto.tkb")).contains(".txt"))
+        assertTrue(requireNotNull(error(null, "toto.txt")).contains(".tkb"))
+        assertTrue(requireNotNull(error("toto.tkb", null)).contains(".txt"))
+        assertTrue(requireNotNull(error("toto.txt", null, false)).contains(".tkb"))
     }
 
-    @Test fun differentInodesWithSameNameAndUriAliasCheckPreserveArchive() {
-        val app = InstrumentationRegistry.getInstrumentation().targetContext
-        val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "rc6-separate").toFile()
-        val payload = IdentityMaterial.generate()
-        try {
-            val archive = File(File(directory, "a").apply { mkdir() }, "toto.txt")
-            val credential = File(File(directory, "b").apply { mkdir() }, "toto.txt")
-            archive.writeText("old archive")
-            credential.writeText("old credential")
-            IdentityBackup.seal(payload).use { backup ->
-                val chars = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
-                try {
-                    ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_WRITE).use { a ->
-                        ParcelFileDescriptor.open(credential, ParcelFileDescriptor.MODE_READ_WRITE).use { c ->
-                            val files = SeparateExportFiles(a, c)
-                            assertTrue(files.distinct())
-                            assertFalse(files.writeArchive(backup.envelope) { false })
-                            assertEquals("old archive", archive.readText())
-                            assertTrue(files.writeArchive(backup.envelope) { true })
-                            // Simulate a provider returning different descriptors but
-                            // resolving the credential URI to the newly written archive.
-                            assertThrows(ExportFileCollisionException::class.java) {
-                                files.writeCredential(chars, backup.envelope, archive::readBytes, archive::inputStream) { true }
-                            }
-                            assertEquals("old credential", credential.readText())
-                            assertArrayEquals(backup.envelope, archive.readBytes())
-                            assertThrows(java.io.IOException::class.java) {
-                                files.writeCredential(chars, backup.envelope, archive::readBytes,
-                                    { throw java.io.IOException() }) { true }
-                            }
-                            assertEquals("old credential", credential.readText())
-                            val checked = requireNotNull(files.writeCredential(chars, backup.envelope,
-                                archive::readBytes, credential::inputStream) { true })
-                            try { assertArrayEquals(chars, checked) }
-                            finally { checked.fill('\u0000') }
-                        }
-                    }
-                    assertArrayEquals(backup.envelope, archive.readBytes())
-                    val actual = CredentialTransfer.read { credential.inputStream() }
-                    try { assertArrayEquals(chars, actual) } finally { actual.fill('\u0000') }
-                } finally { chars.fill('\u0000') }
-            }
-        } finally { payload.fill(0); directory.deleteRecursively() }
+    @Test fun correctExtensionCannotOverrideIdenticalDocumentRejection() {
+        val archive = android.net.Uri.parse("content://test/document/archive")
+        val alias = android.net.Uri.parse("content://test/document/%61rchive")
+        assertTrue(requireNotNull(exportDestinationError(archive, archive) { error("must reject before query") }).contains("must be different"))
+        assertTrue(requireNotNull(exportDestinationError(archive, alias) { error("must reject before query") }).contains("must be different"))
+        val other = android.net.Uri.parse("content://test/document/credential")
+        // Suggested URI path is irrelevant; the query result is authoritative.
+        assertNull(exportDestinationError(archive, other) { if (it == archive) "toto.tkb" else "toto.txt" })
     }
 
     @Test fun recoveryCredentialDisplayOwnsAndWipesMutableCharacters() {

@@ -107,6 +107,20 @@ internal fun resolveExportDestinations(method: BackupExportMethod?, archive: Uri
     return ExportDestinations.Ready(archive, credential)
 }
 
+/** Validate the provider-returned names, never the suggested name or URI path.
+ * Only export is restricted; older backup names remain importable/verifiable.
+ * Names are not proof of distinct physical backing storage.
+ */
+internal fun exportDestinationError(archive: Uri, credential: Uri?, name: (Uri) -> String?): String? {
+    if (credential != null && !CredentialTransfer.distinctDocuments(archive, credential))
+        return "The recovery credential file must be different from the encrypted archive. No export data was written."
+    if (!CredentialTransfer.hasExportExtension(name(archive), ".tkb"))
+        return "The encrypted archive file name must end in .tkb. No export data was written."
+    if (credential != null && !CredentialTransfer.hasExportExtension(name(credential), ".txt"))
+        return "The recovery credential file name must end in .txt. No export data was written."
+    return null
+}
+
 /** Local export. RC3 archive picker precedes the credential transfer choice;
  * no secret crosses a picker and no export data is written before all destinations are selected.
  */
@@ -301,7 +315,7 @@ class SecureBackupActivity : Activity() {
                             line(generationLabel(index))
                             line("Signing: ${identity.signingKid}\nExchange: ${identity.exchangeKid}")
                         }
-                        line("Next, choose where to save the encrypted identity archive. The Android file picker handles file names and replacement.")
+                        line("Next, choose where to save the encrypted identity archive. The file name must end in .tkb. The Android file picker handles file names and replacement.")
                         button("Confirm identity and choose archive") {
                             expected = state
                             chooseDocument(PICK_ARCHIVE)
@@ -317,7 +331,7 @@ class SecureBackupActivity : Activity() {
         line("Recovery credential")
         line("Choose how to export the recovery credential. Keep it separately from the encrypted archive. An archive and its credential together can clone your identity.")
         line("Export to Clipboard saves the selected archive and copies the recovery credential automatically. Clipboard contents may be temporary.")
-        line("Export to File opens the Android file picker to select a separate recovery credential file.")
+        line("Export to File opens the Android file picker to select a separate recovery credential file. The file name must end in .txt.")
         line("Never replace your only usable backup or credential.")
         message?.let { line(it) }
         button("Export to Clipboard") { selectMethod(BackupExportMethod.CLIPBOARD) }
@@ -344,7 +358,7 @@ class SecureBackupActivity : Activity() {
         pickerRequest = request
         body.removeAllViews()
         val archive = request == PICK_ARCHIVE
-        line(if (archive) "Choose the encrypted archive document." else "Choose a separate recovery credential document.")
+        line(if (archive) "Choose the encrypted archive document (.tkb)." else "Choose a separate recovery credential document (.txt).")
         try {
             startActivityForResult(exportDocumentIntent(archive), request)
         } catch (_: Exception) {
@@ -425,10 +439,12 @@ class SecureBackupActivity : Activity() {
         line("Writing and verifying export. Keep TangKey open until completion.")
         executor.execute {
             if (!gate.isCurrent(token)) return@execute
-            if (credentialFile != null) {
-                exportSeparateFiles(uri, credentialFile, snapshot, token)
+            val error = exportDestinationError(uri, credentialFile) { CredentialTransfer.documentName(contentResolver, it) }
+            if (error != null) {
+                handler.post { if (activityResumed && gate.isCurrent(token)) abort(error) }
                 return@execute
             }
+            if (!gate.isCurrent(token)) return@execute
             val session = workflow.beginExport(true, snapshot)
             var digest: ByteArray? = null
             val verified = if (session != null && gate.attach(token, session)) {
@@ -440,7 +456,51 @@ class SecureBackupActivity : Activity() {
                     EncryptedArchiveIo.writeDocument(contentResolver, uri, it)
                 }
             } else false
-            if (verified && session != null) {
+            if (verified && session != null && credentialFile != null) {
+                var credential: CharArray? = null
+                var readback: CharArray? = null
+                val success = try {
+                    if (!gate.isCurrent(token)) false
+                    else {
+                        credential = session.credentialForDisplay()
+                        val chars = credential
+                        if (chars == null || !gate.isCurrent(token) ||
+                            session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
+                        else {
+                            // Recheck the returned names before opening the credential output.
+                            if (exportDestinationError(uri, credentialFile) { CredentialTransfer.documentName(contentResolver, it) } == null &&
+                                gate.isCurrent(token))
+                                readback = CredentialTransfer.writeDocument(contentResolver, credentialFile, chars)
+                            val checked = readback
+                            if (checked == null || !gate.isCurrent(token) ||
+                                session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
+                            else {
+                                val archive = EncryptedArchiveIo.readDocument(contentResolver, uri)
+                                if (!java.security.MessageDigest.isEqual(requireNotNull(digest),
+                                        java.security.MessageDigest.getInstance("SHA-256").digest(archive))) false
+                                else {
+                                    // Authenticate the actual read-back archive using the actual
+                                    // read-back credential and compare every exported generation.
+                                    verifyCurrentArchive(archive, checked.copyOf()) { snapshot }
+                                    gate.isCurrent(token) && session.confirmCredential(checked)
+                                }
+                            }
+                        }
+                    }
+                } catch (_: Exception) { false }
+                catch (_: LinkageError) { false }
+                finally {
+                    credential?.fill('\u0000')
+                    readback?.fill('\u0000')
+                    session.close()
+                }
+                handler.post {
+                    if (activityResumed && gate.isCurrent(token)) {
+                        if (success) showCompletion("Encrypted archive and recovery credential file saved, read back and authenticated. Keep the two files separately. Independent recovery has NOT been verified.")
+                        else abort("Credential file export or readback authentication failed. One or both documents may remain; do not rely on this export.")
+                    }
+                }
+            } else if (verified && session != null) {
                 var chars: CharArray? = null
                 var queued = false
                 try {
@@ -473,86 +533,6 @@ class SecureBackupActivity : Activity() {
             } else handler.post {
                 if (activityResumed && gate.isCurrent(token))
                     abort("Export failed. The identity was not changed; an incomplete encrypted document may remain.")
-            }
-        }
-    }
-
-    /** File export uses both held, non-truncating descriptors. Never open a
-     * credential output through a newly resolved URI after validation.
-     */
-    private fun exportSeparateFiles(uri: Uri, credentialFile: Uri, snapshot: IdentityState.Ready, token: Long) {
-        var session: BackupExportSession? = null
-        var envelope: ByteArray? = null
-        var chars: CharArray? = null
-        var checked: CharArray? = null
-        var actual: CharArray? = null
-        var failure = "The selected files must be different and writable. Their separation could not be verified. No export data was written by TangKey."
-        fun current() = gate.isCurrent(token)
-        val success = try {
-            val written = requireNotNull(contentResolver.openFileDescriptor(uri, "rw")).use { archiveFd ->
-                requireNotNull(contentResolver.openFileDescriptor(credentialFile, "rw")).use { credentialFd ->
-                    val files = SeparateExportFiles(archiveFd, credentialFd)
-                    if (!files.distinct() || !current()) false
-                    else {
-                        val active = workflow.beginExport(true, snapshot)
-                        session = active
-                        if (active == null || !gate.attach(token, active)) false
-                        else {
-                            handler.post { if (activityResumed && current()) handler.post(expiry) }
-                            failure = "Archive write, destination separation or readback failed. Do not rely on this export."
-                            if (!active.writeArchive {
-                                    envelope = it.copyOf()
-                                    files.writeArchive(it, ::current)
-                                }) false
-                            else {
-                                val candidate = active.credentialForDisplay()
-                                chars = candidate
-                                if (candidate == null || !current()) false
-                                else {
-                                    val sealed = requireNotNull(envelope)
-                                    fun credentialAllowed() = current() &&
-                                        active.state() == BackupExportSession.State.CREDENTIAL_PRESENTED
-                                    checked = files.writeCredential(candidate, sealed,
-                                        { EncryptedArchiveIo.readDocument(contentResolver, uri) },
-                                        { requireNotNull(contentResolver.openInputStream(credentialFile)) },
-                                        ::credentialAllowed)
-                                    checked != null && credentialAllowed()
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Reopen only for READ after both write descriptors are closed.
-            if (!written || !current()) false
-            else {
-                failure = "Credential file export or readback authentication failed. One or both documents may remain; do not rely on this export."
-                val readback = CredentialTransfer.readDocument(contentResolver, credentialFile)
-                actual = readback
-                val archive = EncryptedArchiveIo.readDocument(contentResolver, uri)
-                if (!archive.contentEquals(requireNotNull(envelope)) ||
-                    !readback.contentEquals(requireNotNull(checked))) false
-                else {
-                    verifyCurrentArchive(archive, readback.copyOf()) { snapshot }
-                    current() && session?.confirmCredential(readback) == true
-                }
-            }
-        } catch (_: ExportFileCollisionException) {
-            failure = "The recovery credential file must be different from the encrypted archive. The credential was not written. Do not rely on this export."
-            false
-        } catch (_: Exception) { false }
-        catch (_: LinkageError) { false }
-        finally {
-            chars?.fill('\u0000')
-            checked?.fill('\u0000')
-            actual?.fill('\u0000')
-            envelope?.fill(0)
-            session?.close()
-        }
-        handler.post {
-            if (activityResumed && current()) {
-                if (success) showCompletion("Encrypted archive and recovery credential file saved, read back and authenticated. Keep the two files separately. Independent recovery has NOT been verified.")
-                else abort(failure)
             }
         }
     }
