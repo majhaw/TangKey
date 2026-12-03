@@ -93,7 +93,7 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     }
 
     SideEffect { onInitialReadComplete(observed != null || !busy) }
-    Box(headingModifier) { PrivacyText("Experimental server settings", style = MaterialTheme.typography.titleLarge) }
+    Box(headingModifier) { PrivacyText("Network settings", style = MaterialTheme.typography.titleLarge) }
     PrivacyText("Preferences only. Saving does not start a server or enable recovery.")
     PrivacyText(when (observed) {
         null -> "Checking settings..."

@@ -96,17 +96,28 @@ class DashboardNavigationTest {
         assertSettingsTargetTop("IDENTITY", "Advanced key management")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
-        compose.onNodeWithText("Open backup settings").performScrollTo().performClick()
-        assertSettingsTargetTop("BACKUP", "Backup & restore")
+        val backup = compose.onNodeWithText("Open backup settings").performScrollTo()
+        val previousBackupTop = backup.getUnclippedBoundsInRoot().top.value
+        backup.performClick()
+        compose.onNodeWithText("Backup & restore").assertIsDisplayed()
+        compose.onNodeWithText("Export identity").assertIsDisplayed()
+        compose.onNodeWithText("Settings").assertDoesNotExist()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        compose.waitUntil(5_000) {
+            compose.onAllNodesWithText("Checking settings…", substring = false).fetchSemanticsNodes().isEmpty() &&
+                runCatching {
+                    val restored = compose.onNodeWithText("Open backup settings").getUnclippedBoundsInRoot().top.value
+                    kotlin.math.abs(restored - previousBackupTop) <= 2f
+                }.getOrDefault(false)
+        }
         compose.onNodeWithText("Review Android permissions").performScrollTo().performClick()
         assertSettingsTargetTop("PERMISSIONS", "Network readiness")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
-        compose.onNodeWithText("Configure network").performScrollTo().performClick()
+        compose.onNodeWithText("Network settings").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
-        assertSettingsTargetTop("NETWORK", "Experimental server settings")
+        assertSettingsTargetTop("NETWORK", "Network settings")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
         compose.onNodeWithText("Close").performClick()
