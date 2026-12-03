@@ -44,12 +44,15 @@ internal fun publishInterfaceText(value: String, publish: (String) -> Unit): Boo
 }
 
 internal fun copyInterfaceText(context: Context, value: String, label: String = "TangKey interface text"): Boolean =
-    publishInterfaceText(value) { check(copyExplicitReport(context, it, label)) }
+    publishInterfaceText(value) { check(publishClipboardText(context, it, label)) }
 
 /** Explicit user-selected report export, separate from generic interface selection.
  * Only call from purpose-built report buttons, not arbitrary selectable text.
  */
-internal fun copyExplicitReport(context: Context, value: String, label: String): Boolean = try {
+internal fun copyExplicitReport(context: Context, value: String, label: String): Boolean =
+    publishClipboardText(context, value, label)
+
+private fun publishClipboardText(context: Context, value: String, label: String): Boolean = try {
     val clip = ClipData.newPlainText(label, value).apply {
         description.extras = PersistableBundle().apply {
             putBoolean("android.content.extra.IS_SENSITIVE", true)
@@ -164,7 +167,7 @@ internal class NativePrivacyText(context: Context) : TextView(context) {
             override fun onDestroyActionMode(mode: ActionMode) { activeMode = null }
         }
     }
-    private fun clearSelection() {
+    private fun dismissPrivacySelection() {
         activeMode?.get()?.finish()
         activeMode = null
         (text as? Spannable)?.let { Selection.removeSelection(it) }
@@ -174,10 +177,10 @@ internal class NativePrivacyText(context: Context) : TextView(context) {
         val location = IntArray(2)
         getLocationOnScreen(location)
         if (!isShown || event.rawX < location[0] || event.rawX >= location[0] + width ||
-            event.rawY < location[1] || event.rawY >= location[1] + height) clearSelection()
+            event.rawY < location[1] || event.rawY >= location[1] + height) dismissPrivacySelection()
     }
     fun applyPrivacy(allow: Boolean) {
-        if (!allow) clearSelection()
+        if (!allow) dismissPrivacySelection()
         setTextIsSelectable(allow)
     }
     override fun onTextContextMenuItem(id: Int): Boolean {
@@ -187,7 +190,7 @@ internal class NativePrivacyText(context: Context) : TextView(context) {
             val end = selectionEnd
             if (start in 0..text.length && end in 0..text.length && start != end) {
                 copyInterfaceText(context, text.subSequence(minOf(start, end), maxOf(start, end)).toString())
-                clearSelection()
+                dismissPrivacySelection()
             }
             return true
         }
@@ -203,8 +206,7 @@ internal fun appendNativePrivacyLine(body: LinearLayout, value: String, padding:
                                      standalone: Boolean = false): TextView {
     val previous = if (body.childCount > 0) body.getChildAt(body.childCount - 1) as? NativePrivacyText else null
     if (!standalone && value.isNotEmpty() && previous?.mergeableParagraph == true) {
-        previous.append("\n\n")
-        previous.append(value)
+        previous.text = previous.text.toString() + "\n\n" + value
         return previous
     }
     return NativePrivacyText(body.context).apply {

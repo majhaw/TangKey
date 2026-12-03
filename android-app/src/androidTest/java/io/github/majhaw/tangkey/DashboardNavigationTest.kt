@@ -3,6 +3,19 @@ package io.github.majhaw.tangkey
 
 import android.content.Intent
 import android.view.WindowManager
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsDisplayed
@@ -76,7 +89,10 @@ class DashboardNavigationTest {
                     // target padding. The layout anchor itself must still align.
                     val controlTolerance = if (anchor == "IDENTITY" || anchor == "BACKUP") 8f else 2f
                     lastGeometry = "viewport=$top anchor=$target control=$control delta=${target - top}dp"
-                    kotlin.math.abs(top - target) <= 2f &&
+                    val restoring = runCatching {
+                        compose.onNodeWithTag("settings-restoring", useUnmergedTree = true).assertDoesNotExist()
+                    }.isSuccess
+                    restoring && kotlin.math.abs(top - target) <= 2f &&
                         control >= top - 2f && control <= top + controlTolerance
                 } catch (e: AssertionError) {
                     lastGeometry = "Missing anchor or viewport"
@@ -89,13 +105,23 @@ class DashboardNavigationTest {
         compose.onNodeWithText(label).assertIsDisplayed()
     }
 
+    private fun awaitGuideRestored() {
+        compose.waitUntil(5_000) {
+            runCatching {
+                compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+                compose.onNodeWithTag("guide-restoring", useUnmergedTree = true).assertDoesNotExist()
+            }.isSuccess
+        }
+    }
+
     @Test fun guideCategoryReturnsWithAndroidBack() {
         compose.onNodeWithText("Setup guide").performClick()
+        awaitGuideRestored()
         compose.onNodeWithText("Advanced key management").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
         assertSettingsTargetTop("IDENTITY", "Advanced key management")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        awaitGuideRestored()
         val backup = compose.onNodeWithText("Open backup settings").performScrollTo()
         val previousBackupTop = backup.getUnclippedBoundsInRoot().top.value
         backup.performClick()
@@ -103,23 +129,22 @@ class DashboardNavigationTest {
         compose.onNodeWithText("Export identity").assertIsDisplayed()
         compose.onNodeWithText("Settings").assertDoesNotExist()
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        awaitGuideRestored()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithText("Checking settings…", substring = false).fetchSemanticsNodes().isEmpty() &&
-                runCatching {
-                    val restored = compose.onNodeWithText("Open backup settings").getUnclippedBoundsInRoot().top.value
-                    kotlin.math.abs(restored - previousBackupTop) <= 2f
-                }.getOrDefault(false)
+            runCatching {
+                val restored = compose.onNodeWithText("Open backup settings").getUnclippedBoundsInRoot().top.value
+                kotlin.math.abs(restored - previousBackupTop) <= 2f
+            }.getOrDefault(false)
         }
         compose.onNodeWithText("Review Android permissions").performScrollTo().performClick()
         assertSettingsTargetTop("PERMISSIONS", "Network readiness")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        awaitGuideRestored()
         compose.onNodeWithText("Network settings").performScrollTo().performClick()
         compose.onNodeWithText("Settings").assertIsSelected()
         assertSettingsTargetTop("NETWORK", "Network settings")
         compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Set up TangKey").assertIsDisplayed()
+        awaitGuideRestored()
         compose.onNodeWithText("Close").performClick()
         assertRecoveryInactive()
     }
@@ -208,6 +233,15 @@ class DashboardNavigationTest {
         compose.onNodeWithText("About TangKey").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         compose.onNodeWithText("Build information copied.").performScrollTo().assertIsDisplayed()
+        // The sanitized journal has its own explicit export, even with privacy off.
+        val journal = io.github.majhaw.tangkey.security.DebugActivityJournal.journal
+        try {
+            journal.record(io.github.majhaw.tangkey.security.LocalActivityJournal.Kind.IDENTITY_REFRESH,
+                io.github.majhaw.tangkey.security.LocalActivityJournal.Outcome.AVAILABLE)
+            compose.onNodeWithText("Activity").performClick()
+            compose.onNodeWithText("Copy diagnostic report").performScrollTo().assertIsEnabled().performClick()
+            compose.onNodeWithText("Sanitized report copied.").performScrollTo().assertIsDisplayed()
+        } finally { journal.clear() }
         assertRecoveryInactive()
     }
 
@@ -474,6 +508,85 @@ class DashboardNavigationTest {
             compose.onNodeWithText("Settings").assertIsSelected()
         } finally { compose.activityRule.scenario.onActivity { ScreenshotPolicy.disable() } }
         assertRecoveryInactive()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test fun commonSelectionCopiesMultipleBlocksAndClearsOnOutsideTap() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val clipboard = instrumentation.targetContext.getSystemService(android.content.ClipboardManager::class.java)
+            ?: error("Clipboard unavailable")
+        val sentinel = "RC5 synthetic selection sentinel"
+        fun resetClipboard() = compose.runOnIdle {
+            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Test", sentinel))
+        }
+        fun clipboardText(): String? {
+            var value: String? = null
+            compose.activityRule.scenario.onActivity {
+                value = clipboard.primaryClip?.getItemAt(0)?.text?.toString()
+            }
+            return value
+        }
+        try {
+            compose.activityRule.scenario.onActivity { activity ->
+                ScreenshotPolicy.disable()
+                assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
+                activity.setContent {
+                    TangKeyTheme {
+                        PrivacySelectionScope {
+                            Column(Modifier.fillMaxWidth().padding(20.dp).testTag("selection-body")) {
+                                PrivacyText("Alpha", modifier = Modifier.testTag("selection-first"))
+                                PrivacyText("Beta", modifier = Modifier.testTag("selection-second"))
+                                Spacer(Modifier.fillMaxWidth().height(64.dp).testTag("selection-empty"))
+                            }
+                        }
+                    }
+                }
+            }
+            val body = compose.onNodeWithTag("selection-body")
+            fun selectBoth() {
+                val origin = body.getUnclippedBoundsInRoot()
+                val a = compose.onNodeWithTag("selection-first").getUnclippedBoundsInRoot()
+                val b = compose.onNodeWithTag("selection-second").getUnclippedBoundsInRoot()
+                val start = with(compose.density) {
+                    Offset((a.left - origin.left + 4.dp).toPx(), ((a.top + a.bottom) / 2f - origin.top).toPx())
+                }
+                val end = with(compose.density) {
+                    Offset((b.right - origin.left - 1.dp).toPx(), ((b.top + b.bottom) / 2f - origin.top).toPx())
+                }
+                body.performTouchInput {
+                    down(start)
+                    advanceEventTime(1000L)
+                    moveTo(end)
+                    up()
+                }
+            }
+            fun copySelection() {
+                body.performKeyInput {
+                    keyDown(Key.CtrlLeft)
+                    keyDown(Key.C)
+                    keyUp(Key.C)
+                    keyUp(Key.CtrlLeft)
+                }
+            }
+            resetClipboard()
+            selectBoth()
+            copySelection()
+            compose.waitUntil(5_000) {
+                val value = clipboardText()
+                value != null && value.contains("Alpha") && value.contains("Beta")
+            }
+            resetClipboard()
+            selectBoth()
+            compose.onNodeWithTag("selection-empty").performTouchInput { click() }
+            copySelection()
+            compose.waitForIdle()
+            assertEquals(sentinel, clipboardText())
+            selectBoth()
+            compose.activityRule.scenario.onActivity { ScreenshotPolicy.disable() }
+            copySelection()
+            compose.waitForIdle()
+            assertEquals(sentinel, clipboardText())
+        } finally { compose.activityRule.scenario.onActivity { ScreenshotPolicy.disable() } }
     }
 
     @Test fun screenshotSessionGateAndActualWindowsAreFailClosedByDefault() {
