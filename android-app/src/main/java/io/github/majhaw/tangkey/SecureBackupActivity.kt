@@ -4,6 +4,9 @@ package io.github.majhaw.tangkey
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -104,6 +107,20 @@ internal fun resolveExportDestinations(method: BackupExportMethod?, archive: Uri
     return ExportDestinations.Ready(archive, credential)
 }
 
+/** Validate the provider-returned names, never the suggested name or URI path.
+ * Only export is restricted; older backup names remain importable/verifiable.
+ * Names are not proof of distinct physical backing storage.
+ */
+internal fun exportDestinationError(archive: Uri, credential: Uri?, name: (Uri) -> String?): String? {
+    if (credential != null && !CredentialTransfer.distinctDocuments(archive, credential))
+        return "The recovery credential file must be different from the encrypted archive. No export data was written."
+    if (!CredentialTransfer.hasExportExtension(name(archive), ".tkb"))
+        return "The encrypted archive file name must end in .tkb. No export data was written."
+    if (credential != null && !CredentialTransfer.hasExportExtension(name(credential), ".txt"))
+        return "The recovery credential file name must end in .txt. No export data was written."
+    return null
+}
+
 /** Local export. RC3 archive picker precedes the credential transfer choice;
  * no secret crosses a picker and no export data is written before all destinations are selected.
  */
@@ -122,6 +139,8 @@ class SecureBackupActivity : Activity() {
     private var writeInFlight = false
     private var interruptedExport = false
     private var completion: String? = null
+    private var secretView: RecoveryCredentialView? = null
+    private val displayExpiry = Runnable { clearCredentialDisplay() }
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
     private var pickerReturned = false
@@ -239,7 +258,13 @@ class SecureBackupActivity : Activity() {
         ScreenshotPolicy.registerControlLabel(this)
         body.addView(this)
     }
+    private fun clearCredentialDisplay() {
+        handler.removeCallbacks(displayExpiry)
+        secretView?.wipe()
+        secretView = null
+    }
     private fun clearSecrets() {
+        clearCredentialDisplay()
         handler.removeCallbacks(expiry)
         clipboardToken = null
         gate.restart()
@@ -290,7 +315,7 @@ class SecureBackupActivity : Activity() {
                             line(generationLabel(index))
                             line("Signing: ${identity.signingKid}\nExchange: ${identity.exchangeKid}")
                         }
-                        line("Next, choose where to save the encrypted identity archive. The Android file picker handles file names and replacement.")
+                        line("Next, choose where to save the encrypted identity archive. The file name must end in .tkb. The Android file picker handles file names and replacement.")
                         button("Confirm identity and choose archive") {
                             expected = state
                             chooseDocument(PICK_ARCHIVE)
@@ -306,7 +331,7 @@ class SecureBackupActivity : Activity() {
         line("Recovery credential")
         line("Choose how to export the recovery credential. Keep it separately from the encrypted archive. An archive and its credential together can clone your identity.")
         line("Export to Clipboard saves the selected archive and copies the recovery credential automatically. Clipboard contents may be temporary.")
-        line("Export to File opens the Android file picker to select a separate recovery credential file.")
+        line("Export to File opens the Android file picker to select a separate recovery credential file. The file name must end in .txt.")
         line("Never replace your only usable backup or credential.")
         message?.let { line(it) }
         button("Export to Clipboard") { selectMethod(BackupExportMethod.CLIPBOARD) }
@@ -333,7 +358,7 @@ class SecureBackupActivity : Activity() {
         pickerRequest = request
         body.removeAllViews()
         val archive = request == PICK_ARCHIVE
-        line(if (archive) "Choose the encrypted archive document." else "Choose a separate recovery credential document.")
+        line(if (archive) "Choose the encrypted archive document (.tkb)." else "Choose a separate recovery credential document (.txt).")
         try {
             startActivityForResult(exportDocumentIntent(archive), request)
         } catch (_: Exception) {
@@ -414,6 +439,12 @@ class SecureBackupActivity : Activity() {
         line("Writing and verifying export. Keep TangKey open until completion.")
         executor.execute {
             if (!gate.isCurrent(token)) return@execute
+            val error = exportDestinationError(uri, credentialFile) { CredentialTransfer.documentName(contentResolver, it) }
+            if (error != null) {
+                handler.post { if (activityResumed && gate.isCurrent(token)) abort(error) }
+                return@execute
+            }
+            if (!gate.isCurrent(token)) return@execute
             val session = workflow.beginExport(true, snapshot)
             var digest: ByteArray? = null
             val verified = if (session != null && gate.attach(token, session)) {
@@ -436,7 +467,10 @@ class SecureBackupActivity : Activity() {
                         if (chars == null || !gate.isCurrent(token) ||
                             session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
                         else {
-                            readback = CredentialTransfer.writeDocument(contentResolver, credentialFile, chars)
+                            // Recheck the returned names before opening the credential output.
+                            if (exportDestinationError(uri, credentialFile) { CredentialTransfer.documentName(contentResolver, it) } == null &&
+                                gate.isCurrent(token))
+                                readback = CredentialTransfer.writeDocument(contentResolver, credentialFile, chars)
                             val checked = readback
                             if (checked == null || !gate.isCurrent(token) ||
                                 session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
@@ -521,12 +555,15 @@ class SecureBackupActivity : Activity() {
             return
         }
         var readback: CharArray? = null
+        var display: CharArray? = null
         val success = try {
             if (session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
             else {
                 val checked = CredentialTransfer.copyVerified(this, chars)
                 readback = checked
-                checked != null && gate.isCurrent(token) && session.confirmCredential(checked)
+                val confirmed = checked != null && gate.isCurrent(token) && session.confirmCredential(checked)
+                if (confirmed) display = chars.copyOf()
+                confirmed
             }
         } catch (_: Exception) { false }
         finally {
@@ -535,17 +572,27 @@ class SecureBackupActivity : Activity() {
             session.close()
         }
         if (success)
-            showCompletion("Encrypted archive saved, read back and authenticated. Recovery credential copied to the clipboard and checked. Save it separately now; clipboard contents may be temporary. Independent recovery has NOT been verified.")
-        else abort("Clipboard transfer could not be verified. The archive or clipboard contents may remain; do not rely on this export.")
+            showCompletion("Encrypted archive saved, read back and authenticated. Recovery credential copied to the clipboard and checked. Save it separately now; clipboard contents may be temporary. Independent recovery has NOT been verified.", display)
+        else {
+            display?.fill('\u0000')
+            abort("Clipboard transfer could not be verified. The archive or clipboard contents may remain; do not rely on this export.")
+        }
     }
 
-    private fun showCompletion(message: String) {
+    private fun showCompletion(message: String, display: CharArray? = null) {
         writeInFlight = false
         interruptedExport = false
         completion = message
         clearSecrets()
         body.removeAllViews()
         line(message)
+        if (display != null) {
+            line("Recovery credential")
+            val view = RecoveryCredentialView(this, display)
+            secretView = view
+            body.addView(view, LinearLayout.LayoutParams(-1, dp(152)))
+            handler.postDelayed(displayExpiry, 300_000L)
+        }
         button("Close") { finish() }
     }
 
@@ -555,4 +602,28 @@ class SecureBackupActivity : Activity() {
         private const val PICK_CREDENTIAL = 82
         private const val INTERRUPTED_EXPORT = "interrupted_export"
     }
+}
+
+// Same four-line Canvas presentation as RC3, with owned mutable characters.
+// No TextView selection, accessibility text, autofill or saved view state.
+internal class RecoveryCredentialView(context: android.content.Context, private val chars: CharArray) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        color = android.graphics.Color.BLACK
+    }
+    init {
+        require(chars.size == 64)
+        setBackgroundColor(android.graphics.Color.WHITE)
+        isSaveEnabled = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+        if (Build.VERSION.SDK_INT >= 30) importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO
+    }
+    private fun dp(value: Int) = value * resources.displayMetrics.density
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        paint.textSize = minOf(dp(20), width / 17f)
+        for (i in 0..3) canvas.drawText(chars, i * 16, 16, dp(4), dp(30 + i * 32), paint)
+    }
+    fun wipe() { chars.fill('\u0000'); visibility = INVISIBLE; invalidate() }
 }

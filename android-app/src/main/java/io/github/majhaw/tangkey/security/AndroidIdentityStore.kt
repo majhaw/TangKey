@@ -34,7 +34,7 @@ sealed interface IdentityState {
 /** Only FRESH permits automatic first-use provisioning. */
 internal enum class IdentityStartup { FRESH, DELETED, READY, UNAVAILABLE }
 
-enum class IdentityFailure { STORAGE, STALE, CAPACITY, UNAVAILABLE, ARCHIVE_FORMAT, ARCHIVE_AUTHENTICATION, ARCHIVE_MISMATCH, CREDENTIAL_FORMAT, EXPIRED }
+enum class IdentityFailure { STORAGE, STALE, CAPACITY, UNAVAILABLE, ARCHIVE_FORMAT, ARCHIVE_AUTHENTICATION, ARCHIVE_MISMATCH, CREDENTIAL_FORMAT, EXPIRED, IDENTICAL_IDENTITY }
 
 class IdentityUnavailableException(val reason: IdentityFailure = IdentityFailure.STORAGE) :
     IllegalStateException("Identity unavailable")
@@ -361,7 +361,11 @@ internal class AndroidIdentityStore(
                         withRecord { current, currentRing, key ->
                             if (publicState(current, currentRing, key) != expected)
                                 throw IdentityUnavailableException(IdentityFailure.STALE)
-                            persist(payload, ring, key, publicState(payload, ring, key))
+                            val candidate = publicState(payload, ring, key)
+                            if (expected is IdentityState.Ready && candidate.identity == expected.identity &&
+                                candidate.retained == expected.retained)
+                                throw IdentityUnavailableException(IdentityFailure.IDENTICAL_IDENTITY)
+                            persist(payload, ring, key, candidate)
                         }
                     }
                 } finally { payload.fill(0) }

@@ -6,6 +6,7 @@ import io.github.majhaw.tangkey.security.BackupExportSession
 import io.github.majhaw.tangkey.security.IdentityBackup
 import org.junit.Assert.*
 import org.junit.Test
+import androidx.test.platform.app.InstrumentationRegistry
 
 class SecureBackupScreenTest {
     @Test fun secureContentPaddingUsesMaximumRatherThanAddingInsets() {
@@ -339,4 +340,92 @@ class SecureBackupScreenTest {
         assertNull(deletionSelectionReason(state.copy(retained = emptyList()), generations[0], null))
         assertNotNull(deletionSelectionReason(state, null, null))
     }
+
+    @Test fun exportExtensionsRequireActualTerminalSuffix() {
+        for (valid in listOf("toto.tkb", "backup.TKB", "name.txt.tkb"))
+            assertTrue(CredentialTransfer.hasExportExtension(valid, ".tkb"))
+        for (bad in listOf(null, "", ".tkb", " .tkb", "toto.txt", "toto.tkb.txt", "toto.tkb ", "toto"))
+            assertFalse(CredentialTransfer.hasExportExtension(bad, ".tkb"))
+        for (valid in listOf("toto.txt", "credential.TXT", "name.tkb.txt"))
+            assertTrue(CredentialTransfer.hasExportExtension(valid, ".txt"))
+        for (bad in listOf(null, "", ".txt", "toto.tkb", "toto.txt.tkb", "toto.txt "))
+            assertFalse(CredentialTransfer.hasExportExtension(bad, ".txt"))
+    }
+
+    @Test fun exportDestinationsRejectWrongOrUnavailableNamesBeforeWriting() {
+        val archive = android.net.Uri.parse("content://test/document/archive")
+        val credential = android.net.Uri.parse("content://test/document/credential")
+        fun error(a: String?, c: String?, file: Boolean = true) =
+            exportDestinationError(archive, if (file) credential else null) { if (it == archive) a else c }
+        assertNull(error("toto.tkb", "toto.txt"))
+        assertNull(error("toto.TKB", "toto.TXT"))
+        assertNull(error("toto.tkb", null, false))
+        assertTrue(requireNotNull(error("toto.txt", "toto.txt")).contains(".tkb"))
+        assertTrue(requireNotNull(error("toto.tkb", "toto.tkb")).contains(".txt"))
+        assertTrue(requireNotNull(error(null, "toto.txt")).contains(".tkb"))
+        assertTrue(requireNotNull(error("toto.tkb", null)).contains(".txt"))
+        assertTrue(requireNotNull(error("toto.txt", null, false)).contains(".tkb"))
+    }
+
+    @Test fun correctExtensionCannotOverrideIdenticalDocumentRejection() {
+        val archive = android.net.Uri.parse("content://test/document/archive")
+        val alias = android.net.Uri.parse("content://test/document/%61rchive")
+        assertTrue(requireNotNull(exportDestinationError(archive, archive) { error("must reject before query") }).contains("must be different"))
+        assertTrue(requireNotNull(exportDestinationError(archive, alias) { error("must reject before query") }).contains("must be different"))
+        val other = android.net.Uri.parse("content://test/document/credential")
+        // Suggested URI path is irrelevant; the query result is authoritative.
+        assertNull(exportDestinationError(archive, other) { if (it == archive) "toto.tkb" else "toto.txt" })
+    }
+
+    @Test fun recoveryCredentialDisplayOwnsAndWipesMutableCharacters() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val chars = CharArray(64) { 'a' }
+        instrumentation.runOnMainSync {
+            val view = RecoveryCredentialView(instrumentation.targetContext, chars)
+            assertFalse(view.isSaveEnabled)
+            assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
+            assertEquals(android.view.View.IMPORTANT_FOR_AUTOFILL_NO, view.importantForAutofill)
+            view.wipe()
+            assertEquals(android.view.View.INVISIBLE, view.visibility)
+            assertTrue(chars.all { it == '\u0000' })
+        }
+    }
+
+    @Test fun identicalImportReviewRefusedButVerificationReturnsAllPublicGenerations() {
+        val payload = IdentityMaterial.generate()
+        val first = io.github.majhaw.tangkey.core.IdentityKeyring.fromIdentity(payload)
+        val rotated = io.github.majhaw.tangkey.core.IdentityKeyring.rotate(first)
+        try {
+            val meta = io.github.majhaw.tangkey.core.IdentityKeyring.metadata(rotated)
+            val state = io.github.majhaw.tangkey.security.IdentityState.Ready(meta.active, false, meta.retained)
+            IdentityBackup.sealKeyring(rotated).use { backup ->
+                fun input() = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+                val deniedInput = input()
+                val error = assertThrows(io.github.majhaw.tangkey.security.IdentityUnavailableException::class.java) {
+                    io.github.majhaw.tangkey.security.IdentityImportSession.prepare(state, backup.envelope, deniedInput)
+                }
+                assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.IDENTICAL_IDENTITY, error.reason)
+                assertTrue(deniedInput.all { it == '\u0000' })
+                val verifyInput = input()
+                val verified = io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope, verifyInput) { state }
+                assertEquals(listOf(state.identity) + state.retained, verified)
+                assertTrue(verifyInput.all { it == '\u0000' })
+                val lines = verificationResultLines(verified)
+                assertEquals(3, lines.size)
+                assertTrue(lines[1].contains("Active generation"))
+                assertTrue(lines[2].contains("Retained generation 1"))
+                verified.forEachIndexed { i, id ->
+                    assertTrue(lines[i + 1].contains(id.signingKid))
+                    assertTrue(lines[i + 1].contains(id.exchangeKid))
+                    assertTrue(lines[i + 1].contains("Matches current identity"))
+                }
+                // Same active key but a different retained set is not identical.
+                io.github.majhaw.tangkey.security.IdentityImportSession.prepare(
+                    state.copy(retained = emptyList()), backup.envelope, input()).use {
+                    assertEquals(verified, it.generations)
+                }
+            }
+        } finally { payload.fill(0); first.fill(0); rotated.fill(0) }
+    }
+
 }

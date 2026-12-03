@@ -71,7 +71,8 @@ internal class IdentityImportSession private constructor(
 
     companion object {
         fun prepare(expected: IdentityState, envelope: ByteArray, input: CharArray,
-                    clock: () -> Long = SystemClock::elapsedRealtime): IdentityImportSession {
+                    clock: () -> Long = SystemClock::elapsedRealtime,
+                    forVerification: Boolean = false): IdentityImportSession {
             var key: ByteArray? = null
             try {
                 if (expected == IdentityState.Unavailable)
@@ -89,6 +90,9 @@ internal class IdentityImportSession private constructor(
                     if (IdentityBackup.isKeyringEnvelope(snapshot)) IdentityKeyring.metadata(payload).generations
                     else listOf(IdentityMaterial.metadata(payload))
                 } finally { payload.fill(0) }
+                if (!forVerification && expected is IdentityState.Ready &&
+                    identities == listOf(expected.identity) + expected.retained)
+                    throw IdentityUnavailableException(IdentityFailure.IDENTICAL_IDENTITY)
                 return IdentityImportSession(expected, identities, snapshot, decoded, clock, clock()).also { key = null }
             } finally {
                 key?.fill(0)
@@ -99,15 +103,16 @@ internal class IdentityImportSession private constructor(
 }
 
 /** Point-in-time verification only. No status is stored or mutation authorized. */
-internal fun verifyCurrentArchive(envelope: ByteArray, input: CharArray, readState: () -> IdentityState) {
+internal fun verifyCurrentArchive(envelope: ByteArray, input: CharArray, readState: () -> IdentityState): List<PublicIdentity> {
     try {
         val expected = readState() as? IdentityState.Ready
             ?: throw IdentityUnavailableException(IdentityFailure.UNAVAILABLE)
-        IdentityImportSession.prepare(expected, envelope, input).use { review ->
+        return IdentityImportSession.prepare(expected, envelope, input, forVerification = true).use { review ->
             if (review.generations != listOf(expected.identity) + expected.retained)
                 throw IdentityUnavailableException(IdentityFailure.ARCHIVE_MISMATCH)
             if (readState() != expected)
                 throw IdentityUnavailableException(IdentityFailure.STALE)
+            review.generations
         }
     } finally { input.fill('\u0000') }
 }
@@ -121,6 +126,7 @@ internal fun identityFailureMessage(error: Throwable): String = when {
         IdentityFailure.ARCHIVE_FORMAT -> "Unsupported, malformed or invalid identity archive."
         IdentityFailure.ARCHIVE_AUTHENTICATION -> "Archive authentication failed: incorrect recovery credential or damaged archive."
         IdentityFailure.ARCHIVE_MISMATCH -> "The authenticated archive does not match all current identity generations."
+        IdentityFailure.IDENTICAL_IDENTITY -> "The authenticated archive is identical to the current identity. Import refused; no keys changed."
         IdentityFailure.CREDENTIAL_FORMAT -> "Enter exactly 64 lowercase hexadecimal characters."
         IdentityFailure.EXPIRED -> "Confirmation expired or was cancelled. Authenticate the archive again."
         IdentityFailure.STORAGE -> "Identity storage or cryptographic operation failed. Refresh identity status before retrying."

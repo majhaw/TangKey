@@ -16,6 +16,7 @@ import android.widget.EditText
 import java.io.InputStream
 import java.io.OutputStream
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 
 /** Explicit user-directed transfer. Platform clipboard/IME copies cannot be wiped here. */
 internal object CredentialTransfer {
@@ -84,9 +85,22 @@ internal object CredentialTransfer {
         return read { requireNotNull(resolver.openInputStream(uri)) }
     }
 
-    /** Both selected destinations must be different content documents.
-     * Providers can alias different IDs: the archive is also re-read after
-     * credential export before reporting success.
+    /** Provider-returned display name only; no fallback to URI path or guessed title. */
+    fun documentName(resolver: ContentResolver, uri: Uri): String? = try {
+        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            val column = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (column < 0 || !cursor.moveToFirst() || cursor.isNull(column)) null
+            else cursor.getString(column)
+        }
+    } catch (_: Exception) { null }
+
+    fun hasExportExtension(name: String?, extension: String): Boolean =
+        name != null && name.length > extension.length &&
+            name.endsWith(extension, ignoreCase = true) &&
+            name.dropLast(extension.length).isNotBlank()
+
+    /** Different URI/ID values and display names are not proof of physical
+     * separation for arbitrary providers. Retain the final authenticated readback.
      */
     fun distinctDocuments(first: Uri, second: Uri): Boolean {
         if (first.scheme != ContentResolver.SCHEME_CONTENT ||
