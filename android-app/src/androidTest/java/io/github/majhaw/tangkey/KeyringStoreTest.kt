@@ -423,4 +423,22 @@ class KeyringStoreTest {
         }
         assertEquals(rotated, source.state())
     }
+
+    @Test fun identicalAuthenticatedImportAtStoreBoundaryDoesNotRewriteRecord() {
+        val before = source.rotate(true, source.initialize())
+        val raw = file.readBytes()
+        source.exportBackup(true, before).use { backup ->
+            val refused = assertThrows(IdentityUnavailableException::class.java) {
+                source.importBackup(true, before, backup.envelope, backup.credential)
+            }
+            assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.IDENTICAL_IDENTITY, refused.reason)
+            assertArrayEquals(raw, file.readBytes())
+            assertEquals(before, source.state())
+            val verified = io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope,
+                io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential), source::state)
+            assertEquals(listOf(before.identity) + before.retained, verified)
+            assertArrayEquals(raw, file.readBytes())
+        }
+    }
+
 }

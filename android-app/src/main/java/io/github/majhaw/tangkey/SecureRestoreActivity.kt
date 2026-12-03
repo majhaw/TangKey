@@ -398,10 +398,7 @@ class SecureRestoreActivity : Activity() {
         clearControls()
         body.removeAllViews()
         line("Backup authenticated and all generations match the current identity. No keys changed. Independent recovery is not established by this check.")
-        line("Verified identity generations:")
-        generations.forEachIndexed { index, id ->
-            line(generationLabel(index) + "\\nSigning: " + id.signingKid + "\\nExchange: " + id.exchangeKid + "\\nMatches current identity")
-        }
+        verificationResultLines(generations).forEach { line(it) }
         button("Close") { finish() }
     }
 
@@ -460,3 +457,9 @@ class SecureRestoreActivity : Activity() {
         private const val PICK_KEY = 92
     }
 }
+
+/** Only public authenticated metadata, never a secret or a stored backup grant. */
+internal fun verificationResultLines(generations: List<PublicIdentity>): List<String> =
+    listOf("Verified identity generations:") + generations.mapIndexed { index, id ->
+        generationLabel(index) + "\nSigning: " + id.signingKid + "\nExchange: " + id.exchangeKid + "\nMatches current identity"
+    }

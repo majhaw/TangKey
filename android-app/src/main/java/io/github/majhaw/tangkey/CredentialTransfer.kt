@@ -84,9 +84,9 @@ internal object CredentialTransfer {
         return read { requireNotNull(resolver.openInputStream(uri)) }
     }
 
-    /** Both selected destinations must be different content documents.
-     * Providers can alias different IDs: the archive is also re-read after
-     * credential export before reporting success.
+    /** Preliminary URI/ID rejection only; different identifiers are not
+     * evidence of distinct backing files. SeparateExportFiles checks actual
+     * held descriptors and archive visibility before credential truncation.
      */
     fun distinctDocuments(first: Uri, second: Uri): Boolean {
         if (first.scheme != ContentResolver.SCHEME_CONTENT ||

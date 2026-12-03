@@ -6,6 +6,9 @@ import io.github.majhaw.tangkey.security.BackupExportSession
 import io.github.majhaw.tangkey.security.IdentityBackup
 import org.junit.Assert.*
 import org.junit.Test
+import android.os.ParcelFileDescriptor
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 
 class SecureBackupScreenTest {
     @Test fun secureContentPaddingUsesMaximumRatherThanAddingInsets() {
@@ -339,4 +342,149 @@ class SecureBackupScreenTest {
         assertNull(deletionSelectionReason(state.copy(retained = emptyList()), generations[0], null))
         assertNotNull(deletionSelectionReason(state, null, null))
     }
+
+    @Test fun aliasedRegularDescriptorsNeverTruncateExistingArchive() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "rc6-alias").toFile()
+        val payload = IdentityMaterial.generate()
+        try {
+            val archive = File(directory, "archive.txt").apply { writeText("existing archive sentinel") }
+            val alias = File(directory, "credential.txt")
+            android.system.Os.link(archive.absolutePath, alias.absolutePath)
+            val before = archive.readBytes()
+            IdentityBackup.seal(payload).use { backup ->
+                for (other in listOf(archive, alias)) {
+                    ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_WRITE).use { a ->
+                        ParcelFileDescriptor.open(other, ParcelFileDescriptor.MODE_READ_WRITE).use { c ->
+                            val files = SeparateExportFiles(a, c)
+                            assertFalse(files.distinct())
+                            assertFalse(files.writeArchive(backup.envelope) { true })
+                            assertNull(files.writeCredential(CharArray(64) { 'a' }, backup.envelope,
+                                { error("must not read") }, { error("must not read") }) { true })
+                        }
+                    }
+                    assertArrayEquals(before, archive.readBytes())
+                    assertArrayEquals(before, alias.readBytes())
+                }
+            }
+        } finally { payload.fill(0); directory.deleteRecursively() }
+    }
+
+    @Test fun fileExportRejectsPipeAndReadOnlyDestinationBeforeWrite() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("rc6-regular", ".txt", app.cacheDir).apply { writeText("untouched") }
+        val other = File.createTempFile("rc6-readonly", ".txt", app.cacheDir)
+        try {
+            val pipe = ParcelFileDescriptor.createPipe()
+            pipe[0].use { input ->
+                pipe[1].use {
+                    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_WRITE).use { regular ->
+                        assertFalse(SeparateExportFiles(regular, input).distinct())
+                        ParcelFileDescriptor.open(other, ParcelFileDescriptor.MODE_READ_ONLY).use { readonly ->
+                            assertFalse(SeparateExportFiles(regular, readonly).distinct())
+                        }
+                    }
+                }
+            }
+            assertEquals("untouched", file.readText())
+            assertEquals(0L, other.length())
+        } finally { file.delete(); other.delete() }
+    }
+
+    @Test fun differentInodesWithSameNameAndUriAliasCheckPreserveArchive() {
+        val app = InstrumentationRegistry.getInstrumentation().targetContext
+        val directory = java.nio.file.Files.createTempDirectory(app.cacheDir.toPath(), "rc6-separate").toFile()
+        val payload = IdentityMaterial.generate()
+        try {
+            val archive = File(File(directory, "a").apply { mkdir() }, "toto.txt")
+            val credential = File(File(directory, "b").apply { mkdir() }, "toto.txt")
+            archive.writeText("old archive")
+            credential.writeText("old credential")
+            IdentityBackup.seal(payload).use { backup ->
+                val chars = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+                try {
+                    ParcelFileDescriptor.open(archive, ParcelFileDescriptor.MODE_READ_WRITE).use { a ->
+                        ParcelFileDescriptor.open(credential, ParcelFileDescriptor.MODE_READ_WRITE).use { c ->
+                            val files = SeparateExportFiles(a, c)
+                            assertTrue(files.distinct())
+                            assertFalse(files.writeArchive(backup.envelope) { false })
+                            assertEquals("old archive", archive.readText())
+                            assertTrue(files.writeArchive(backup.envelope) { true })
+                            // Simulate a provider returning different descriptors but
+                            // resolving the credential URI to the newly written archive.
+                            assertThrows(ExportFileCollisionException::class.java) {
+                                files.writeCredential(chars, backup.envelope, archive::readBytes, archive::inputStream) { true }
+                            }
+                            assertEquals("old credential", credential.readText())
+                            assertArrayEquals(backup.envelope, archive.readBytes())
+                            assertThrows(java.io.IOException::class.java) {
+                                files.writeCredential(chars, backup.envelope, archive::readBytes,
+                                    { throw java.io.IOException() }) { true }
+                            }
+                            assertEquals("old credential", credential.readText())
+                            val checked = requireNotNull(files.writeCredential(chars, backup.envelope,
+                                archive::readBytes, credential::inputStream) { true })
+                            try { assertArrayEquals(chars, checked) }
+                            finally { checked.fill('\u0000') }
+                        }
+                    }
+                    assertArrayEquals(backup.envelope, archive.readBytes())
+                    val actual = CredentialTransfer.read { credential.inputStream() }
+                    try { assertArrayEquals(chars, actual) } finally { actual.fill('\u0000') }
+                } finally { chars.fill('\u0000') }
+            }
+        } finally { payload.fill(0); directory.deleteRecursively() }
+    }
+
+    @Test fun recoveryCredentialDisplayOwnsAndWipesMutableCharacters() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val chars = CharArray(64) { 'a' }
+        instrumentation.runOnMainSync {
+            val view = RecoveryCredentialView(instrumentation.targetContext, chars)
+            assertFalse(view.isSaveEnabled)
+            assertEquals(android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO, view.importantForAccessibility)
+            assertEquals(android.view.View.IMPORTANT_FOR_AUTOFILL_NO, view.importantForAutofill)
+            view.wipe()
+            assertEquals(android.view.View.INVISIBLE, view.visibility)
+            assertTrue(chars.all { it == '\u0000' })
+        }
+    }
+
+    @Test fun identicalImportReviewRefusedButVerificationReturnsAllPublicGenerations() {
+        val payload = IdentityMaterial.generate()
+        val first = io.github.majhaw.tangkey.core.IdentityKeyring.fromIdentity(payload)
+        val rotated = io.github.majhaw.tangkey.core.IdentityKeyring.rotate(first)
+        try {
+            val meta = io.github.majhaw.tangkey.core.IdentityKeyring.metadata(rotated)
+            val state = io.github.majhaw.tangkey.security.IdentityState.Ready(meta.active, false, meta.retained)
+            IdentityBackup.sealKeyring(rotated).use { backup ->
+                fun input() = io.github.majhaw.tangkey.security.BackupCredential.encode(backup.credential)
+                val deniedInput = input()
+                val error = assertThrows(io.github.majhaw.tangkey.security.IdentityUnavailableException::class.java) {
+                    io.github.majhaw.tangkey.security.IdentityImportSession.prepare(state, backup.envelope, deniedInput)
+                }
+                assertEquals(io.github.majhaw.tangkey.security.IdentityFailure.IDENTICAL_IDENTITY, error.reason)
+                assertTrue(deniedInput.all { it == '\u0000' })
+                val verifyInput = input()
+                val verified = io.github.majhaw.tangkey.security.verifyCurrentArchive(backup.envelope, verifyInput) { state }
+                assertEquals(listOf(state.identity) + state.retained, verified)
+                assertTrue(verifyInput.all { it == '\u0000' })
+                val lines = verificationResultLines(verified)
+                assertEquals(3, lines.size)
+                assertTrue(lines[1].contains("Active generation"))
+                assertTrue(lines[2].contains("Retained generation 1"))
+                verified.forEachIndexed { i, id ->
+                    assertTrue(lines[i + 1].contains(id.signingKid))
+                    assertTrue(lines[i + 1].contains(id.exchangeKid))
+                    assertTrue(lines[i + 1].contains("Matches current identity"))
+                }
+                // Same active key but a different retained set is not identical.
+                io.github.majhaw.tangkey.security.IdentityImportSession.prepare(
+                    state.copy(retained = emptyList()), backup.envelope, input()).use {
+                    assertEquals(verified, it.generations)
+                }
+            }
+        } finally { payload.fill(0); first.fill(0); rotated.fill(0) }
+    }
+
 }

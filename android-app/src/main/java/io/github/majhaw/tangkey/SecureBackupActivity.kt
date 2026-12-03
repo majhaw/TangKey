@@ -486,7 +486,7 @@ class SecureBackupActivity : Activity() {
         var chars: CharArray? = null
         var checked: CharArray? = null
         var actual: CharArray? = null
-        var failure = "Cannot establish separate writable files. Select different local documents. No export data was written by TangKey."
+        var failure = "The selected files must be different and writable. Their separation could not be verified. No export data was written by TangKey."
         fun current() = gate.isCurrent(token)
         val success = try {
             val written = requireNotNull(contentResolver.openFileDescriptor(uri, "rw")).use { archiveFd ->
@@ -537,12 +537,15 @@ class SecureBackupActivity : Activity() {
                     current() && session?.confirmCredential(readback) == true
                 }
             }
+        } catch (_: ExportFileCollisionException) {
+            failure = "The recovery credential file must be different from the encrypted archive. The credential was not written. Do not rely on this export."
+            false
         } catch (_: Exception) { false }
         catch (_: LinkageError) { false }
         finally {
-            chars?.fill('\\u0000')
-            checked?.fill('\\u0000')
-            actual?.fill('\\u0000')
+            chars?.fill('\u0000')
+            checked?.fill('\u0000')
+            actual?.fill('\u0000')
             envelope?.fill(0)
             session?.close()
         }
@@ -591,7 +594,7 @@ class SecureBackupActivity : Activity() {
         if (success)
             showCompletion("Encrypted archive saved, read back and authenticated. Recovery credential copied to the clipboard and checked. Save it separately now; clipboard contents may be temporary. Independent recovery has NOT been verified.", display)
         else {
-            display?.fill('\\u0000')
+            display?.fill('\u0000')
             abort("Clipboard transfer could not be verified. The archive or clipboard contents may remain; do not rely on this export.")
         }
     }
@@ -642,5 +645,5 @@ internal class RecoveryCredentialView(context: android.content.Context, private 
         paint.textSize = minOf(dp(20), width / 17f)
         for (i in 0..3) canvas.drawText(chars, i * 16, 16, dp(4), dp(30 + i * 32), paint)
     }
-    fun wipe() { chars.fill('\\u0000'); visibility = INVISIBLE; invalidate() }
+    fun wipe() { chars.fill('\u0000'); visibility = INVISIBLE; invalidate() }
 }

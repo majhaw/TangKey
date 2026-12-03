@@ -26,9 +26,16 @@ internal class SeparateExportFiles(
         OsConstants.S_ISREG(a.st_mode) && OsConstants.S_ISREG(b.st_mode) &&
             a.st_ino != 0L && b.st_ino != 0L &&
             (a.st_dev != b.st_dev || a.st_ino != b.st_ino) &&
+            readWrite(archive) && readWrite(credential) &&
             Os.lseek(archive.fileDescriptor, 0L, OsConstants.SEEK_SET) == 0L &&
             Os.lseek(credential.fileDescriptor, 0L, OsConstants.SEEK_SET) == 0L
     } catch (_: Exception) { false }
+
+    private fun readWrite(file: ParcelFileDescriptor): Boolean {
+        val flags = Os.fcntlInt(file.fileDescriptor, OsConstants.F_GETFL, 0)
+        return (flags and OsConstants.O_ACCMODE) == OsConstants.O_RDWR &&
+            (flags and OsConstants.O_APPEND) == 0
+    }
 
     private fun input(file: ParcelFileDescriptor): InputStream {
         Os.lseek(file.fileDescriptor, 0L, OsConstants.SEEK_SET)
@@ -42,6 +49,7 @@ internal class SeparateExportFiles(
         Os.lseek(file.fileDescriptor, 0L, OsConstants.SEEK_SET)
         val stream = ParcelFileDescriptor.AutoCloseOutputStream(ParcelFileDescriptor.dup(file.fileDescriptor))
         try {
+            check(allowed())
             Os.ftruncate(file.fileDescriptor, 0L)
             return stream
         } catch (e: Exception) {
@@ -59,9 +67,10 @@ internal class SeparateExportFiles(
                         allowed: () -> Boolean): CharArray? {
         // No credential write if the provider cannot demonstrate coherent
         // readback of the newly written archive, or the second path exposes it.
-        if (!distinct() || !allowed() || !readArchive().contentEquals(envelope) ||
-            containsArchivePrefix(envelope) { input(credential) } ||
-            containsArchivePrefix(envelope, readCredential) || !allowed()) return null
+        if (!distinct() || !allowed() || !readArchive().contentEquals(envelope)) return null
+        if (containsArchivePrefix(envelope) { input(credential) } ||
+            containsArchivePrefix(envelope, readCredential)) throw ExportFileCollisionException()
+        if (!allowed()) return null
         return CredentialTransfer.writeVerified(chars, { output(credential, allowed) }, { input(credential) })
     }
 
@@ -87,3 +96,6 @@ internal class SeparateExportFiles(
         }
     }
 }
+
+/** Do not include filenames, paths or document identifiers in the exception. */
+internal class ExportFileCollisionException : IllegalStateException("Export destinations alias")
