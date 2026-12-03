@@ -195,7 +195,7 @@ class DashboardNavigationTest {
         }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("About TangKey").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed().assertIsEnabled()
         assertRecoveryInactive()
     }
 
@@ -210,7 +210,7 @@ class DashboardNavigationTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText(busy, substring = true).fetchSemanticsNodes().size == 1
             }
-            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed().assertIsEnabled()
             assertNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
             assertRecoveryInactive()
         } finally { lease.close() }

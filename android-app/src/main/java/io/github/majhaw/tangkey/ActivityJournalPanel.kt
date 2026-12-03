@@ -29,18 +29,16 @@ internal fun ActivityJournalPanel() {
     PrivacyText("Local actions", style = MaterialTheme.typography.titleMedium)
     for (event in actions.take(12))
         PrivacyText("+${event.elapsedSeconds}s · ${event.kind.name}: ${event.outcome.name}", style = MaterialTheme.typography.bodySmall)
-    val copyAllowed by ScreenshotPolicy.allowed.collectAsState()
-    OutlinedButton(enabled = copyAllowed && (events.isNotEmpty() || actions.isNotEmpty()), onClick = {
+    OutlinedButton(enabled = events.isNotEmpty() || actions.isNotEmpty(), onClick = {
         val report = buildString {
             appendLine("TangKey sanitized local diagnostic")
             appendLine("Framed HTTP requests: accepted=${counts.accepted} rejected=${counts.rejected}")
             events.forEach { appendLine("+${it.elapsedSeconds}s ${it.reason.name} native=${it.nativeCode ?: "none"} vpn=${it.vpnObservation?.name ?: "none"} witness=${it.vpnContinuity?.name ?: "none"}") }
             actions.forEach { appendLine("+${it.elapsedSeconds}s ${it.kind.name} ${it.outcome.name}") }
         }
-        message = if (copyInterfaceText(context, report, "TangKey diagnostic"))
-            "Sanitized report copied." else "Clipboard unavailable or text copying is blocked."
+        message = if (copyExplicitReport(context, report, "TangKey diagnostic"))
+            "Sanitized report copied." else "Clipboard unavailable."
     }) { PrivacyText("Copy diagnostic report") }
-    if (!copyAllowed) PrivacyText("Enable screenshots and text copying in Settings to copy the diagnostic report.")
     TextButton(enabled = events.isNotEmpty() || actions.isNotEmpty(), onClick = {
         RecoveryActivity.clear(); journal.clear(); expanded = false; message = null
     }) { PrivacyText("Clear local activity") }

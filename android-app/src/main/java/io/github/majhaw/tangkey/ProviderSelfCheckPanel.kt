@@ -64,12 +64,10 @@ internal fun ProviderSelfCheckPanel() {
     }
     report?.let { value ->
         PrivacyText(value)
-        val copyAllowed by ScreenshotPolicy.allowed.collectAsState()
-        OutlinedButton(enabled = copyAllowed, onClick = {
-            message = if (copyInterfaceText(context, value, "TangKey provider self-check"))
+        OutlinedButton(onClick = {
+            message = if (copyExplicitReport(context, value, "TangKey provider self-check"))
                 "Provider report copied." else "Provider report could not be copied."
         }) { PrivacyText("Copy provider report") }
-        if (!copyAllowed) PrivacyText("Enable screenshots and text copying in Settings to copy the provider report.")
     }
     message?.let { PrivacyText(it) }
 }

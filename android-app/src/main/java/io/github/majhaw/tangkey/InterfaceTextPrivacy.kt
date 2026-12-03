@@ -36,14 +36,20 @@ internal fun publishInterfaceText(value: String, publish: (String) -> Unit): Boo
 }
 
 internal fun copyInterfaceText(context: Context, value: String, label: String = "TangKey interface text"): Boolean =
-    publishInterfaceText(value) {
-        val clip = ClipData.newPlainText(label, it).apply {
-            description.extras = PersistableBundle().apply {
-                putBoolean("android.content.extra.IS_SENSITIVE", true)
-            }
+    publishInterfaceText(value) { check(copyExplicitReport(context, it, label)) }
+
+/** Explicit user-selected report export, separate from generic interface selection.
+ * Only call from purpose-built report buttons, not arbitrary selectable text.
+ */
+internal fun copyExplicitReport(context: Context, value: String, label: String): Boolean = try {
+    val clip = ClipData.newPlainText(label, value).apply {
+        description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
         }
-        requireNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
     }
+    requireNotNull(context.getSystemService(ClipboardManager::class.java)).setPrimaryClip(clip)
+    true
+} catch (_: Exception) { false }
 
 /** Scope clipboard wrappers only to read-only interface selection. Editable input,
  * explicit credential transfer and freshness-checked Clevis command transfer keep
