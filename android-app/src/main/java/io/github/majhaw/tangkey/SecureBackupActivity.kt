@@ -4,6 +4,9 @@ package io.github.majhaw.tangkey
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -122,6 +125,8 @@ class SecureBackupActivity : Activity() {
     private var writeInFlight = false
     private var interruptedExport = false
     private var completion: String? = null
+    private var secretView: RecoveryCredentialView? = null
+    private val displayExpiry = Runnable { clearCredentialDisplay() }
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
     private var pickerReturned = false
@@ -239,7 +244,13 @@ class SecureBackupActivity : Activity() {
         ScreenshotPolicy.registerControlLabel(this)
         body.addView(this)
     }
+    private fun clearCredentialDisplay() {
+        handler.removeCallbacks(displayExpiry)
+        secretView?.wipe()
+        secretView = null
+    }
     private fun clearSecrets() {
+        clearCredentialDisplay()
         handler.removeCallbacks(expiry)
         clipboardToken = null
         gate.restart()
@@ -414,6 +425,10 @@ class SecureBackupActivity : Activity() {
         line("Writing and verifying export. Keep TangKey open until completion.")
         executor.execute {
             if (!gate.isCurrent(token)) return@execute
+            if (credentialFile != null) {
+                exportSeparateFiles(uri, credentialFile, snapshot, token)
+                return@execute
+            }
             val session = workflow.beginExport(true, snapshot)
             var digest: ByteArray? = null
             val verified = if (session != null && gate.attach(token, session)) {
@@ -425,48 +440,7 @@ class SecureBackupActivity : Activity() {
                     EncryptedArchiveIo.writeDocument(contentResolver, uri, it)
                 }
             } else false
-            if (verified && session != null && credentialFile != null) {
-                var credential: CharArray? = null
-                var readback: CharArray? = null
-                val success = try {
-                    if (!gate.isCurrent(token)) false
-                    else {
-                        credential = session.credentialForDisplay()
-                        val chars = credential
-                        if (chars == null || !gate.isCurrent(token) ||
-                            session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
-                        else {
-                            readback = CredentialTransfer.writeDocument(contentResolver, credentialFile, chars)
-                            val checked = readback
-                            if (checked == null || !gate.isCurrent(token) ||
-                                session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
-                            else {
-                                val archive = EncryptedArchiveIo.readDocument(contentResolver, uri)
-                                if (!java.security.MessageDigest.isEqual(requireNotNull(digest),
-                                        java.security.MessageDigest.getInstance("SHA-256").digest(archive))) false
-                                else {
-                                    // Authenticate the actual read-back archive using the actual
-                                    // read-back credential and compare every exported generation.
-                                    verifyCurrentArchive(archive, checked.copyOf()) { snapshot }
-                                    gate.isCurrent(token) && session.confirmCredential(checked)
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) { false }
-                catch (_: LinkageError) { false }
-                finally {
-                    credential?.fill('\u0000')
-                    readback?.fill('\u0000')
-                    session.close()
-                }
-                handler.post {
-                    if (activityResumed && gate.isCurrent(token)) {
-                        if (success) showCompletion("Encrypted archive and recovery credential file saved, read back and authenticated. Keep the two files separately. Independent recovery has NOT been verified.")
-                        else abort("Credential file export or readback authentication failed. One or both documents may remain; do not rely on this export.")
-                    }
-                }
-            } else if (verified && session != null) {
+            if (verified && session != null) {
                 var chars: CharArray? = null
                 var queued = false
                 try {
@@ -503,6 +477,83 @@ class SecureBackupActivity : Activity() {
         }
     }
 
+    /** File export uses both held, non-truncating descriptors. Never open a
+     * credential output through a newly resolved URI after validation.
+     */
+    private fun exportSeparateFiles(uri: Uri, credentialFile: Uri, snapshot: IdentityState.Ready, token: Long) {
+        var session: BackupExportSession? = null
+        var envelope: ByteArray? = null
+        var chars: CharArray? = null
+        var checked: CharArray? = null
+        var actual: CharArray? = null
+        var failure = "Cannot establish separate writable files. Select different local documents. No export data was written by TangKey."
+        fun current() = gate.isCurrent(token)
+        val success = try {
+            val written = requireNotNull(contentResolver.openFileDescriptor(uri, "rw")).use { archiveFd ->
+                requireNotNull(contentResolver.openFileDescriptor(credentialFile, "rw")).use { credentialFd ->
+                    val files = SeparateExportFiles(archiveFd, credentialFd)
+                    if (!files.distinct() || !current()) false
+                    else {
+                        val active = workflow.beginExport(true, snapshot)
+                        session = active
+                        if (active == null || !gate.attach(token, active)) false
+                        else {
+                            handler.post { if (activityResumed && current()) handler.post(expiry) }
+                            failure = "Archive write, destination separation or readback failed. Do not rely on this export."
+                            if (!active.writeArchive {
+                                    envelope = it.copyOf()
+                                    files.writeArchive(it, ::current)
+                                }) false
+                            else {
+                                val candidate = active.credentialForDisplay()
+                                chars = candidate
+                                if (candidate == null || !current()) false
+                                else {
+                                    val sealed = requireNotNull(envelope)
+                                    fun credentialAllowed() = current() &&
+                                        active.state() == BackupExportSession.State.CREDENTIAL_PRESENTED
+                                    checked = files.writeCredential(candidate, sealed,
+                                        { EncryptedArchiveIo.readDocument(contentResolver, uri) },
+                                        { requireNotNull(contentResolver.openInputStream(credentialFile)) },
+                                        ::credentialAllowed)
+                                    checked != null && credentialAllowed()
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Reopen only for READ after both write descriptors are closed.
+            if (!written || !current()) false
+            else {
+                failure = "Credential file export or readback authentication failed. One or both documents may remain; do not rely on this export."
+                val readback = CredentialTransfer.readDocument(contentResolver, credentialFile)
+                actual = readback
+                val archive = EncryptedArchiveIo.readDocument(contentResolver, uri)
+                if (!archive.contentEquals(requireNotNull(envelope)) ||
+                    !readback.contentEquals(requireNotNull(checked))) false
+                else {
+                    verifyCurrentArchive(archive, readback.copyOf()) { snapshot }
+                    current() && session?.confirmCredential(readback) == true
+                }
+            }
+        } catch (_: Exception) { false }
+        catch (_: LinkageError) { false }
+        finally {
+            chars?.fill('\\u0000')
+            checked?.fill('\\u0000')
+            actual?.fill('\\u0000')
+            envelope?.fill(0)
+            session?.close()
+        }
+        handler.post {
+            if (activityResumed && current()) {
+                if (success) showCompletion("Encrypted archive and recovery credential file saved, read back and authenticated. Keep the two files separately. Independent recovery has NOT been verified.")
+                else abort(failure)
+            }
+        }
+    }
+
     /** The transfer was explicitly chosen before the final picker. Wait for actual
      * focus, never publish from a worker or a stale/background foreground epoch.
      */
@@ -521,12 +572,15 @@ class SecureBackupActivity : Activity() {
             return
         }
         var readback: CharArray? = null
+        var display: CharArray? = null
         val success = try {
             if (session.state() != BackupExportSession.State.CREDENTIAL_PRESENTED) false
             else {
                 val checked = CredentialTransfer.copyVerified(this, chars)
                 readback = checked
-                checked != null && gate.isCurrent(token) && session.confirmCredential(checked)
+                val confirmed = checked != null && gate.isCurrent(token) && session.confirmCredential(checked)
+                if (confirmed) display = chars.copyOf()
+                confirmed
             }
         } catch (_: Exception) { false }
         finally {
@@ -535,17 +589,27 @@ class SecureBackupActivity : Activity() {
             session.close()
         }
         if (success)
-            showCompletion("Encrypted archive saved, read back and authenticated. Recovery credential copied to the clipboard and checked. Save it separately now; clipboard contents may be temporary. Independent recovery has NOT been verified.")
-        else abort("Clipboard transfer could not be verified. The archive or clipboard contents may remain; do not rely on this export.")
+            showCompletion("Encrypted archive saved, read back and authenticated. Recovery credential copied to the clipboard and checked. Save it separately now; clipboard contents may be temporary. Independent recovery has NOT been verified.", display)
+        else {
+            display?.fill('\\u0000')
+            abort("Clipboard transfer could not be verified. The archive or clipboard contents may remain; do not rely on this export.")
+        }
     }
 
-    private fun showCompletion(message: String) {
+    private fun showCompletion(message: String, display: CharArray? = null) {
         writeInFlight = false
         interruptedExport = false
         completion = message
         clearSecrets()
         body.removeAllViews()
         line(message)
+        if (display != null) {
+            line("Recovery credential")
+            val view = RecoveryCredentialView(this, display)
+            secretView = view
+            body.addView(view, LinearLayout.LayoutParams(-1, dp(152)))
+            handler.postDelayed(displayExpiry, 300_000L)
+        }
         button("Close") { finish() }
     }
 
@@ -555,4 +619,28 @@ class SecureBackupActivity : Activity() {
         private const val PICK_CREDENTIAL = 82
         private const val INTERRUPTED_EXPORT = "interrupted_export"
     }
+}
+
+// Same four-line Canvas presentation as RC3, with owned mutable characters.
+// No TextView selection, accessibility text, autofill or saved view state.
+internal class RecoveryCredentialView(context: android.content.Context, private val chars: CharArray) : View(context) {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Typeface.MONOSPACE
+        color = android.graphics.Color.BLACK
+    }
+    init {
+        require(chars.size == 64)
+        setBackgroundColor(android.graphics.Color.WHITE)
+        isSaveEnabled = false
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO
+        if (Build.VERSION.SDK_INT >= 30) importantForContentCapture = IMPORTANT_FOR_CONTENT_CAPTURE_NO
+    }
+    private fun dp(value: Int) = value * resources.displayMetrics.density
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        paint.textSize = minOf(dp(20), width / 17f)
+        for (i in 0..3) canvas.drawText(chars, i * 16, 16, dp(4), dp(30 + i * 32), paint)
+    }
+    fun wipe() { chars.fill('\\u0000'); visibility = INVISIBLE; invalidate() }
 }

@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import io.github.majhaw.tangkey.security.*
+import io.github.majhaw.tangkey.core.PublicIdentity
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
 
@@ -87,6 +88,7 @@ class SecureRestoreActivity : Activity() {
     private var warning: TextView? = null
     private var acknowledgement: CheckBox? = null
     private var completed = false
+    private var verifiedGenerations: List<PublicIdentity>? = null
     private var committing = false
     private var blockedReason: TextView? = null
     private val verifyOnly by lazy { intent.getBooleanExtra(VERIFY_ONLY, false) }
@@ -134,6 +136,7 @@ class SecureRestoreActivity : Activity() {
         activityResumed = true
         if (committing) { body.removeAllViews(); line("Importing confirmed identity...") }
         else if (completed) showCompletion()
+        else if (verifiedGenerations != null) showVerificationCompletion(requireNotNull(verifiedGenerations))
         else if (returned) { returned = false; show() }
         else if (pending == 0) show()
         main.removeCallbacks(tick)
@@ -195,6 +198,7 @@ class SecureRestoreActivity : Activity() {
 
     private fun reset(message: String? = null) {
         gate.cancel()
+        verifiedGenerations = null
         clearInput()
         session?.close()
         session = null
@@ -328,6 +332,7 @@ class SecureRestoreActivity : Activity() {
             worker.execute {
                 var chars: CharArray? = null
                 var prepared: IdentityImportSession? = null
+                var verified: List<PublicIdentity>? = null
                 var message = "Authentication cancelled."
                 try {
                     if (gate.isCurrent(token)) {
@@ -346,7 +351,7 @@ class SecureRestoreActivity : Activity() {
                             val credential = chars
                             if (credential != null && gate.isCurrent(token)) {
                                 if (verifyOnly) {
-                                    verifyCurrentArchive(envelope, credential, store::state)
+                                    verified = verifyCurrentArchive(envelope, credential, store::state)
                                     message = "Backup authenticated and all generations match the current identity. No keys changed. Independent recovery is not established by this check."
                                 } else {
                                     val expected = store.state()
@@ -374,7 +379,11 @@ class SecureRestoreActivity : Activity() {
                     if (activityResumed && gate.isCurrent(token)) {
                         session = gate.takeReview(token)
                         if (verifyOnly) { archive = null; credentialFile.clear() }
-                        show(message)
+                        val generations = verified
+                        if (generations != null) {
+                            verifiedGenerations = generations
+                            showVerificationCompletion(generations)
+                        } else show(message)
                     } else gate.discardReview(token)
                 }) gate.discardReview(token)
             }
@@ -382,6 +391,18 @@ class SecureRestoreActivity : Activity() {
             gate.cancel()
             reset("Identity worker unavailable.")
         }
+    }
+
+    private fun showVerificationCompletion(generations: List<PublicIdentity>) {
+        clearInput()
+        clearControls()
+        body.removeAllViews()
+        line("Backup authenticated and all generations match the current identity. No keys changed. Independent recovery is not established by this check.")
+        line("Verified identity generations:")
+        generations.forEachIndexed { index, id ->
+            line(generationLabel(index) + "\\nSigning: " + id.signingKid + "\\nExchange: " + id.exchangeKid + "\\nMatches current identity")
+        }
+        button("Close") { finish() }
     }
 
     private fun showCompletion() {
