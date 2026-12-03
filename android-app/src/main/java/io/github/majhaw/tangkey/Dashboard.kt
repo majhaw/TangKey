@@ -353,6 +353,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
             }
         }
     ) { padding ->
+        PrivacySelectionScope {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.primary) { TabIcon(Destination.HOME) }
@@ -490,6 +491,7 @@ internal fun VariantDiagnostics(appearance: AppearanceMode, onAppearanceChanged:
                 }
             }
         }
+        }
     }
     if (guideOpen && selected == Destination.HOME) {
         SetupGuide(
@@ -526,6 +528,7 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
                                      backupOnly: Boolean, generations: Int? = null, childInFlight: Boolean = false,
                                      stop: () -> Unit, open: (KeyManagementAction) -> Unit) {
     Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        PrivacySelectionScope {
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -545,6 +548,7 @@ internal fun PublicKeyManagementMenu(close: () -> Unit, recoveryActive: Boolean,
                     modifier = Modifier.fillMaxWidth()) { PrivacyText(action.label) }
             }
             OutlinedButton(enabled = !childInFlight, onClick = close, modifier = Modifier.fillMaxWidth()) { PrivacyText("Close") }
+        }
         }
     }
 }
@@ -604,6 +608,7 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
         onDismissRequest = dismiss,
         title = { PrivacyText("Set up TangKey") },
         text = {
+            PrivacySelectionScope {
             Column(Modifier.drawWithContent { if (restoreOffset == null) drawContent() }
                 .then(if (restoreOffset != null) Modifier.testTag("guide-restoring") else Modifier)
                 .verticalScroll(scroll),
@@ -651,6 +656,7 @@ private fun SetupGuide(dismiss: () -> Unit, openKeys: () -> Unit, openSettings: 
                 PrivacyText("5. Recovery readiness", style = MaterialTheme.typography.titleMedium)
                 PrivacyText("For Wi-Fi, use Check server readiness in Settings. For VPN, connect the tunnel and choose a VPN mode on Home to review the live session. Keep a separately tested fallback passphrase and use disposable test data only.")
                 TextButton(onClick = { refresh++ }) { PrivacyText("Refresh setup status") }
+            }
             }
         },
         confirmButton = { TextButton(onClick = dismiss) { PrivacyText("Close") } }

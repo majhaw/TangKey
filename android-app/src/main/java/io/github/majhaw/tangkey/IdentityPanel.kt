@@ -144,7 +144,7 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
         !busy && !refreshPending && !confirm && mutationAllowed, actions) { action -> run(operation = action) }
 
     if (confirm) {
-        AlertDialog(
+        PrivacyDialogBoundary { AlertDialog(
             onDismissRequest = { confirm = false },
             title = { PrivacyText("Create identity?") },
             text = { PrivacyText("This creates persistent signing and exchange keys protected by Android Keystore. Back up the identity; recovery is disabled until explicitly enabled. Do not use this identity with real disk encryption.") },
@@ -157,6 +157,6 @@ internal fun IdentityPanel(allowExplicitInitialization: Boolean, onIdentityChang
             dismissButton = {
                 TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") }
             }
-        )
+        ) }
     }
 }

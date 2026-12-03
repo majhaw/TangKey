@@ -114,6 +114,7 @@ class SecureIdentityActivity : Activity() {
             if (resumed && !applying && completion == null) refresh("Obscured touch rejected. Review cancelled.")
             return true
         }
+        ScreenshotPolicy.dismissNativeSelectionOutside(this, event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -121,13 +122,8 @@ class SecureIdentityActivity : Activity() {
         confirm = null; acknowledgement = null; stop = null; warning = null; eligible = false; blockedReason = null
     }
 
-    private fun line(value: String): TextView = NativePrivacyText(this).apply {
-        text = value
-        textSize = 16f
-        setPadding(0, 8, 0, 8)
-        ScreenshotPolicy.registerText(this)
-        body.addView(this)
-    }
+    private fun line(value: String, standalone: Boolean = false): TextView =
+        appendNativePrivacyLine(body, value, 8, standalone)
 
     private fun button(label: String, perform: () -> Unit): Button = Button(this).apply {
         text = label
@@ -207,7 +203,7 @@ class SecureIdentityActivity : Activity() {
         body.removeAllViews()
         line(action?.label ?: "Advanced key management")
         message?.let { line(it) }
-        warning = line("Stop Recovery before modifying the identity.")
+        warning = line("Stop Recovery before modifying the identity.", standalone = true)
         stop = button("Stop Recovery") { requestRecoveryStop(this) }
         val state = observed
         val ready = state as? IdentityState.Ready
@@ -265,7 +261,7 @@ class SecureIdentityActivity : Activity() {
             ScreenshotPolicy.registerControlLabel(this)
             body.addView(this)
         }
-        blockedReason = line("")
+        blockedReason = line("", standalone = true)
         confirm = button(label) { perform() }
         button("Close") { finish() }
         updateGate()

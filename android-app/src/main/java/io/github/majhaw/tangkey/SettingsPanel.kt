@@ -174,10 +174,10 @@ internal fun SettingsPanel(headingModifier: Modifier = Modifier, onInitialReadCo
     Button(enabled = !busy && !confirm, onClick = { refresh() }) { PrivacyText("Refresh settings (discard edits)") }
     message?.let { PrivacyText(it) }
     if (confirm) {
-        AlertDialog(onDismissRequest = { confirm = false },
+        PrivacyDialogBoundary { AlertDialog(onDismissRequest = { confirm = false },
             title = { PrivacyText("Save server preferences?") },
             text = { PrivacyText("Network profiles and client IPs are not cryptographic identity. Changing the port can invalidate existing Clevis URLs. Recovery remains disabled.") },
             confirmButton = { TextButton(enabled = mutationAllowed, onClick = { confirm = false; save() }) { PrivacyText("Save") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") } })
+            dismissButton = { TextButton(onClick = { confirm = false }) { PrivacyText("Cancel") } }) }
     }
 }

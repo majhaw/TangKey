@@ -170,6 +170,7 @@ class SecureBackupActivity : Activity() {
             if (activityResumed) abort("Obscured touch rejected. Export cancelled.")
             return true
         }
+        ScreenshotPolicy.dismissNativeSelectionOutside(this, event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -228,13 +229,9 @@ class SecureBackupActivity : Activity() {
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density + 0.5f).toInt()
-    private fun line(value: String): TextView = NativePrivacyText(this).apply {
-        text = value
-        textSize = 16f
-        setPadding(0, dp(6), 0, dp(6))
-        ScreenshotPolicy.registerText(this)
-        body.addView(this)
-    }
+    private fun line(value: String, standalone: Boolean = false): TextView =
+        appendNativePrivacyLine(body, value, dp(6), standalone)
+
     private fun button(label: String, action: () -> Unit): Button = Button(this).apply {
         text = label
         filterTouchesWhenObscured = true

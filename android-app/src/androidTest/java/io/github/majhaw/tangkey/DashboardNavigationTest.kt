@@ -206,7 +206,8 @@ class DashboardNavigationTest {
         }
         compose.onNodeWithText("Settings").performClick()
         compose.onNodeWithText("About TangKey").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed().assertIsEnabled()
+        compose.onNodeWithText("Copy build information").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+        compose.onNodeWithText("Build information copied.").performScrollTo().assertIsDisplayed()
         assertRecoveryInactive()
     }
 
@@ -221,7 +222,8 @@ class DashboardNavigationTest {
             compose.waitUntil(5_000) {
                 compose.onAllNodesWithText(busy, substring = true).fetchSemanticsNodes().size == 1
             }
-            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed().assertIsEnabled()
+            compose.onNodeWithText("Copy provider report").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
+            compose.onNodeWithText("Provider report copied.").performScrollTo().assertIsDisplayed()
             assertNull(io.github.majhaw.tangkey.security.RecoveryServiceInterlock.reserve())
             assertRecoveryInactive()
         } finally { lease.close() }
@@ -435,10 +437,20 @@ class DashboardNavigationTest {
             try {
                 assertFalse(text.isTextSelectable)
                 assertFalse(label.isLongClickable)
+                val paragraphs = android.widget.LinearLayout(activity)
+                val first = appendNativePrivacyLine(paragraphs, "First sentence.", 8)
+                assertSame(first, appendNativePrivacyLine(paragraphs, "Second paragraph.", 8))
+                assertEquals("First sentence.\n\nSecond paragraph.", first.text.toString())
+                val status = appendNativePrivacyLine(paragraphs, "Status", 8, standalone = true)
+                val last = appendNativePrivacyLine(paragraphs, "Last paragraph.", 8)
+                assertNotSame(status, last)
+                assertEquals(3, paragraphs.childCount)
+                assertFalse(first.isTextSelectable)
                 assertFalse(publishInterfaceText("synthetic") { publications++ })
                 assertEquals(0, publications)
                 assertTrue(ScreenshotPolicy.approve(ScreenshotPolicy.begin(), true))
                 assertTrue(text.isTextSelectable)
+                assertTrue(first.isTextSelectable)
                 assertTrue(label.isLongClickable)
                 assertTrue(publishInterfaceText("synthetic") { publications++ })
                 assertEquals(1, publications)

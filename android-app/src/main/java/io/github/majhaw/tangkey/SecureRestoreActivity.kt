@@ -125,6 +125,7 @@ class SecureRestoreActivity : Activity() {
             if (activityResumed && !completed && !committing) reset("Obscured touch rejected. Operation cancelled.")
             return true
         }
+        ScreenshotPolicy.dismissNativeSelectionOutside(this, event)
         return super.dispatchTouchEvent(event)
     }
 
@@ -171,13 +172,8 @@ class SecureRestoreActivity : Activity() {
     private fun clearInput() { field?.text?.clear(); field = null }
     private fun clearControls() { mutation = null; stop = null; warning = null; acknowledgement = null; blockedReason = null }
 
-    private fun line(text: String): TextView = NativePrivacyText(this).apply {
-        this.text = text
-        textSize = 16f
-        setPadding(0, 8, 0, 8)
-        ScreenshotPolicy.registerText(this)
-        body.addView(this)
-    }
+    private fun line(text: String, standalone: Boolean = false): TextView =
+        appendNativePrivacyLine(body, text, 8, standalone)
 
     private fun button(text: String, action: () -> Unit): Button = Button(this).apply {
         this.text = text
@@ -254,7 +250,7 @@ class SecureRestoreActivity : Activity() {
         } else {
             line("Import encrypted identity")
             line("Authenticate the archive before reviewing all generations. Import replaces an existing readable identity only after explicit confirmation. Keep a separate verified backup and fallback. An archive and its recovery credential can clone the original identity.")
-            warning = line("Stop Recovery before modifying the identity.")
+            warning = line("Stop Recovery before modifying the identity.", standalone = true)
             stop = button("Stop Recovery") { requestRecoveryStop(this) }
         }
         message?.let { line(it) }
@@ -282,7 +278,7 @@ class SecureRestoreActivity : Activity() {
                 ScreenshotPolicy.registerControlLabel(this)
                 body.addView(this)
             }
-            blockedReason = line("Acknowledge the reviewed fingerprints and consequences to continue.")
+            blockedReason = line("Acknowledge the reviewed fingerprints and consequences to continue.", standalone = true)
             mutation = button(if (current != null) "Replace identity" else "Import identity") {
                 if (!identityMutationBlocked() && acknowledgement?.isChecked == true) commit(prepared)
             }
@@ -297,7 +293,7 @@ class SecureRestoreActivity : Activity() {
                 val input = CredentialTransfer.field(this)
                 field = input
                 body.addView(input)
-                val status = line("")
+                val status = line("", standalone = true)
                 button("Paste recovery credential") {
                     status.text = if (CredentialTransfer.pasteInto(input)) "" else "Invalid clipboard credential."
                 }
