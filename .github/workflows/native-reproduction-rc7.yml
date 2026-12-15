@@ -1,0 +1,81 @@
+name: RC7 native reproduction (isolated diagnostic)
+on:
+  pull_request:
+    branches: [develop]
+    types: [opened]
+permissions:
+  contents: read
+jobs:
+  native-reproduction:
+    if: github.repository == 'majhaw/TangKey' && github.event.pull_request.head.repo.full_name == 'majhaw/TangKey' && github.head_ref == 'diagnostic/rc7-native-reproduction' && github.event.pull_request.base.sha == 'abd0af353b5c6f7e70c31032cf6aab8ae76e10f9' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify isolated diagnostic checkout and unchanged RC7 inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git status --porcelain --untracked-files=no)"
+          git diff --exit-code ed1888ee6a3c78f4d16059a824147241e5fef154 HEAD -- . ':(exclude)docs/**' ':(exclude).github/workflows/native-reproduction-rc7.yml' ':(exclude).github/scripts/compare-native-rc7.py'
+          git diff --exit-code abd0af353b5c6f7e70c31032cf6aab8ae76e10f9 HEAD -- . ':(exclude).github/workflows/native-reproduction-rc7.yml' ':(exclude).github/scripts/compare-native-rc7.py'
+          test "$(git rev-parse ed1888ee6a3c78f4d16059a824147241e5fef154^{tree})" = 547ae5349fa9c6f147b83bd7399396575c04980e
+          sha256sum --check <<'EOF'
+          a2c97b243b24828c505776e2344ed9071c27af000be90442c4c701ef8ba3b23f  docs/evidence/rc7-1061-native-build-evidence.json
+          f1a58e1935a38a9c2212c9c71c7aa9e21a2e23d4cb2b81a416a8491dcca71398  docs/evidence/rc7-1061-elf-section-baseline.json
+          EOF
+          bash -n tang-core/native/build-android.sh
+          python3 .github/scripts/test_native_build_evidence.py
+          python3 -m py_compile .github/scripts/compare-native-rc7.py
+      - name: Install pinned NDK only
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDK_MANAGER"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "ndk;30.0.16248370"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          for tool in curl gpg awk gawk perl make readelf python3; do command -v "$tool"; done
+      - name: Record diagnostic toolchain and compile native libraries once
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/rc7-native-diagnostic"
+          {
+            git rev-parse HEAD HEAD^{tree}
+            cat /etc/os-release
+            cat "$ANDROID_HOME/ndk/30.0.16248370/source.properties"
+            "$ANDROID_HOME/ndk/30.0.16248370/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" --version
+            make --version
+            perl -v
+            readelf --version
+            nproc
+          } > "$RUNNER_TEMP/rc7-native-diagnostic/toolchain.txt"
+          bash tang-core/native/build-android.sh
+      - name: Compare exact native records and sections
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/rc7-native-diagnostic"
+          native=android-app/build/generated/tangkey-native
+          LC_ALL=C python3 .github/scripts/compare-native-rc7.py > "$out/comparison.json"
+          cat "$out/comparison.json"
+          cp -r "$native/evidence" "$out/"
+          cp "$native/assets/tangkey/build-info.json" "$out/"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            mkdir -p "$out/elf/$abi"
+            cp "$native/productJniLibs/$abi/libtangkey_ecmr.so" "$out/elf/$abi/"
+          done
+          (cd "$out"; find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt)
+      - name: Upload diagnostic evidence only (no APK)
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rc7-native-reproduction
+          path: ${{ runner.temp }}/rc7-native-diagnostic/
+          if-no-files-found: error
+          retention-days: 7
