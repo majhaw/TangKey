@@ -43,6 +43,11 @@ for abi in arm64-v8a armeabi-v7a x86_64 x86; do
   tar -xzf "$archive" --strip-components=1 -C "$src"
   (
     cd "$src"
+    # Stable timestamp from the checksum/signature-verified provider archive.
+    # OpenSSL 4.1.1 util/mkbuildinf.pl honors SOURCE_DATE_EPOCH. Scope it to
+    # the provider build; do not replace TangKey checkout/run provenance.
+    export SOURCE_DATE_EPOCH="$(stat -c %Y VERSION.dat)"
+    [[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]]
     perl Configure "$target" -D__ANDROID_API__=29 -fPIC \
       no-shared no-module no-dso no-pinshared no-autoload-config no-tests no-apps no-ec_nistp_64_gcc_128
     make -j "$(nproc)" build_libs > "$work/make-$abi.log" 2>&1 || { tail -n 100 "$work/make-$abi.log"; exit 1; }

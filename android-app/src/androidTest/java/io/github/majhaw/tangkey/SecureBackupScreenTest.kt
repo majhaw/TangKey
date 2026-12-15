@@ -391,6 +391,59 @@ class SecureBackupScreenTest {
         }
     }
 
+    @Test fun credentialDisplayExpiryAndCancellationAreDeterministic() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            val tasks = mutableListOf<Runnable>()
+            val cancelled = mutableListOf<Runnable>()
+            var accept = true
+            val display = RecoveryCredentialDisplay(
+                { task, delay ->
+                    assertEquals(300_000L, delay)
+                    tasks.add(task)
+                    accept
+                },
+                { task -> cancelled.add(task) }
+            )
+            val first = CharArray(64) { 'a' }
+            val second = CharArray(64) { 'b' }
+            val third = CharArray(64) { 'c' }
+            val fourth = CharArray(64) { 'd' }
+            try {
+                val one = RecoveryCredentialView(instrumentation.targetContext, first)
+                display.show(one)
+                assertEquals(1, tasks.size)
+                assertEquals(android.view.View.VISIBLE, one.visibility)
+                assertTrue(first.all { it == 'a' })
+                tasks.single().run()
+                assertEquals(android.view.View.INVISIBLE, one.visibility)
+                assertTrue(first.all { it == '\u0000' })
+                assertTrue(cancelled.contains(tasks[0]))
+
+                val two = RecoveryCredentialView(instrumentation.targetContext, second)
+                display.show(two)
+                tasks[0].run()
+                assertEquals(android.view.View.VISIBLE, two.visibility)
+                assertTrue(second.all { it == 'b' })
+                display.clear()
+                assertTrue(second.all { it == '\u0000' })
+                assertTrue(cancelled.contains(tasks[1]))
+
+                val three = RecoveryCredentialView(instrumentation.targetContext, third)
+                display.show(three)
+                tasks[1].run()
+                assertTrue(third.all { it == 'c' })
+                accept = false
+                val four = RecoveryCredentialView(instrumentation.targetContext, fourth)
+                display.show(four)
+                assertTrue(third.all { it == '\u0000' })
+                assertTrue(fourth.all { it == '\u0000' })
+                assertEquals(android.view.View.INVISIBLE, four.visibility)
+                assertTrue(cancelled.containsAll(tasks))
+            } finally { display.clear(); first.fill('\u0000'); second.fill('\u0000'); third.fill('\u0000'); fourth.fill('\u0000') }
+        }
+    }
+
     @Test fun identicalImportReviewRefusedButVerificationReturnsAllPublicGenerations() {
         val payload = IdentityMaterial.generate()
         val first = io.github.majhaw.tangkey.core.IdentityKeyring.fromIdentity(payload)

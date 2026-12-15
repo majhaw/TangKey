@@ -139,8 +139,10 @@ class SecureBackupActivity : Activity() {
     private var writeInFlight = false
     private var interruptedExport = false
     private var completion: String? = null
-    private var secretView: RecoveryCredentialView? = null
-    private val displayExpiry = Runnable { clearCredentialDisplay() }
+    private val credentialDisplay = RecoveryCredentialDisplay(
+        { task, delay -> handler.postDelayed(task, delay) },
+        { task -> handler.removeCallbacks(task) }
+    )
     private var expected: IdentityState.Ready? = null
     private var selected: Uri? = null
     private var pickerReturned = false
@@ -258,13 +260,8 @@ class SecureBackupActivity : Activity() {
         ScreenshotPolicy.registerControlLabel(this)
         body.addView(this)
     }
-    private fun clearCredentialDisplay() {
-        handler.removeCallbacks(displayExpiry)
-        secretView?.wipe()
-        secretView = null
-    }
     private fun clearSecrets() {
-        clearCredentialDisplay()
+        credentialDisplay.clear()
         handler.removeCallbacks(expiry)
         clipboardToken = null
         gate.restart()
@@ -589,9 +586,8 @@ class SecureBackupActivity : Activity() {
         if (display != null) {
             line("Recovery credential")
             val view = RecoveryCredentialView(this, display)
-            secretView = view
             body.addView(view, LinearLayout.LayoutParams(-1, dp(152)))
-            handler.postDelayed(displayExpiry, 300_000L)
+            credentialDisplay.show(view)
         }
         button("Close") { finish() }
     }
@@ -601,6 +597,35 @@ class SecureBackupActivity : Activity() {
         private const val PICK_ARCHIVE = 81
         private const val PICK_CREDENTIAL = 82
         private const val INTERRUPTED_EXPORT = "interrupted_export"
+    }
+}
+
+/** Main-thread owner of the displayed credential and its expiry callback.
+ * Scheduler injection permits deterministic instrumentation without waiting five minutes.
+ * A removed or stale callback cannot clear a later presentation.
+ */
+internal class RecoveryCredentialDisplay(
+    private val schedule: (Runnable, Long) -> Boolean,
+    private val cancel: (Runnable) -> Unit
+) {
+    private var view: RecoveryCredentialView? = null
+    private var expiry: Runnable? = null
+
+    fun show(next: RecoveryCredentialView) {
+        clear()
+        view = next
+        val task = Runnable { if (view === next) clear() }
+        expiry = task
+        if (!schedule(task, 300_000L)) clear()
+    }
+
+    fun clear() {
+        val task = expiry
+        expiry = null
+        val previous = view
+        view = null
+        previous?.wipe()
+        if (task != null) cancel(task)
     }
 }
 
