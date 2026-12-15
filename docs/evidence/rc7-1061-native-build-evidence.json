@@ -1,0 +1,80 @@
+{
+  "abis": [
+    {
+      "abi": "arm64-v8a",
+      "configurationFlags": {
+        "OPENSSL_NO_ASM": false,
+        "OPENSSL_NO_EC": false,
+        "OPENSSL_NO_ECDH": false,
+        "OPENSSL_NO_ECDSA": false,
+        "OPENSSL_NO_EC_NISTP_64_GCC_128": true,
+        "OPENSSL_NO_SECURE_MEMORY": false,
+        "OPENSSL_THREADS": true
+      },
+      "configurationSha256": "9ef5524081cb5213bf8a3a999c8549c4d166a526c0cabf23dbb3f970809b60c6",
+      "cryptoElfSha256": "c63dca41ea1823c5ac053e7d6905ed19de71a41b6495ff008f9502f2cdb928a4",
+      "jniSourceSha256": "4edaa0f76e8a5bbdf03ece2dcb37603b667b83189e22b9df67969702a26a06e5",
+      "libcryptoArchiveSha256": "4ad8542a48acf1368a91af753dd771dcd066bbfc8dfce1a398afc7faaf63be1f",
+      "pointerBytes": 8,
+      "target": "android-arm64"
+    },
+    {
+      "abi": "armeabi-v7a",
+      "configurationFlags": {
+        "OPENSSL_NO_ASM": false,
+        "OPENSSL_NO_EC": false,
+        "OPENSSL_NO_ECDH": false,
+        "OPENSSL_NO_ECDSA": false,
+        "OPENSSL_NO_EC_NISTP_64_GCC_128": true,
+        "OPENSSL_NO_SECURE_MEMORY": false,
+        "OPENSSL_THREADS": true
+      },
+      "configurationSha256": "c4bc6f9d3027149106d2b6aedf69df978353e31a6221dd55a5ee44f81f78aba7",
+      "cryptoElfSha256": "6a91535265728e867fe8f5804413b58930d889c20dd825db9d4211b7d67db61f",
+      "jniSourceSha256": "4edaa0f76e8a5bbdf03ece2dcb37603b667b83189e22b9df67969702a26a06e5",
+      "libcryptoArchiveSha256": "bd475b5ca5284742cfdfb03d2f814d3b395c98d7cf838b0943d22403ce04ecf5",
+      "pointerBytes": 4,
+      "target": "android-arm"
+    },
+    {
+      "abi": "x86_64",
+      "configurationFlags": {
+        "OPENSSL_NO_ASM": false,
+        "OPENSSL_NO_EC": false,
+        "OPENSSL_NO_ECDH": false,
+        "OPENSSL_NO_ECDSA": false,
+        "OPENSSL_NO_EC_NISTP_64_GCC_128": true,
+        "OPENSSL_NO_SECURE_MEMORY": false,
+        "OPENSSL_THREADS": true
+      },
+      "configurationSha256": "00688d437ab352b2f5c649d887a5c5a2d369ff72cbbaf6c1414cdc27ad0901e8",
+      "cryptoElfSha256": "4a4de0ce225dbf3b9351231ec98a7cf3ddb53091b9b759e9151dc76cd8915922",
+      "jniSourceSha256": "4edaa0f76e8a5bbdf03ece2dcb37603b667b83189e22b9df67969702a26a06e5",
+      "libcryptoArchiveSha256": "fb40bb3a2b12a06ef384256da759e33ca69debc36388d5d4d1a57c0f272edb5d",
+      "pointerBytes": 8,
+      "target": "android-x86_64"
+    },
+    {
+      "abi": "x86",
+      "configurationFlags": {
+        "OPENSSL_NO_ASM": false,
+        "OPENSSL_NO_EC": false,
+        "OPENSSL_NO_ECDH": false,
+        "OPENSSL_NO_ECDSA": false,
+        "OPENSSL_NO_EC_NISTP_64_GCC_128": true,
+        "OPENSSL_NO_SECURE_MEMORY": false,
+        "OPENSSL_THREADS": true
+      },
+      "configurationSha256": "96583c8603029e18b66b8a6485129bbdfc8e39718d04287965fc499e00a37b6b",
+      "cryptoElfSha256": "30f017972e091c189299133ca5ffea7734612d8a545c8787e253d179d06df349",
+      "jniSourceSha256": "4edaa0f76e8a5bbdf03ece2dcb37603b667b83189e22b9df67969702a26a06e5",
+      "libcryptoArchiveSha256": "a6a1ee4089b98588e280a6d99fc5d287a48d12376bf503f2c849e453299290ab",
+      "pointerBytes": 4,
+      "target": "android-x86"
+    }
+  ],
+  "debugApkSha256": "861193014246ea31902bae1aa387c447a2652efcc9c0a69dea15c4fc4259fbc7",
+  "format": 1,
+  "releaseApkSha256": "c40c366b2392a32b6216b35b691408c749b575da8ce7b44812c38fbd7eaf117c",
+  "scope": "selected build-time configuration macros and input/output digests; not runtime branch or constant-time proof"
+}
