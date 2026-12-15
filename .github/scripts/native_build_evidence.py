@@ -91,6 +91,48 @@ def verify(directory, debug, release, jni):
     return {"format": 1, "scope": "selected build-time configuration macros and input/output digests; not runtime branch or constant-time proof",
             "debugApkSha256": digest(debug), "releaseApkSha256": digest(release), "abis": result}
 
+DIGEST_FIELDS = ("configurationSha256", "libcryptoArchiveSha256", "jniSourceSha256", "cryptoElfSha256")
+
+def compare_reports(baseline, candidate):
+    """Compare recorded evidence, not all build inputs or artifact provenance."""
+    def indexed(report):
+        if (not isinstance(report, dict) or type(report.get("format")) is not int
+                or report["format"] != 1 or not isinstance(report.get("abis"), list)
+                or len(report["abis"]) != len(ABIS)):
+            raise ValueError("Invalid native evidence report")
+        for key in ("debugApkSha256", "releaseApkSha256"):
+            if not isinstance(report.get(key), str) or not HASH.fullmatch(report[key]):
+                raise ValueError("Invalid APK digest")
+        records = {}
+        for record in report["abis"]:
+            if not isinstance(record, dict) or set(record) != FIELDS:
+                raise ValueError("Invalid ABI record")
+            abi = record["abi"]
+            if not isinstance(abi, str) or abi not in ABIS or abi in records:
+                raise ValueError("Invalid or duplicate ABI")
+            target, width = ABIS[abi]
+            if (record["target"] != target or type(record["pointerBytes"]) is not int
+                    or record["pointerBytes"] != width):
+                raise ValueError("Invalid ABI evidence identity")
+            require_reviewed_flags(record["configurationFlags"])
+            if any(not isinstance(record[key], str) or not HASH.fullmatch(record[key])
+                   for key in DIGEST_FIELDS):
+                raise ValueError("Invalid build digest")
+            records[abi] = record
+        return records
+
+    before, after = indexed(baseline), indexed(candidate)
+    results = []
+    for abi in ABIS:
+        changed = sorted(key for key in FIELDS if before[abi][key] != after[abi][key])
+        inputs = sorted(set(changed) & {"configurationSha256", "jniSourceSha256", "configurationFlags"})
+        outputs = sorted(set(changed) & {"libcryptoArchiveSha256", "cryptoElfSha256"})
+        results.append({"abi": abi, "changedRecordedInputs": inputs, "changedRecordedOutputs": outputs,
+                        "reviewRequired": bool(changed)})
+    return {"format": 1, "scope": "recorded input/output comparison only; not provenance or reproducibility proof",
+            "baselineReleaseApkSha256": baseline["releaseApkSha256"],
+            "candidateReleaseApkSha256": candidate["releaseApkSha256"], "abis": results}
+
 def main():
     parser = argparse.ArgumentParser()
     subs = parser.add_subparsers(dest="command", required=True)
@@ -107,9 +149,17 @@ def main():
     v.add_argument("--release", type=Path, required=True)
     v.add_argument("--jni", type=Path, required=True)
     v.add_argument("--output", type=Path, required=True)
+    d = subs.add_parser("compare")
+    d.add_argument("--baseline", type=Path, required=True)
+    d.add_argument("--candidate", type=Path, required=True)
+    d.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    data = (capture(args.abi, args.compiler, args.source, args.jni, args.elf)
-            if args.command == "capture" else verify(args.directory, args.debug, args.release, args.jni))
+    if args.command == "capture":
+        data = capture(args.abi, args.compiler, args.source, args.jni, args.elf)
+    elif args.command == "verify":
+        data = verify(args.directory, args.debug, args.release, args.jni)
+    else:
+        data = compare_reports(json.loads(args.baseline.read_bytes()), json.loads(args.candidate.read_bytes()))
     args.output.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
 
 if __name__ == "__main__":

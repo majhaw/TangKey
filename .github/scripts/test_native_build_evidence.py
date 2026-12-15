@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from native_build_evidence import ABIS, FLAGS, REVIEWED_FLAGS, config, digest, verify
+from native_build_evidence import ABIS, FLAGS, REVIEWED_FLAGS, config, digest, verify, compare_reports
 
 class NativeEvidenceTests(unittest.TestCase):
     def setUp(self):
@@ -84,6 +84,40 @@ class NativeEvidenceTests(unittest.TestCase):
                 z.writestr(f"lib/{abi}/libtangkey_ecmr.so", b"changed")
         with self.assertRaises(ValueError):
             self.verify()
+
+    def test_comparison_reports_identical_and_different_outputs(self):
+        baseline = self.verify()
+        candidate = json.loads(json.dumps(baseline))
+        result = compare_reports(baseline, candidate)
+        self.assertFalse(any(r["reviewRequired"] for r in result["abis"]))
+        candidate["abis"][0]["libcryptoArchiveSha256"] = "3" * 64
+        candidate["abis"][0]["cryptoElfSha256"] = "4" * 64
+        candidate["abis"][1]["jniSourceSha256"] = "5" * 64
+        result = compare_reports(baseline, candidate)["abis"]
+        self.assertEqual(result[0]["changedRecordedInputs"], [])
+        self.assertEqual(result[0]["changedRecordedOutputs"], ["cryptoElfSha256", "libcryptoArchiveSha256"])
+        self.assertTrue(result[0]["reviewRequired"])
+        self.assertEqual(result[1]["changedRecordedInputs"], ["jniSourceSha256"])
+        self.assertEqual(result[1]["changedRecordedOutputs"], [])
+        self.assertTrue(result[1]["reviewRequired"])
+        self.assertFalse(result[2]["reviewRequired"])
+
+    def test_comparison_rejects_malformed_evidence(self):
+        baseline = self.verify()
+        for key, value in (("abi", "x86"), ("target", "wrong"), ("pointerBytes", 8.0),
+                           ("cryptoElfSha256", "invalid"), ("configurationFlags", {})):
+            candidate = json.loads(json.dumps(baseline))
+            candidate["abis"][0][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                compare_reports(baseline, candidate)
+        candidate = json.loads(json.dumps(baseline))
+        candidate["abis"].pop()
+        with self.assertRaises(ValueError):
+            compare_reports(baseline, candidate)
+        candidate = json.loads(json.dumps(baseline))
+        candidate["format"] = True
+        with self.assertRaises(ValueError):
+            compare_reports(baseline, candidate)
 
 if __name__ == "__main__":
     unittest.main()
