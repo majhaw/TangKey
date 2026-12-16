@@ -1,6 +1,52 @@
-# TangKey requirements-to-evidence matrix — current pre-1.0 review
+# TangKey requirements-to-evidence matrix — RC7 pre-1.0 review
 
 ## Current requirements-to-evidence matrix
+
+All 35 SRS IDs (21 FR, 14 SR) exactly once in this active table. A = exact automated component evidence, P = partial with remaining physical/security/integration gate, N = no qualifying evidence. No status is promoted solely due to the diagnostic. B55 = RC7 1.0.0-rc.7.1061, main ed1888ee6a3c78f4d16059a824147241e5fef154 / tree 547ae5349fa9c6f147b83bd7399396575c04980e, full run 49658470374 (573/573 and all mandatory gates), main reuse 49662412559 and signer 49662541069. N56 = authorized isolated native-only diagnostic run 49678653374, exact four ECMR ELF byte equality to B55 and all recorded inputs/outputs/24 sections equal; see RC7_NATIVE_REPRODUCTION.md. Physical P38/P39/P42/P43/P43-Pi, RC2–RC6 reports remain attributed to original builds; RC6 26 PASS/2 FAIL/1 NOT RUN unchanged. No new physical result. See earlier table/history for original references. 
+
+| ID | Status | Current evidence and implementation | Remaining acceptance |
+|---|---|---|---|
+| FR-101 | P | B55 TangProtocol, two host Clevis/Debian13 paths; historical P38/P39/P43-Pi real client recovery. | Final ARM disposable client regression; actual Pi boot deferred. |
+| FR-102 | P | B55 core JOSE/JWK/ES512 and keyring/host retained-generation evidence; P39 prior pinned Clevis. | Physical retained-generation scope only where safely available; no key mutation just for testing. |
+| FR-103 | P | B55 functional ECMR on API29/API36, host Clevis; N56 exact four-ABI reproduction; P43/RC2 historical ARM PASS. | Final ARM functional check; SR-101 risk disposition and Pi boot remain open. |
+| FR-104 | P | B55 pinned-command and host binding/fallback tests; P39/P43-Pi prior real client evidence. | Final short disposable pinned client; actual boot on separately approved safe target. |
+| FR-201 | P | B55 encrypted persistence/first-use tests; RC6-01 identity/settings continuity PASS. | One in-place RC7 update check; no reset of needed identity. |
+| FR-202 | P | B55 AEAD/Keystore/tamper/store tests; historical P39 restore and RC6 preservation. | Physical wrapping status/lifecycle as applicable; no hardware scalar-isolation claim. |
+| FR-203 | P | B55 fail-closed missing/corruption/history tests; RC6-01 preservation, RC6-04 identical import refused. | Final in-place continuity; no destructive test of useful identity. |
+| FR-204 | P | B55 keyring mutation/interlock regressions; RC2-02/03/06 and RC6-03/04 historical scope. | Retained-generation independent restore or safe disposable mutation only if available; unreported cases remain NOT RUN. |
+| FR-205 | P | B55 synthetic independent store restore and confirmed different identity import; RC6-02/03/04 physical evidence; mandatory suffix and distinct-document guards unchanged. | RC6 two FAIL and expiry NOT RUN retained; F25 withdrawn; real independent restore/different identity import not proven, no unsafe mutation. |
+| FR-301 | P | B55 port/host rebind/native and lifecycle tests; historical P38/P39 real operation. | One short same-port client regression where applicable; no broad retest. |
+| FR-302 | P | B55 policy/transport/native and VPN fixture; P38/P39 physical scoped observations. | Unreported alternate ingress/permission closure cases not inferred; only justified applicable topology. |
+| FR-303 | P | B55 settings and policy tests; P38 prior Wi-Fi campaign. | Preserve prior AP/client scope, missing specific deny evidence remains open. |
+| FR-304 | P | B55 unchanged discovery implementation/qualification; P39 actual DNS-SD present then withdrawn. | No duplicate unchanged discovery test; no unsupported VPN discovery claim. |
+| FR-305 | P | B55 VPN fixture OBSERVED_MATCH DENIED; P38/P39 real VPN; unchanged authorization. | A+ witness residual retained; final applicable client regression only. |
+| FR-401 | P | B55 policy/lifecycle tests; P38/P39 Automatic/Stop; RC6-01 no unexpected start. | RC7 in-place no unexpected Recovery; authorized disposable client/Stop. |
+| FR-402 | P | B55 monotonic deadline/epoch/ticket tests and P38/P39 historical expiry. | Missing duration/transition scope not inferred; no repeated acquired timer test. |
+| FR-403 | P | B55 biometric/policy tests; P38 historical device approval. | Missing physical refusal/lock/Wi-Fi subcases not inferred. |
+| FR-501 | P | B55 service/notification/lifecycle tests; P39 Stop, P43 notification delta PASS. | Final applicable Stop/closure regression. |
+| FR-502 | P | B55 conditional boot policy; P39 modern reminder and earlier physical evidence. | API29-specific first-unlock boot not established where unavailable; platform restrictions retained; Pi reboot deferred. |
+| FR-503 | P | B55 fail-closed service/permission/identity lifecycle; P38/P39/P42/P43 historical evidence. | No unexpected Recovery on update; uncovered applicable physical closure not inferred. |
+| FR-601 | P | B55 UI/navigation/backup/expiry tests; RC5 F12–F18 and RC6 F22–F24 historical PASS. | Final continuity and actual changed UI as necessary; F25 withdrawn, no repeat five-minute wait. |
+| SR-101 | P | B55 established provider and functional/paired timing tests; N56 byte-identical native rebuild; exact BN/EC/JCA review in RC7_REMAINING_GATES; RC2 historical ARM report. | Actual RC7 ARM synthetic report; whole-path timing and risk severity remain open for production; no constant-time proof. |
+| SR-102 | A | B55 PublicJwk/P521/native strict parser, coordinates/scalars/point and negative tests; host interoperability. | Component evidence for exact RC7; no assertion of universal parser security. |
+| SR-103 | P | B55 public protocol fields, encrypted storage, journal/report and secure UI; RC6 protection/background wipe PASS. | Provider/JVM residual memory and explicit credential transfer limitations; no secret sharing. |
+| SR-201 | P | B55 AEAD atomic authenticated record, tamper and store regressions; P39/RC6 historical preservation. | Applicable physical lifetime/interruptions, wrapping status; not a new disk test. |
+| SR-202 | A | B55 actual manifest/backup exclusions, packaging audit and independent binary manifest review. | Applicable platform behavior separate; exact RC7 artifact evidence. |
+| SR-203 | P | B55 fail-closed and owned-buffer tests, deterministic credential expiry/cancellation both emulators; exact upstream cleanup and application source review. | Residual JVM/provider copies and secure-heap fallback documented; physical and production disposition remain open; no complete-erasure proof. |
+| SR-301 | P | B55 independent shared budgets, codec/policy/transport/native and Clevis tests; historical actual client evidence. | Short applicable actual listener/Stop test; no rate-limit or whole-path timing waiver. |
+| SR-302 | A | B55 strict TangProtocol/NativeHttpCodec and reference host positive/negative paths. | Exact RC7 component evidence; final applicable client regression. |
+| SR-401 | P | B55 manifest/permission/native export, debug exclusion and release audit; privacy source review. | Physical platform behavior as applicable; not general proof of no unsolicited traffic. |
+| SR-402 | P | B55 final epoch guards, VPN denial and lifecycle tests; historical P38/P39/P43-Pi denial. | Actual applicable closure/Stop; no atomic revocation claim. |
+| SR-403 | P | B55 exact interface/peer policy, VPN fixture and native regression; P38/P39 actual tunnel scope. | A+ bounded telemetry risk; no cryptographic peer identity or universal topology evidence. |
+| SR-601 | P | B55 pinned origins/PGP/checksum/OSV (112 Maven, 0 advisory IDs)/SBOM/notice/ELF; N56 scoped four-ABI reproduction independently verified; dependency review. | No applicable urgent change found in consulted sources; no exhaustive fresh rescan or whole APK reproducibility; release-time review retained. |
+| SR-602 | P | B55 protected reuse and isolated test signer; actual v3 verified and signed APK redownload SHA matches; 203/203 payload identical. | Production certificate and explicit approval/migration; v2 not independently verified, no test-to-production in-place assumption. |
+| SR-603 | P | B55 exact-tree isolated signer and protected main; N56 read-only isolated diagnostic only, never merge. | Production credential boundaries and release procedure remain separate. |
+
+## Current release blockers and decision
+
+RC7 engineering-qualified and native reproducibility demonstrated in the measured scope. No new code change identified as necessary before the controlled nonproduction final RC physical handover. See RC7_FINAL_ACCEPTANCE.md for targeted scope. SR-101/SR-203 production risk remains open, no high/critical risk waiver. Actual Pi boot/fallback deferred/NOT RUN per maintainer. Real independent all-generation restore and different-identity import not inferred from RC6 or synthetic evidence. F25 withdrawn, historical physical classifications unchanged. Production approval, separate certificate, recovery/migration and all applicable gates required; no production action.
+
+## Prior active matrix (historical, B42/B43)
 
 Normative source: SRS.md, **35** requirements (21 FR, 14 SR), including FR-305 and SR-403 (external VPN requirements added after the historical 33-row table). All IDs appear exactly once in this current matrix; historical material is retained below. This is a review of available evidence, not a declaration of final acceptance. A = automated component evidence, P = partial with remaining physical/security/integration gate, N = no qualifying evidence for indicated requirement. Historical physical reports remain attributed to their original candidate; nothing in this table marks the new develop tree qualified.
 
@@ -52,7 +98,7 @@ Physical P43 Release-test G01/G02/G03/G05 now maintainer-reported PASS on matchi
 
 Additional physical P43-Pi: owner-reported live disposable non-root systemd/Clevis positive unlock, fallback, negative refusal and cleanup PASS, configuration hashes unchanged. Supports FR-101/FR-103/FR-104 actual client integration and SR-402 denial in this controlled test. Does not close actual boot or broader authorization/physical gates; no status raised beyond evidence.
 
-## Current release blockers and decision
+### Prior release blockers and decision
 
 Actual boot case17b is explicitly deferred to a later maintainer-approved opportunity; remains NOT RUN. The next grouped OpenSSL 4.1.1 candidate is pending CI; retain B43 and P43 as historical evidence, no inferred new PASS.
 
